@@ -1,17 +1,22 @@
-import type { Json } from '../../../packages/protocol/index.ts';
-import type { Battle, Card, CardPoolOptions, CardPoolRules, Seat } from '../model.ts';
 import { getCard } from './index.ts';
+import type { Json } from '../../../packages/protocol/index.ts';
+import type { Card, CardPoolEntry, CardPoolOptions, CardPoolRules, Registry } from '../model.ts';
 
 function isRecord(value: Json | undefined): value is Record<string, Json> {
   return value !== null && value !== undefined && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function describeEntry(entry: CardPoolEntry, catalog?: Registry['cards']) {
+  const definition = getCard(entry.definitionId ?? entry.id, catalog);
+  return { definition, source: entry.source ?? definition.source };
 }
 
 export function defaultPool(rules: CardPoolRules): CardPoolOptions {
   return { cardCounts: Object.fromEntries(rules.entries.map(entry => [entry.id, entry.defaultCount])) };
 }
 
-export function validatePool(rules: CardPoolRules, value?: Json): CardPoolOptions {
-  if (value === undefined) return defaultPool(rules);
+export function validatePool(rules: CardPoolRules, registry: Registry, value?: Json): CardPoolOptions {
+  if (value === undefined) value = defaultPool(rules);
   if (!isRecord(value) || !isRecord(value.cardCounts) || Object.keys(value).length !== 1) {
     throw new Error('牌池配置格式无效');
   }
@@ -28,37 +33,27 @@ export function validatePool(rules: CardPoolRules, value?: Json): CardPoolOption
   if (total < rules.minCards || total > rules.maxCards) {
     throw new Error(`牌池总量须为 ${rules.minCards}–${rules.maxCards} 张`);
   }
-  if (rules.requiresAttack && !rules.entries.some(({ id }) => cardCounts[id] > 0 && getCard(id).category === 'attack')) {
+  if (rules.requiresAttack && !rules.entries.some(entry =>
+    cardCounts[entry.id] > 0 && describeEntry(entry, registry.cards).definition.category === 'attack',
+  )) {
     throw new Error('一对一牌池至少需要一张攻击牌');
   }
   return { cardCounts };
 }
 
-export function shuffle<T>(items: T[]): T[] {
-  for (let i = items.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [items[i], items[j]] = [items[j], items[i]];
-  }
-  return items;
-}
-
-export function createDeck(options: CardPoolOptions): Card[] {
+export function createDeck(rules: CardPoolRules, options: CardPoolOptions, registry: Registry): Card[] {
   const cards: Card[] = [];
-  for (const [id, count] of Object.entries(options.cardCounts)) {
+  for (const entry of rules.entries) {
+    const count = options.cardCounts[entry.id] ?? 0;
     if (!count) continue;
-    const definition = getCard(id).id;
-    for (let i = 0; i < count; i++) {
-      cards.push({ id: 'card-' + (cards.length + 1), definition });
+    const { definition, source } = describeEntry(entry, registry.cards);
+    for (let index = 0; index < count; index++) {
+      cards.push({
+        id: 'card-' + (cards.length + 1), definition: definition.id, packId: source.packId, poolEntryId: entry.id,
+        ...(entry.suit !== undefined ? { suit: entry.suit } : {}),
+        ...(entry.rank !== undefined ? { rank: entry.rank } : {}),
+      });
     }
   }
-  return shuffle(cards);
-}
-
-export function draw(battle: Battle, seat: Seat, amount: number) {
-  for (let count = 0; count < amount; count++) {
-    if (!battle.deck.length) battle.deck = shuffle(battle.discard.splice(0));
-    const card = battle.deck.shift();
-    if (!card) return;
-    seat.hand.push(card);
-  }
+  return cards;
 }

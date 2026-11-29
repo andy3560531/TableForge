@@ -136,13 +136,20 @@ export function createBattleTable() {
   let handScroll = 0;
   let shown = false;
   let selectedCard: string | null = null;
-  let selectedTarget: string | null = null;
+  let selectedSkill: string | null = null;
+  const selectedTargets = new Set<string>();
+  const selectedMaterials = new Set<string>();
+  let choiceId: string | null = null;
+  let actionSerial = 0;
+  let refreshControls: (() => void) | null = null;
   let pending = false;
   let discarding = false;
 
   function clearSelection() {
     selectedCard = null;
-    selectedTarget = null;
+    selectedSkill = null;
+    selectedTargets.clear();
+    selectedMaterials.clear();
   }
 
   return {
@@ -153,6 +160,9 @@ export function createBattleTable() {
       previousHand.clear();
       handScroll = 0;
       shown = false;
+      choiceId = null;
+      actionSerial++;
+      refreshControls = null;
       pending = false;
       discarding = false;
       clearSelection();
@@ -160,25 +170,29 @@ export function createBattleTable() {
     render(props: GameRoomProps, battle: BattleView) {
       const self = battle.seats.find(seat => seat.id === props.player.id)!;
       const placement = arrangeOpponents(battle.seats, self.id);
-      const winningSeat = battle.seats.find(seat => seat.id === battle.winnerId);
       const active = battle.seats.find(seat => seat.id === battle.activeId)!;
-      const finished = !!battle.winnerId;
+      const finished = battle.result !== null;
       const paused = !props.connected || props.room.phase === 'paused';
       const response = battle.pendingAttack;
-      const responding = !finished && !paused && response?.targetId === self.id;
-      const isMyTurn = !finished && !paused && !response && active.id === self.id;
+      const choice = battle.choice;
+      const ownChoice = !finished && !paused ? choice?.own ?? null : null;
+      const isMyTurn = !finished && !paused && !choice && battle.phase === 'play' && active.id === self.id;
+      const nextChoiceId = ownChoice?.id ?? null;
       const nextMatch = !!props.room.matchId && matchId !== props.room.matchId;
       const nextTurn = !nextMatch && shown && turn !== battle.turn;
       const previousTurn = turn;
       const impact = battle.impact;
-      const newImpact = shown && !nextMatch && impact && animatedImpact !== impact.turn ? impact : null;
-      if (nextMatch || nextTurn || (!isMyTurn && !responding)) {
+      const newImpact = shown && !nextMatch && impact && animatedImpact !== battle.impactSeq ? impact : null;
+      if (nextMatch || nextTurn || nextChoiceId !== choiceId || (!isMyTurn && !ownChoice)) {
         discarding = false;
         pending = false;
+        actionSerial++;
         clearSelection();
-      } else if (!self.hand.some(card => card.id === selectedCard && (discarding || card.canUse))) {
+      } else if ((selectedCard && !self.hand.some(card => card.id === selectedCard && (discarding || card.canUse))) ||
+                 (selectedSkill && !battle.skills.some(skill => skill.id === selectedSkill))) {
         clearSelection();
       }
+      choiceId = nextChoiceId;
       const drawn = nextTurn && battle.turn === previousTurn + 1
         ? new Set(self.hand.filter(card => !previousHand.has(card.id)).map(card => card.id)) : new Set<string>();
       if (props.room.matchId) matchId = props.room.matchId;
@@ -186,7 +200,7 @@ export function createBattleTable() {
         animatedImpact = null;
         handScroll = 0;
       }
-      if (impact) animatedImpact = impact.turn;
+      animatedImpact = battle.impactSeq;
       previousHand = new Set(self.hand.map(card => card.id));
       turn = battle.turn;
       shown = true;
@@ -194,9 +208,11 @@ export function createBattleTable() {
       const table = el('section', 'duel-table');
       table.setAttribute('aria-label', '边烽牌桌');
       const banner = el('header', 'duel-topbar');
-      const status = finished ? (battle.winnerId === self.id ? '你赢了' : (winningSeat?.nickname ?? '') + ' 获胜')
+      const winners = battle.seats.filter(seat => battle.result?.winnerIds.includes(seat.id));
+      const status = finished ? (winners.some(seat => seat.id === self.id) ? '你赢了'
+        : winners.length ? winners.map(seat => seat.nickname).join('、') + ' 获胜' : '本局平局')
         : paused ? '对局暂停，等待玩家重连'
-        : responding ? '请响应攻击' : response ? '等待对手响应' : isMyTurn ? '你的回合' : active.nickname + ' 的回合';
+        : ownChoice ? ownChoice.text : choice ? '等待玩家完成选择' : isMyTurn ? '你的回合' : active.nickname + ' 的回合';
       const info = el('div', 'duel-top-info');
       const title = el('strong', 'duel-room-name', props.room.name);
       const mode = props.game.modes.find(mode => mode.id === props.room.modeId);
@@ -217,7 +233,7 @@ export function createBattleTable() {
         for (const seat of placement[edge]) {
           const panel = seatPanel(seat, false, props, battle);
           const target = control('选择对手', () => {
-            selectedTarget = selectedTarget === seat.id ? null : seat.id;
+            toggleTarget(seat.id);
             syncControls();
           }, true, 'duel-target');
           target.setAttribute('aria-label', '选择目标：' + seat.nickname);
@@ -247,6 +263,9 @@ export function createBattleTable() {
       const south = el('div', 'duel-south');
       const own = seatPanel(self, true, props, battle);
       panels.set(self.id, own);
+      const ownTarget = control('选择自己', () => { toggleTarget(self.id); syncControls(); }, true, 'duel-target');
+      targets.set(self.id, ownTarget);
+      own.append(ownTarget);
       const equipment = equipmentPanel(self, 'duel-own-equipment');
 
       const toolbar = el('div', 'duel-toolbar');
@@ -263,8 +282,14 @@ export function createBattleTable() {
       const cardButtons = new Map<string, HTMLButtonElement>();
       for (const card of self.hand) {
         const tile = control(card.label, () => {
-          selectedCard = selectedCard === card.id ? null : card.id;
-          selectedTarget = null;
+          if (selectedSkill) {
+            const skill = skillSelection();
+            if (selectedMaterials.has(card.id)) selectedMaterials.delete(card.id);
+            else if (skill?.materialIds.includes(card.id) && selectedMaterials.size < skill.materialCount) selectedMaterials.add(card.id);
+          } else {
+            selectedCard = selectedCard === card.id ? null : card.id;
+            selectedTargets.clear();
+          }
           syncControls();
         }, !card.canUse, 'duel-card');
         tile.prepend(el('small', '', cardCategories[card.category]));
@@ -279,25 +304,53 @@ export function createBattleTable() {
       if (!self.hand.length) hand.append(el('span', 'duel-empty', '无手牌'));
 
       async function submit(action: Json) {
+        const serial = ++actionSerial;
         pending = true;
         syncControls();
         const accepted = await props.controls.play(action);
-        if (matchId !== props.room.matchId || turn !== battle.turn) return;
+        if (serial !== actionSerial) return;
         pending = false;
         if (accepted) clearSelection();
-        if (table.isConnected) syncControls();
+        refreshControls?.();
       }
       const selection = () => self.hand.find(card => card.id === selectedCard);
+      const skillSelection = () => battle.skills.find(skill => skill.id === selectedSkill);
+      const targetSpec = () => skillSelection()?.targets ?? selection()?.targets ?? null;
+      function currentTargets() {
+        const spec = targetSpec();
+        return spec?.ids.length === 1 && spec.ids[0] === self.id && spec.min === 1
+          ? [self.id] : [...selectedTargets].filter(id => spec?.ids.includes(id));
+      }
+      function toggleTarget(id: string) {
+        const spec = targetSpec();
+        if (!spec?.ids.includes(id)) return;
+        if (selectedTargets.has(id)) {
+          selectedTargets.delete(id);
+        } else {
+          if (spec.max === 1) selectedTargets.clear();
+          if (selectedTargets.size < spec.max) selectedTargets.add(id);
+        }
+      }
+      function choose(selection: 'accept' | 'pass' | 'card', cardId?: string) {
+        if (!ownChoice) return;
+        void submit({ type: 'choose', turn: battle.turn, choiceId: ownChoice.id, selection, ...(cardId ? { cardId } : {}) });
+      }
       const confirm = control('确认出牌', () => {
         const card = selection();
-        if (pending || !card) return;
-        if (responding && card.canUse) {
-          void submit({ type: 'respond-card', turn: battle.turn, cardId: card.id });
-        } else if (discarding && isMyTurn) {
+        const skill = skillSelection();
+        if (pending) return;
+        if (ownChoice) {
+          if (choice?.kind === 'trigger') choose('accept');
+          else if (card?.canUse) choose('card', card.id);
+        } else if (discarding && card) {
           void submit({ type: 'discard-card', turn: battle.turn, cardId: card.id });
-        } else if (isMyTurn && card.canUse) {
-          const targetId = card.target === 'self' ? self.id : selectedTarget;
-          if (targetId) void submit({ type: 'play-card', turn: battle.turn, cardId: card.id, targetId });
+        } else if (isMyTurn && skill) {
+          void submit({
+            type: 'use-skill', turn: battle.turn, skillId: skill.id,
+            materialIds: [...selectedMaterials], targetIds: currentTargets(),
+          });
+        } else if (isMyTurn && card?.canUse) {
+          void submit({ type: 'play-card', turn: battle.turn, cardId: card.id, targetIds: currentTargets() });
         }
       }, true);
       const cancel = control('取消', () => {
@@ -307,46 +360,69 @@ export function createBattleTable() {
       }, true, 'quiet');
       const discard = control('弃牌', () => {
         if (pending) return;
-        if (responding) {
-          void submit({ type: 'pass-response', turn: battle.turn });
-          return;
+        if (ownChoice) {
+          if (ownChoice.canPass) choose('pass');
+        } else if (isMyTurn) {
+          if (discarding || !self.hand.length || !battle.optionalDiscard) {
+            void submit({ type: 'end-turn', turn: battle.turn });
+          } else {
+            discarding = true;
+            clearSelection();
+            syncControls();
+          }
         }
-        if (!isMyTurn) return;
-        if (discarding || !self.hand.length) {
-          void submit({ type: 'end-turn', turn: battle.turn });
-          return;
-        }
-        discarding = true;
+      }, true, 'quiet');
+      const skills = battle.skills.map(skill => control(skill.label, () => {
+        const toggle = selectedSkill !== skill.id;
+        discarding = false;
         clearSelection();
+        if (toggle) selectedSkill = skill.id;
         syncControls();
-      }, !isMyTurn, 'quiet');
+      }, true, 'quiet'));
       function syncControls() {
         const card = selection();
-        const canAct = (isMyTurn || responding) && !pending;
-        const canTarget = isMyTurn && !discarding && !pending && card?.canUse && card.target === 'opponent';
+        const skill = skillSelection();
+        const canAct = (isMyTurn || !!ownChoice) && !pending;
+        const spec = targetSpec();
+        const chosen = currentTargets();
+        const canTarget = isMyTurn && !discarding && !pending && !!spec && (skill || card?.canUse) &&
+          !(spec.ids.length === 1 && spec.ids[0] === self.id && spec.min === 1);
         table.classList.toggle('choosing', !!canTarget);
         for (const [id, target] of targets) {
-          panels.get(id)!.classList.toggle('targeted', selectedTarget === id);
-          target.disabled = !canTarget;
-          target.setAttribute('aria-pressed', String(selectedTarget === id));
+          panels.get(id)!.classList.toggle('targeted', !!canTarget && chosen.includes(id));
+          target.disabled = !canTarget || !spec?.ids.includes(id);
+          target.setAttribute('aria-pressed', String(chosen.includes(id)));
         }
-        confirm.textContent = responding ? '确认响应' : discarding ? '确认弃牌' : '确认出牌';
-        confirm.disabled = !canAct || !card || (!discarding && (!card.canUse ||
-          (!responding && card.target !== 'self' && !selectedTarget)));
-        cancel.disabled = (!card && !discarding) || pending;
-        discard.textContent = responding ? '放弃响应' : discarding ? '跳过弃牌' : '弃牌';
-        discard.disabled = !canAct;
+        const trigger = choice?.kind === 'trigger';
+        const selectingDiscard = discarding || choice?.kind === 'discard';
+        confirm.textContent = trigger ? '发动' : selectingDiscard ? '确认弃牌' : ownChoice ? '确认响应'
+          : skill ? '确认发动' : '确认出牌';
+        const enoughTargets = !!spec && chosen.length >= spec.min && chosen.length <= spec.max;
+        const valid = ownChoice ? trigger || card?.canUse : discarding ? !!card
+          : enoughTargets && (skill ? selectedMaterials.size === skill.materialCount : card?.canUse);
+        confirm.disabled = !canAct || !valid;
+        cancel.disabled = (!card && !discarding && !skill) || pending;
+        discard.textContent = ownChoice ? (trigger ? '不发动' : '放弃响应')
+          : !battle.optionalDiscard ? '结束出牌' : discarding ? '跳过弃牌' : '弃牌';
+        discard.hidden = !!ownChoice && !ownChoice.canPass;
+        discard.disabled = !canAct || (!!ownChoice && !ownChoice.canPass);
+        for (const [index, button] of skills.entries()) {
+          button.disabled = !isMyTurn || pending;
+          button.setAttribute('aria-pressed', String(battle.skills[index].id === selectedSkill));
+        }
         for (const handCard of self.hand) {
           const tile = cardButtons.get(handCard.id)!;
-          tile.disabled = !canAct || (!discarding && !handCard.canUse);
-          tile.setAttribute('aria-pressed', String(handCard.id === selectedCard));
+          tile.disabled = !canAct || (!discarding && !(skill ? skill.materialIds.includes(handCard.id) : handCard.canUse));
+          tile.setAttribute('aria-pressed', String(handCard.id === selectedCard || selectedMaterials.has(handCard.id)));
         }
         hint.textContent = props.message || (finished ? status : paused ? '等待连接恢复' : pending ? '正在结算…' :
-          responding ? card?.description ?? '选择响应牌，或放弃响应' : response ? '等待被攻击者完成选择' :
-          !isMyTurn ? '等待对手行动' : discarding ? '选择一张牌弃掉，或跳过弃牌' :
-          canTarget && !selectedTarget ? '请选择对手' : card?.description ?? '选一张手牌，或进入弃牌');
+          ownChoice ? ownChoice.text : choice ? '等待玩家完成选择' : !isMyTurn ? '等待对手行动' :
+          discarding ? '选择一张牌弃掉，或跳过弃牌' : skill && selectedMaterials.size < skill.materialCount ? '请选择技能材料' :
+          canTarget && !enoughTargets ? `请选择 ${spec.min}–${spec.max} 个目标` :
+          card?.description ?? '选一张手牌，或结束出牌');
       }
-      toolbar.append(confirm, cancel, discard);
+      refreshControls = syncControls;
+      toolbar.append(confirm, cancel, discard, ...skills);
       const menu = el('details', 'duel-menu');
       menu.append(el('summary', '', '菜单'));
       menu.open = menuOpen;

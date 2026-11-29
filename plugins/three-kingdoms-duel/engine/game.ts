@@ -1,0 +1,158 @@
+import { getCard } from '../cards/index.ts';
+import type { Json, Player } from '../../../packages/protocol/index.ts';
+import { createDeck } from '../cards/pool.ts';
+import type {
+  ActionInput, Battle, CardPoolOptions, ModeDefinition, Play, Registry, Seat, Selection,
+} from '../model.ts';
+import { enqueueEvents, playWindow, record } from './frames.ts';
+import { availableSkills, cardOptions, countUse } from './queries.ts';
+import { answer, drain, parentEvent, waitingChoice } from './schedule.ts';
+import { seatOrder } from './skills.ts';
+import { draw, moveCard, randomIndex, seatOf, shuffle } from './zones.ts';
+
+export function createBattle(
+  mode: ModeDefinition, registry: Registry, players: Player[], options: CardPoolOptions,
+  seed = crypto.getRandomValues(new Uint32Array(1))[0],
+): Battle {
+  const seats = mode.setup(players, registry);
+  if (seats.length === 0 || new Set(seats.map(seat => seat.id)).size !== seats.length || !mode.phases.includes('play')) {
+    throw new Error('模式的玩家或回合阶段无效');
+  }
+  for (const seat of seats) {
+    if (!registry.heroes.has(seat.heroId) || seat.skills.some(skill => !registry.skills.has(skill.id))) {
+      throw new Error('模式引用了未注册的武将或技能');
+    }
+  }
+  const deck = createDeck(mode.pool, options, registry);
+  const responseWindows = new Set(deck.flatMap(card => {
+    const definition = getCard(card.definition, registry.cards);
+    return definition.category === 'response' ? [definition.window] : [];
+  }));
+  const battle: Battle = {
+    modeId: mode.id, seats, deck, discard: [], processing: [],
+    activeId: '', turn: 1, phase: mode.phases[0], usage: {}, skipPhases: [],
+    responseWindows: [...responseWindows], impact: null, impactSeq: null, result: null, log: [],
+    history: [], frames: [{ kind: 'turn', nextPhase: 0 }], nextId: 1, rngState: seed >>> 0,
+  };
+  const starter = mode.firstPlayer ? seatOf(battle, mode.firstPlayer(battle)) : seats[randomIndex(battle, seats.length)];
+  if (starter.eliminated) throw new Error('模式指定的先手已退场');
+  battle.activeId = starter.id;
+  battle.log.push(starter.nickname + ' 获得先手。');
+  shuffle(battle, battle.deck);
+  for (const seat of seats) {
+    const cardIds = draw(battle, seat.id, mode.openingHand);
+    record(battle, { type: 'opening-hand', eventId: 'setup', ids: [seat.id], cardIds, visibleTo: seat.id });
+  }
+  drain(battle, mode, registry);
+  return battle;
+}
+
+function handCard(actor: Seat, value: Json | undefined) {
+  const card = actor.hand.find(card => card.id === value);
+  if (!card) throw new Error('只能使用自己的手牌');
+  return card;
+}
+
+function ids(value: Json | undefined, error: string): string[] {
+  if (!Array.isArray(value) || value.some(id => typeof id !== 'string') || new Set(value).size !== value.length) {
+    throw new Error(error);
+  }
+  return value as string[];
+}
+
+function targets(battle: Battle, action: ActionInput, options: { ids: string[]; min: number; max: number }) {
+  const requested = ids(action.targetIds ?? (typeof action.targetId === 'string' ? [action.targetId] : []), '目标无效');
+  if (requested.length < options.min || requested.length > options.max || requested.some(id => !options.ids.includes(id))) {
+    throw new Error('目标无效');
+  }
+  return seatOrder(battle).filter(seat => requested.includes(seat.id)).map(seat => seat.id);
+}
+
+function enqueuePlay(battle: Battle, play: Play) {
+  for (const id of play.card.materialIds) moveCard(battle, id, { kind: 'processing' });
+  enqueueEvents(battle, [{ type: 'use-card', ...play }], parentEvent(battle)?.id);
+}
+
+function playCard(battle: Battle, registry: Registry, actor: Seat, action: ActionInput) {
+  const card = handCard(actor, action.cardId);
+  const definition = getCard(card.definition, registry.cards);
+  const options = cardOptions(battle, registry, actor, definition);
+  if (!options?.allowed || definition.category === 'response') throw new Error('当前无法使用这张牌');
+  const targetIds = targets(battle, action, options);
+  if (definition.category !== 'equipment') countUse(battle, definition.usage);
+  enqueuePlay(battle, { sourceId: actor.id, card: { definitionId: definition.id, materialIds: [card.id] }, targetIds });
+}
+
+function playSkill(battle: Battle, registry: Registry, actor: Seat, action: ActionInput) {
+  const options = availableSkills(battle, registry, actor).find(skill => skill.owner.instance.id === action.skillId);
+  if (!options) throw new Error('当前无法发动该技能');
+  const { active, owner } = options;
+  const targetIds = targets(battle, action, options.targets);
+  const materialIds = ids(action.materialIds ?? [], '技能材料无效');
+  if (materialIds.length !== options.materialCount || materialIds.some(id => !options.materialIds.includes(id))) {
+    throw new Error('技能材料无效');
+  }
+  countUse(battle, options.usage);
+  const asCard = 'asCard' in active ? active.asCard : null;
+  if (asCard) {
+    const definition = getCard(asCard, registry.cards);
+    if (definition.category === 'tactic' || definition.category === 'attack') countUse(battle, definition.usage);
+  }
+  for (const id of materialIds) moveCard(battle, id, { kind: 'processing' });
+  enqueueEvents(battle, [{
+    type: 'use-skill', owner, targetIds, materialIds, ...(asCard ? { asCard } : {}),
+  }], parentEvent(battle)?.id);
+}
+
+function selectionFrom(action: ActionInput): Selection {
+  switch (action.selection) {
+    case 'card':
+      if (typeof action.cardId === 'string') return { kind: 'card', cardId: action.cardId };
+      break;
+    case 'pass': return { kind: 'pass' };
+    case 'accept': return { kind: 'accept' };
+  }
+  throw new Error('选择格式无效');
+}
+
+export function applyAction(
+  battle: Battle, mode: ModeDefinition, registry: Registry, playerId: string, action: Json,
+) {
+  if (battle.result) throw new Error('本局已结束');
+  if (!action || typeof action !== 'object' || Array.isArray(action) || action.turn !== battle.turn) {
+    throw new Error('回合已变化，请重试');
+  }
+  const actor = battle.seats.find(seat => seat.id === playerId);
+  if (!actor) throw new Error('你不在本局中');
+  const waiting = waitingChoice(battle);
+  if (waiting) {
+    if (waiting.choice.playerId !== playerId) throw new Error('等待被攻击者或当前玩家完成选择');
+    if (action.type === 'choose') {
+      answer(battle, playerId, action.choiceId, selectionFrom(action));
+    } else if ((action.type === 'respond-card' || action.type === 'pass-response') && waiting.choice.kind === 'respond') {
+      answer(battle, playerId, action.choiceId, selectionFrom({
+        ...action, selection: action.type === 'respond-card' ? 'card' : 'pass',
+      }));
+    } else {
+      throw new Error('请先完成当前选择');
+    }
+  } else {
+    if (!playWindow(battle, playerId)) throw new Error('还没轮到你');
+    switch (action.type) {
+      case 'play-card': playCard(battle, registry, actor, action); break;
+      case 'use-skill': playSkill(battle, registry, actor, action); break;
+      case 'discard-card':
+      case 'end-turn': {
+        const card = action.type === 'discard-card' && mode.discard.kind === 'optional-one'
+          ? handCard(actor, action.cardId) : null;
+        if (action.type === 'discard-card' && !card) throw new Error('当前无法弃牌');
+        battle.frames.pop();
+        if (card) enqueueEvents(battle, [{ type: 'move', cardId: card.id, to: { kind: 'discard' }, reason: 'discard' }], parentEvent(battle)?.id);
+        break;
+      }
+      case 'choose': throw new Error('选择已变化，请重试');
+      default: throw new Error('未知的游戏操作');
+    }
+  }
+  drain(battle, mode, registry);
+}

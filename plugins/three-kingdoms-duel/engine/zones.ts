@@ -1,0 +1,89 @@
+import type { Player } from '../../../packages/protocol/index.ts';
+import type { Battle, Card, CardZone, Hero, Seat } from '../model.ts';
+
+export function seatOf(battle: Battle, id: string): Seat {
+  const seat = battle.seats.find(seat => seat.id === id);
+  if (!seat) throw new Error('目标无效');
+  return seat;
+}
+
+export function randomIndex(battle: Battle, length: number): number {
+  if (!Number.isSafeInteger(length) || length < 1 || length > 0x100000000) throw new Error('随机范围无效');
+  const ceiling = 0x100000000 - (0x100000000 % length);
+  let value: number;
+  do {
+    battle.rngState = (battle.rngState + 0x6d2b79f5) >>> 0;
+    let mixed = Math.imul(battle.rngState ^ (battle.rngState >>> 15), battle.rngState | 1);
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+    value = (mixed ^ (mixed >>> 14)) >>> 0;
+  } while (value >= ceiling);
+  return value % length;
+}
+
+export function shuffle(battle: Battle, cards: Card[]) {
+  for (let end = cards.length - 1; end > 0; end--) {
+    const index = randomIndex(battle, end + 1);
+    [cards[index], cards[end]] = [cards[end], cards[index]];
+  }
+}
+
+function takeFrom(pile: Card[], id: string): Card | undefined {
+  const index = pile.findIndex(card => card.id === id);
+  if (index >= 0) return pile.splice(index, 1)[0];
+}
+
+export function moveCard(battle: Battle, id: string, to: CardZone): Card {
+  const owner = 'playerId' in to ? seatOf(battle, to.playerId) : null;
+  if (to.kind === 'equipment' && owner!.equipment[to.slot]) throw new Error('装备槽已占用');
+  let card = takeFrom(battle.deck, id) ?? takeFrom(battle.discard, id) ?? takeFrom(battle.processing, id);
+  for (const seat of battle.seats) {
+    if (card) break;
+    card = takeFrom(seat.hand, id);
+    if (card) break;
+    for (const slot of Object.keys(seat.equipment) as (keyof Seat['equipment'])[]) {
+      if (seat.equipment[slot]?.id === id) {
+        card = seat.equipment[slot]!;
+        seat.equipment[slot] = null;
+        break;
+      }
+    }
+    if (card) break;
+    const index = seat.judgments.findIndex(entry => entry.card.id === id);
+    if (index >= 0) card = seat.judgments.splice(index, 1)[0].card;
+  }
+  if (!card) throw new Error('牌不在对局中');
+  switch (to.kind) {
+    case 'hand': owner!.hand.push(card); break;
+    case 'equipment': owner!.equipment[to.slot] = card; break;
+    case 'judgment': owner!.judgments.push({ card, ruleId: to.ruleId }); break;
+    default: battle[to.kind].push(card);
+  }
+  return card;
+}
+
+export function refillDeck(battle: Battle) {
+  if (battle.deck.length === 0 && battle.discard.length) {
+    battle.deck.push(...battle.discard.splice(0));
+    shuffle(battle, battle.deck);
+  }
+}
+
+export function draw(battle: Battle, targetId: string, count: number): string[] {
+  const ids: string[] = [];
+  for (let index = 0; index < count; index++) {
+    refillDeck(battle);
+    const card = battle.deck[0];
+    if (!card) break;
+    moveCard(battle, card.id, { kind: 'hand', playerId: targetId });
+    ids.push(card.id);
+  }
+  return ids;
+}
+
+export function createSeat(player: Player, hero: Hero, identity: string): Seat {
+  return {
+    ...player, identity, heroId: hero.id, hp: hero.maxHp, maxHp: hero.maxHp, eliminated: false,
+    hand: [], judgments: [], equipment: { weapon: null, armor: null, accessory1: null, accessory2: null },
+    skills: (hero.defaultSkillIds ?? []).map(id => ({ id, source: { kind: 'hero', id: hero.id } })),
+  };
+}

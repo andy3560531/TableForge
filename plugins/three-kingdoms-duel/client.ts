@@ -1,7 +1,6 @@
 import type { GameRoom, GameRoomProps } from '../../packages/protocol/index.ts';
-import type { BattleView, CardPoolOptions } from './model.ts';
-import { getCard } from './cards/index.ts';
-import { defaultPool } from './cards/pool.ts';
+import type { BattleView, CardPoolOptions, CardSource } from './model.ts';
+import { defaultPool, describeEntry } from './cards/pool.ts';
 import { getMode } from './modes/index.ts';
 import { createBattleTable } from './battle-table.ts';
 import { roomStyle } from './room-style.ts';
@@ -24,8 +23,7 @@ function appendLabel(parent: HTMLElement, text: string, input: HTMLElement) {
   parent.append(label);
 }
 
-function sourceLabel(id: string) {
-  const source = getCard(id).source;
+function sourceLabel(source: CardSource) {
   const reference = source.reference;
   return reference ? `${source.packName} · 参考 ${reference.project}/${reference.cardId}` : source.packName;
 }
@@ -42,9 +40,12 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
   const counts = Object.values(activePool.cardCounts);
   lineup.append(element('strong', `本局牌池 · ${counts.reduce((sum, count) => sum + count, 0)} 张`));
   const entries = element('ul');
-  for (const { id } of currentRules.entries) {
-    const count = activePool.cardCounts[id] ?? 0;
-    if (count > 0) entries.append(element('li', `${getCard(id).label} × ${count} · ${sourceLabel(id)}`));
+  for (const entry of currentRules.entries) {
+    const count = activePool.cardCounts[entry.id] ?? 0;
+    if (count > 0) {
+      const { definition, source } = describeEntry(entry);
+      entries.append(element('li', `${definition.label} × ${count} · ${sourceLabel(source)}`));
+    }
   }
   lineup.append(entries);
   body.append(lineup);
@@ -99,8 +100,9 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
         element('legend', '牌池配置'),
         element('p', `填写各牌的张数，0 表示不加入；此模式共需 ${rules.minCards}–${rules.maxCards} 张。`),
       );
-      for (const { id } of rules.entries) {
-        const definition = getCard(id);
+      for (const entry of rules.entries) {
+        const { id } = entry;
+        const { definition, source } = describeEntry(entry);
         const count = element('input');
         count.type = 'number';
         count.required = true;
@@ -111,7 +113,7 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
         count.value = String(pending.cardCounts[id] ?? 0);
         count.oninput = () => { pending.cardCounts[id] = count.valueAsNumber; };
         count.title = definition.description;
-        appendLabel(editor, `${definition.label} · ${sourceLabel(id)}`, count);
+        appendLabel(editor, `${definition.label} · ${sourceLabel(source)}`, count);
       }
     }
     select.onchange = populateEditor;

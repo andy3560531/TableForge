@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Json } from '@tableforge/protocol';
+import { validatePool } from '../plugins/three-kingdoms-duel/cards/pool.ts';
+import { createBattle } from '../plugins/three-kingdoms-duel/engine/game.ts';
+import { registry } from '../plugins/three-kingdoms-duel/registry.ts';
 import { duel } from '../plugins/three-kingdoms-duel/modes/duel.ts';
 import type { Battle, BattleView, Seat } from '../plugins/three-kingdoms-duel/model.ts';
 import rules from '../plugins/three-kingdoms-duel/server.ts';
 
 function game() {
-  const battle = duel.create([{ id: 'a', nickname: '甲' }, { id: 'b', nickname: '乙' }]);
+  const battle = createBattle(duel, registry, [{ id: 'a', nickname: '甲' }, { id: 'b', nickname: '乙' }], validatePool(duel.pool, registry), 0);
   const [a, b] = battle.seats;
-  battle.activeId = a.id;
   const state = battle as unknown as Json;
   const give = (seat: Seat, ...definitions: string[]) => {
-    seat.hand = definitions.map((definition, i) => ({ id: seat.id + '-' + i, definition }));
+    seat.hand = definitions.map((definition, i) => ({ id: seat.id + '-' + i, definition, packId: 'frontier-standard' }));
   };
   const action = (seat: Seat, data: Record<string, Json>) => rules.apply(state, seat.id, { turn: battle.turn, ...data });
   const use = (seat: Seat, from: string, to = seat.id) => action(seat, { type: 'play-card', cardId: from, targetId: to });
@@ -29,9 +31,12 @@ test('attack waits for the defender and hides the defender’s hand', () => {
   assert.deepEqual(view(a).seats[1].hand, []);
   assert.deepEqual(view(b).seats[1].hand.map(card => card.canUse), [true, false]);
   assert.throws(() => action(a, { type: 'end-turn' }), /等待被攻击者/);
-  assert.throws(() => action(b, { type: 'respond-card', cardId: 'b-1' }), /响应牌/);
-  action(b, { type: 'respond-card', cardId: 'b-0' });
-  assert.equal(battle.pendingAttack, null);
+  const choiceId = view(b).choice?.own?.id;
+  assert.ok(choiceId);
+  assert.equal(view(a).choice?.own, null);
+  assert.throws(() => action(b, { type: 'choose', choiceId, selection: 'card', cardId: 'b-1' }), /响应牌/);
+  action(b, { type: 'choose', choiceId, selection: 'card', cardId: 'b-0' });
+  assert.equal(view(b).pendingAttack, null);
   assert.equal(b.hp, 4);
   assert.equal(b.hand.length, 1);
   assert.equal(battle.impact?.amount, 0);
@@ -39,9 +44,9 @@ test('attack waits for the defender and hides the defender’s hand', () => {
 });
 
 test('weapon bonus applies before a response and a disposable shield', () => {
-  const { a, b, battle, give, action, use } = game();
+  const { a, b, battle, give, action, use, view } = game();
+  action(a, { type: 'end-turn' });
   give(b, 'riveted-shield', 'brace');
-  battle.activeId = b.id;
   use(b, 'b-0');
   action(b, { type: 'end-turn' });
   give(a, 'frontier-blade', 'frontier-blade', 'strike');
@@ -50,8 +55,8 @@ test('weapon bonus applies before a response and a disposable shield', () => {
   assert.equal(a.equipment.weapon?.id, 'a-1');
   assert.ok(battle.discard.some(card => card.id === 'a-0'));
   use(a, 'a-2', b.id);
-  assert.equal(battle.pendingAttack?.effect.amount, 2);
-  action(b, { type: 'pass-response' });
+  assert.equal(view(b).pendingAttack?.damage, 2);
+  action(b, { type: 'choose', choiceId: view(b).choice?.own?.id ?? '', selection: 'pass' });
   assert.equal(b.hp, 3);
   assert.equal(b.equipment.armor, null);
   assert.ok(battle.discard.some(card => card.id === 'b-0'));

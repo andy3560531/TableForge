@@ -205,7 +205,7 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   const duelGame = duelLobby.games.find(game => game.id === 'three-kingdoms-duel')!;
   assert.equal(duelGame.roomUi, 'plugin');
   assert.equal((await fetch(url + duelGame.clientUrl)).status, 200);
-  const rival = await guest({ kind: 'register', nickname: '对手' });
+  let rival = await guest({ kind: 'register', nickname: '对手' });
   await command(recovered.socket, 'room:create', { name: '边烽', gameId: duelGame.id, modeId: 'duel' });
   const rivalLobby = await rival.until(s => s.rooms.length === 1);
   const duelId = rivalLobby.rooms[0].id;
@@ -283,10 +283,47 @@ test('room lifecycle, authorized plugin installation and persistence across rest
     assert.equal((await acted(client, { type: 'end-turn', turn: 7 })).ok, false);
   }
 
+  await command(recovered.socket, 'room:configure', {
+    ...configuration, gameOptions: { cardCounts: { strike: 16, brace: 1 } },
+  });
   await command(recovered.socket, 'room:ready', true);
   await command(rival.socket, 'room:ready', true);
   await command(recovered.socket, 'match:start');
   const oldDuel = await recovered.until(s => s.room?.phase === 'playing');
+  const currentMatchId = oldDuel.room!.matchId;
+  const duelAction = (client: typeof recovered, action: object) => reply(
+    client.socket, 'match:action', { matchId: currentMatchId, action },
+  );
+  const opening = oldDuel.room!.view as View;
+  if (opening.activeId === rival.auth.id) {
+    assert.equal((await duelAction(rival, { type: 'end-turn', turn: opening.turn })).ok, true);
+  }
+  const actingView = (await recovered.until(s => (s.room?.view as View | null)?.activeId === recovered.auth.id)).room!.view as View;
+  const attack = actingView.seats.find(seat => seat.id === recovered.auth.id)!.hand.find(card => card.category === 'attack')!;
+  assert.equal((await duelAction(recovered, {
+    type: 'play-card', turn: actingView.turn, cardId: attack.id, targetIds: [rival.auth.id],
+  })).ok, true);
+  const pending = (await rival.until(s => (s.room?.view as View | null)?.choice?.kind === 'respond')).room!.view as View;
+  const choice = pending.choice!.own!;
+  const waiting = (await recovered.until(s => (s.room?.view as View | null)?.choice?.kind === 'waiting')).room!.view as View;
+  assert.equal(waiting.choice?.own, null);
+
+  rival.socket.disconnect();
+  await recovered.until(s => s.room?.phase === 'paused');
+  assert.equal((await duelAction(recovered, { type: 'end-turn', turn: actingView.turn })).ok, false);
+  rival = await guest({ kind: 'resume', token: rival.auth.token });
+  clients[1] = rival;
+  const reconnected = await rival.until(s => s.room?.phase === 'playing' && s.room.matchId === currentMatchId);
+  assert.deepEqual((reconnected.room!.view as View).choice?.own, choice);
+  const pass = { type: 'choose', turn: actingView.turn, choiceId: choice.id, selection: 'pass' };
+  assert.equal((await duelAction(recovered, pass)).ok, false);
+  assert.equal((await duelAction(rival, pass)).ok, true);
+  assert.equal((await duelAction(rival, pass)).ok, false);
+  const continued = (await rival.until(s => {
+    const view = s.room?.view as View | null;
+    return !!view?.impact && view.choice === null;
+  })).room!.view as View;
+  assert.equal(continued.seats.find(seat => seat.id === rival.auth.id)!.hp, 3);
   const other = await guest({ kind: 'register', nickname: '其他游戏玩家' });
   await command(other.socket, 'room:create', { name: '其他游戏', gameId: 'hello-world', modeId: 'greeting' });
   await command(other.socket, 'room:ready', true);
