@@ -1,0 +1,194 @@
+import type { GameRoom, GameRoomProps } from '../../packages/protocol/index.ts';
+import type { BattleView, CardPoolOptions } from './model.ts';
+import { getCard } from './cards/index.ts';
+import { defaultPool } from './cards/pool.ts';
+import { getMode } from './modes/index.ts';
+import { createBattleTable } from './battle-table.ts';
+import { roomStyle } from './room-style.ts';
+
+function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function button(text: string, click: () => void, disabled = false) {
+  const node = element('button', text);
+  node.type = 'button';
+  node.disabled = disabled;
+  node.onclick = click;
+  return node;
+}
+function appendLabel(parent: HTMLElement, text: string, input: HTMLElement) {
+  const label = element('label', text);
+  label.append(input);
+  parent.append(label);
+}
+
+function sourceLabel(id: string) {
+  const source = getCard(id).source;
+  const reference = source.reference;
+  return reference ? `${source.packName} · 参考 ${reference.project}/${reference.cardId}` : source.packName;
+}
+
+function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string, CardPoolOptions>) {
+  const { room, game, player, connected, controls } = props;
+  const host = player.id === room.hostId;
+  const member = room.members.find(member => member.id === player.id)!;
+  const mode = game.modes.find(mode => mode.id === room.modeId);
+  const currentRules = getMode(room.modeId).pool;
+  const activePool = (room.gameOptions as CardPoolOptions | undefined) ?? defaultPool(currentRules);
+  const lineup = element('section');
+  lineup.className = 'pool-lineup';
+  const counts = Object.values(activePool.cardCounts);
+  lineup.append(element('strong', `本局牌池 · ${counts.reduce((sum, count) => sum + count, 0)} 张`));
+  const entries = element('ul');
+  for (const { id } of currentRules.entries) {
+    const count = activePool.cardCounts[id] ?? 0;
+    if (count > 0) entries.append(element('li', `${getCard(id).label} × ${count} · ${sourceLabel(id)}`));
+  }
+  lineup.append(entries);
+  body.append(lineup);
+  const players = element('ul');
+  for (const seat of room.members) {
+    const status = !seat.online ? '等待重连' : seat.ready ? '已准备' : '待准备';
+    players.append(element('li', `${seat.nickname}${seat.id === room.hostId ? '（房主）' : ''} · ${status}`));
+  }
+  body.append(players);
+  const actions = element('div');
+  actions.className = 'actions';
+  actions.append(button(member.ready ? '取消准备' : '准备', () => controls.ready(!member.ready), !connected));
+  if (host) {
+    const canStart = connected && !!mode && room.count >= mode.minPlayers &&
+      room.members.every(seat => seat.online && seat.ready);
+    actions.append(button('开始游戏', controls.start, !canStart));
+  }
+  body.append(actions);
+
+  if (host) {
+    const settings = element('details');
+    settings.className = 'room-options';
+    settings.append(element('summary', '房间设置'));
+    const form = element('form');
+    const name = element('input');
+    name.required = true;
+    name.maxLength = 50;
+    name.value = room.name;
+    appendLabel(form, '房间名', name);
+    const select = element('select');
+    for (const mode of game.modes) {
+      const option = element('option', mode.label);
+      option.value = mode.id;
+      select.append(option);
+    }
+    select.value = room.modeId;
+    appendLabel(form, '游戏模式', select);
+    const editor = element('fieldset');
+    editor.className = 'pool-editor';
+    function draft(modeId: string) {
+      let pending = drafts.get(modeId);
+      if (!pending) {
+        pending = modeId === room.modeId ? structuredClone(activePool) : defaultPool(getMode(modeId).pool);
+        drafts.set(modeId, pending);
+      }
+      return pending;
+    }
+    function populateEditor() {
+      const rules = getMode(select.value).pool;
+      const pending = draft(select.value);
+      editor.replaceChildren(
+        element('legend', '牌池配置'),
+        element('p', `填写各牌的张数，0 表示不加入；此模式共需 ${rules.minCards}–${rules.maxCards} 张。`),
+      );
+      for (const { id } of rules.entries) {
+        const definition = getCard(id);
+        const count = element('input');
+        count.type = 'number';
+        count.required = true;
+        count.min = '0';
+        count.max = String(rules.maxCards);
+        count.step = '1';
+        count.dataset.card = id;
+        count.value = String(pending.cardCounts[id] ?? 0);
+        count.oninput = () => { pending.cardCounts[id] = count.valueAsNumber; };
+        count.title = definition.description;
+        appendLabel(editor, `${definition.label} · ${sourceLabel(id)}`, count);
+      }
+    }
+    select.onchange = populateEditor;
+    populateEditor();
+    form.append(editor);
+    const password = element('input');
+    password.type = 'password';
+    password.maxLength = 128;
+    password.autocomplete = 'new-password';
+    appendLabel(form, '新房间密码（留空保持不变）', password);
+    const clear = element('input');
+    clear.type = 'checkbox';
+    if (room.locked) appendLabel(form, '移除原密码', clear);
+    const save = element('button', '保存房间设置');
+    save.disabled = !connected;
+    form.append(save);
+    form.onsubmit = event => {
+      event.preventDefault();
+      controls.configure({
+        name: name.value, modeId: select.value,
+        password: password.value || (clear.checked ? '' : undefined),
+        gameOptions: draft(select.value),
+      });
+      password.value = '';
+    };
+    settings.append(form);
+    body.append(settings);
+  }
+}
+
+export const mountRoom: GameRoom = target => {
+  const root = target.shadowRoot ?? target.attachShadow({ mode: 'open' });
+  const style = element('style', roomStyle);
+  const body = element('article');
+  root.replaceChildren(style, body);
+  let last = '';
+  let savedPool = '';
+  const drafts = new Map<string, CardPoolOptions>();
+  const table = createBattleTable();
+  return {
+    update(props) {
+      const { room, game, player, connected, controls, message } = props;
+      const key = JSON.stringify([room, connected, message, player.id, game.version]);
+      if (last === key) return;
+      const poolKey = JSON.stringify([room.modeId, room.gameOptions]);
+      if (poolKey !== savedPool) {
+        savedPool = poolKey;
+        drafts.clear();
+      }
+      const settingsOpen = body.querySelector<HTMLDetailsElement>('details.room-options')?.open ?? false;
+      const playing = room.phase !== 'waiting';
+      body.classList.toggle('at-table', playing);
+      if (playing) {
+        body.replaceChildren(table.render(props, room.view as BattleView));
+        last = key;
+        return;
+      }
+      const header = element('header');
+      const selected = game.modes.find(mode => mode.id === room.modeId);
+      const title = element('div');
+      title.append(element('h1', room.name), element('p', `${game.name} · ${selected?.label ?? ''} · ${room.count}/${room.capacity} 人`));
+      header.append(title, button(player.id === room.hostId ? '解散房间' : '退出房间', controls.leave, !connected));
+      const content = element('div');
+      if (message) {
+        const notice = element('p', message);
+        notice.setAttribute('role', 'status');
+        content.append(notice);
+      }
+      waitingRoom(content, props, drafts);
+      const current = room.lastResult;
+      if (current) content.prepend(table.render(props, current as BattleView));
+      else table.reset();
+      const settings = content.querySelector<HTMLDetailsElement>('details.room-options');
+      if (settings) settings.open = settingsOpen;
+      body.replaceChildren(header, content);
+      last = key;
+    },
+    dispose() { drafts.clear(); table.reset(); root.replaceChildren(); },
+  };
+};

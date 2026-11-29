@@ -1,0 +1,50 @@
+:root { font-family: system-ui, sans-serif; color: #eaf0e8; background: #101c1b; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 290px; }
+main { max-width: 1050px; margin: auto; padding: 24px; }
+header, .row, .players li, .rooms li { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+header { padding: 4px 0 21px; border-bottom: 1px solid #3a4b45; margin-bottom: 20px; }
+.brand { font-family: Georgia, serif; font-size: 29px; color: #f3c78e; }
+.online { color: #a9deb7; }
+.offline, .notice { color: #ffcf98; }
+.notice { background: #382c20; padding: 10px 14px; border-radius: 8px; }
+.panel { background: #192825; border: 1px solid #374b43; border-radius: 14px; padding: 22px; }
+.layout { display: grid; grid-template-columns: 1.65fr 1fr; gap: 16px; }
+.login { max-width: 440px; margin: 36px auto; }
+.stack { display: grid; gap: 14px; align-content: start; }
+label { display: grid; gap: 6px; }
+.check { display: flex; align-items: center; }
+input, select, button { font: inherit; min-height: 42px; border-radius: 7px; }
+input, select { min-width: 0; width: 100%; background: #101c1b; color: inherit; border: 1px solid #53685e; padding: 8px 10px; }
+.check input { min-height: auto; width: auto; }
+button { width: fit-content; border: 1px solid transparent; padding: 7px 14px; color: #18231c; background: #efc58f; font-weight: 600; cursor: pointer; }
+button.secondary { background: transparent; color: inherit; border-color: #60776d; }
+button:disabled, fieldset:disabled button { opacity: .5; cursor: default; }
+summary { cursor: pointer; }
+details > form { margin-top: 14px; }
+.login details { margin-top: 20px; }
+.identity { margin-bottom: 18px; overflow-wrap: anywhere; }
+fieldset { min-width: 0; border: 0; margin: 0; padding: 0; }
+h1, h2, p { margin: 0; }
+h1 { font-size: 1.7rem; }
+h2 { font-size: 1.25rem; }
+h1 + p, .identity p { margin-top: 8px; }
+.login h1 { margin-bottom: 18px; }
+.rooms, .players { padding: 0; list-style: none; margin: 0; }
+.rooms li, .players li { padding: 11px 0; border-bottom: 1px solid #374b43; }
+.rooms + p, .panel > h1 + p { margin-top: 14px; }
+.rooms p { margin-top: 6px; font-size: .9rem; color: #c2d0c7; }
+.actions, .join { display: flex; gap: 8px; align-items: center; }
+img { max-width: 100%; display: block; margin-bottom: 10px; }
+img ~ button { margin-top: 10px; }
+@media (max-width: 690px) {
+  main { padding: 16px; }
+  .layout { grid-template-columns: 1fr; }
+  .rooms li { flex-wrap: wrap; }
+}
+
+.header-actions { display: flex; align-items: center; gap: 12px; }
+.settings { position: absolute; z-index: 1; inset: 56px 0 auto auto; width: min(100%, 390px); box-shadow: 0 8px 30px #0007; }
+header { position: relative; }
+
+main.plugin-table-shell { max-width: none; width: 100%; padding: 0; margin: 0; }

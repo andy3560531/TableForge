@@ -1,0 +1,248 @@
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { createRoot } from 'react-dom/client';
+import { io } from 'socket.io-client';
+import type { GameClient, GameInfo, Json, Reply, RoomSummary, Session, Snapshot } from '@tableforge/protocol';
+import './style.css';
+import { Maintenance } from './Maintenance.tsx';
+import { PluginRoom } from './PluginRoom.tsx';
+
+const socket = io({ autoConnect: false });
+const sessionKey = 'tableforge.session';
+type Send = (event: string, payload?: unknown) => Promise<boolean>;
+
+function request<T>(event: string, payload: unknown) {
+  return socket.timeout(5000).emitWithAck(event, payload) as Promise<Reply<T>>;
+}
+
+function RoomForm({ game, room, onSave }: {
+  game: GameInfo;
+  room?: RoomSummary;
+  onSave: (payload: Record<string, unknown>) => void;
+}) {
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const password = fields.get('password');
+    onSave({
+      gameId: game.id,
+      name: fields.get('name'),
+      modeId: fields.get('modeId'),
+      password: room && !password && !fields.has('clearPassword') ? undefined : password,
+    });
+    event.currentTarget.querySelector<HTMLInputElement>('[name=password]')!.value = '';
+  }
+  return <form className="stack" onSubmit={submit}>
+    <label>房间名<input name="name" required maxLength={50} defaultValue={room?.name}/></label>
+    <label>游戏模式<select name="modeId" defaultValue={room?.modeId ?? game.modes[0].id}>
+      {game.modes.map(mode => <option key={mode.id} value={mode.id}>{mode.label} · {mode.minPlayers === mode.maxPlayers ? mode.maxPlayers : `${mode.minPlayers}–${mode.maxPlayers}`} 人</option>)}
+    </select></label>
+    <label>{room ? '新房间密码（留空保持不变）' : '房间密码（选填）'}<input name="password" type="password" maxLength={128} autoComplete="new-password"/></label>
+    {room?.locked && <label className="check"><input type="checkbox" name="clearPassword"/>留空并移除原密码</label>}
+    <button>{room ? '保存房间设置' : '创建房间'}</button>
+  </form>;
+}
+
+function Table({ game, room, send }: { game: GameInfo; room: NonNullable<Snapshot['room']>; send: Send }) {
+  const element = useRef<HTMLDivElement>(null);
+  const [client, setClient] = useState<{ render: GameClient }>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let current = true;
+    setClient(undefined);
+    setError('');
+    import(/* @vite-ignore */ game.clientUrl).then(module => {
+      if (typeof module.default !== 'function') throw new Error('游戏界面入口无效');
+      if (current) setClient({ render: module.default });
+    }).catch(() => { if (current) setError('游戏界面加载失败，请刷新后重试。'); });
+    return () => { current = false; };
+  }, [game.clientUrl]);
+  useEffect(() => {
+    if (!client || !element.current) return;
+    try {
+      return client.render(element.current, {
+        view: room.view, paused: room.phase === 'paused',
+        asset: filename => game.assetBase + encodeURIComponent(filename),
+        send: (action: Json) => { void send('match:action', { matchId: room.matchId, action }); },
+      });
+    } catch {
+      setError('游戏界面无法显示当前状态。');
+    }
+  }, [client, game.assetBase, room.view, room.phase, room.matchId, send]);
+  return <>{error && <p role="alert">{error}</p>}{!client && !error && <p>正在加载牌桌…</p>}<div ref={element}/></>;
+}
+
+function App() {
+  const [connected, setConnected] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
+  const [session, setSession] = useState<Session | null>(null);
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [message, setMessage] = useState('');
+  const [gameId, setGameId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const authPending = useRef<string | undefined>(undefined);
+  const currentToken = useRef(localStorage.getItem(sessionKey));
+  const authenticate = useRef(async (payload: Record<string, unknown>) => {
+    const connectionId = socket.id;
+    if (!connectionId || authPending.current === connectionId) return;
+    authPending.current = connectionId;
+    setBusy(true);
+    setMessage('');
+    try {
+      const result = await request<Session>('auth', payload);
+      if (socket.id !== connectionId) return;
+      if (!result.ok) {
+        if (payload.kind === 'resume') {
+          currentToken.current = null;
+          localStorage.removeItem(sessionKey);
+          setSession(null);
+          setSnapshot(null);
+        }
+        throw new Error(result.error);
+      }
+      currentToken.current = result.data.token;
+      localStorage.setItem(sessionKey, result.data.token);
+      setSession(result.data);
+      setSignedIn(true);
+    } catch (error) {
+      if (socket.id === connectionId) {
+        setMessage(error instanceof Error ? error.message : '登录失败，请刷新重试');
+      }
+    } finally {
+      if (authPending.current === connectionId) {
+        authPending.current = undefined;
+        setBusy(false);
+      }
+    }
+  });
+
+  useEffect(() => {
+    function connect() {
+      setConnected(true);
+      if (currentToken.current) void authenticate.current({ kind: 'resume', token: currentToken.current });
+    }
+    function disconnect() { setConnected(false); setSignedIn(false); }
+    function update(next: Snapshot) {
+      setSnapshot(next);
+      if (next.notice) setMessage(next.notice);
+    }
+    function superseded() {
+      currentToken.current = null;
+      setSignedIn(false);
+      setSession(null);
+      setSnapshot(null);
+      setMessage('此游客已在另一个连接登录。刷新页面可再次登录。');
+    }
+    socket.on('connect', connect).on('disconnect', disconnect).on('snapshot', update)
+      .on('superseded', superseded).on('problem', setMessage);
+    socket.connect();
+    return () => {
+      socket.off('connect', connect).off('disconnect', disconnect).off('snapshot', update)
+        .off('superseded', superseded).off('problem', setMessage).disconnect();
+    };
+  }, []);
+
+  const send: Send = async (event, payload = null) => {
+    if (!socket.connected || !signedIn) return false;
+    setMessage('');
+    try {
+      const response = await request(event, payload);
+      if (!response.ok) throw new Error(response.error);
+      return true;
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '操作失败');
+      return false;
+    }
+  };
+  function login(kind: 'register' | 'recover', event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    void authenticate.current({ kind, nickname: form.get('nickname'), id: form.get('id'), password: form.get('password') });
+  }
+  const room = snapshot?.room;
+  const game = snapshot?.games.find(item => item.id === gameId) ?? snapshot?.games[0];
+  const roomGame = snapshot?.games.find(item => item.id === room?.gameId);
+  const member = room?.members.find(item => item.id === session?.id);
+  const host = room?.hostId === session?.id;
+  const mode = roomGame?.modes.find(item => item.id === room?.modeId);
+  const waiting = room?.phase === 'waiting';
+  const canStart = !!room && !!mode && room.count >= mode.minPlayers && room.members.every(item => item.ready && item.online);
+  if (room && roomGame?.roomUi === 'plugin' && snapshot) {
+    return <main className={room.phase === 'waiting' ? undefined : 'plugin-table-shell'}><PluginRoom key={room.id} room={room} game={roomGame} player={snapshot.me}
+      connected={signedIn} message={message}
+      asset={filename => roomGame.assetBase + encodeURIComponent(filename)} controls={{
+        configure: settings => { void send('room:configure', settings); },
+        ready: ready => { void send('room:ready', ready); },
+        start: () => { void send('match:start'); },
+        finish: () => { void send('match:finish'); },
+        leave: () => { void send('room:leave'); },
+        play: action => send('match:action', { matchId: room.matchId, action }),
+      }}/></main>;
+  }
+  return <main>
+    <header><div className="brand">TableForge</div><div className="header-actions">
+      <span className={connected ? 'online' : 'offline'}>{connected ? '已连接' : '连接中'}</span>
+      <Maintenance connected={connected} login={password => request<string>('maintenance:auth', password)}
+        logout={() => { if (socket.connected) void request('maintenance:logout', null).catch(() => {}); }}/>
+    </div></header>
+    {message && <p className="notice" role="status">{message}</p>}
+    {session && <details className="identity"><summary>{session.nickname} · 游客身份</summary><p>游客 ID <code>{session.id}</code></p>
+      <p>{session.recoveryEnabled ? '请保存游客 ID，可配合密码在其他设备找回。' : '此游客依靠当前浏览器的会话凭证恢复。'}</p></details>}
+    {!session && !snapshot ? <section className="panel login">
+      <h1>进入大厅</h1>
+      <form className="stack" onSubmit={event => login('register', event)}>
+        <label>昵称<input name="nickname" required maxLength={30}/></label>
+        <label>游客密码（选填，用于找回身份）<input name="password" type="password" maxLength={128} autoComplete="new-password"/></label>
+        <button disabled={!connected || busy}>以游客身份进入</button>
+      </form>
+      <details><summary>找回已有游客身份</summary><form className="stack" onSubmit={event => login('recover', event)}>
+        <label>游客 ID<input name="id" required maxLength={36}/></label>
+        <label>游客密码<input name="password" required maxLength={128} type="password" autoComplete="current-password"/></label>
+        <button disabled={!connected || busy}>找回身份</button>
+      </form></details>
+    </section> : !snapshot ? <p>正在获取大厅状态…</p> : <fieldset disabled={!signedIn}>
+      {room ? <section className="panel stack">
+        <div className="row"><div><h1>{room.name}</h1><p>{roomGame?.name} · {mode?.label} · {room.count}/{room.capacity} 人</p></div>
+          <button className="secondary" onClick={() => void send('room:leave')}>{host ? '解散房间' : '退出房间'}</button></div>
+        {room.phase === 'paused' && <p className="notice">对局暂停，等待断线玩家重连。</p>}
+        <ul className="players">{room.members.map(item => <li key={item.id}>
+          <span>{item.nickname}{item.id === room.hostId ? '（房主）' : ''}</span>
+          <span>{!item.online ? '等待重连' : waiting ? item.ready ? '已准备' : '待准备' : '在线'}</span>
+        </li>)}</ul>
+        {waiting ? <>
+          <div className="actions">
+            <button onClick={() => void send('room:ready', !member?.ready)}>{member?.ready ? '取消准备' : '准备'}</button>
+            {host && <button disabled={!canStart} onClick={() => void send('match:start')}>开始游戏</button>}
+          </div>
+          {host && roomGame && <details><summary>修改房间设置</summary><RoomForm key={`${room.id}:${room.modeId}:${room.name}:${room.locked}`} game={roomGame} room={room} onSave={payload => void send('room:configure', payload)}/></details>}
+        </> : <>
+          {roomGame && <Table key={room.matchId} game={roomGame} room={room} send={send}/>}
+          {host && <button className="secondary" disabled={room.phase === 'paused'} onClick={() => void send('match:finish')}>结束本局</button>}
+        </>}
+      </section> : <div className="layout">
+        <section className="panel"><h1>大厅</h1>
+          {!snapshot.rooms.length && <p>目前没有房间。</p>}
+          <ul className="rooms">{snapshot.rooms.map(item => {
+            const selected = snapshot.games.find(game => game.id === item.gameId);
+            return <li key={item.id}><div><strong>{item.name}</strong><p>{selected?.name} · {selected?.modes.find(mode => mode.id === item.modeId)?.label} · {item.count}/{item.capacity} 人{item.locked ? ' · 密码房' : ''}</p></div>
+              <form className="join" onSubmit={event => {
+                event.preventDefault();
+                void send('room:join', { id: item.id, password: new FormData(event.currentTarget).get('password') ?? '' });
+              }}>
+                {item.locked && <input aria-label={`${item.name}的密码`} name="password" required type="password" placeholder="房间密码" maxLength={128}/>}
+                <button disabled={item.phase !== 'waiting' || item.count >= item.capacity}>{item.phase === 'waiting' ? '加入' : '游戏中'}</button>
+              </form>
+            </li>;
+          })}</ul>
+        </section>
+        <section className="panel stack"><h2>创建房间</h2>
+          {game ? <><label>游戏<select value={game.id} onChange={event => setGameId(event.target.value)}>
+            {snapshot.games.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select></label><RoomForm key={game.id} game={game} onSave={payload => void send('room:create', payload)}/></> : <p>服务器尚未加载游戏插件。</p>}
+        </section>
+      </div>}
+    </fieldset>}
+  </main>;
+}
+
+createRoot(document.getElementById('root')!).render(<App/>);

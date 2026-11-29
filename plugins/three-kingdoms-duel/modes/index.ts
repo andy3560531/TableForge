@@ -1,0 +1,10 @@
+import type { ModeDefinition } from '../model.ts';
+import { duel } from './duel.ts';
+
+const modes = new Map<string, ModeDefinition>([[duel.id, duel]]);
+
+export function getMode(id: string): ModeDefinition {
+  const mode = modes.get(id);
+  if (!mode) throw new Error('未知游戏模式');
+  return mode;
+}

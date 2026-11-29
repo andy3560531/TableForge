@@ -1,0 +1,10 @@
+{
+  "id": "three-kingdoms-duel",
+  "version": "0.8.1",
+  "apiVersion": 4,
+  "roomUi": "plugin",
+  "name": "三国·边烽",
+  "modes": [
+    { "id": "duel", "label": "一对一", "minPlayers": 2, "maxPlayers": 2 }
+  ]
+}

@@ -1,0 +1,1 @@
+{"name":"@tableforge/web","private":true,"type":"module","dependencies":{"@tableforge/protocol":"0.1.0","react":"^19","react-dom":"^19","socket.io-client":"^4.8"}}

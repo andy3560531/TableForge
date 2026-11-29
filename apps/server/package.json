@@ -1,0 +1,1 @@
+{"name":"@tableforge/server","private":true,"type":"module","dependencies":{"@tableforge/protocol":"0.1.0","socket.io":"^4.8","yauzl":"^3.4.0"}}

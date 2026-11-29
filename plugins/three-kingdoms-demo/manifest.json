@@ -1,0 +1,10 @@
+{
+  "id": "three-kingdoms-demo",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "name": "三国演示",
+  "modes": [
+    { "id": "duel-demo", "label": "双人演示", "minPlayers": 2, "maxPlayers": 2 },
+    { "id": "table-demo", "label": "多人演示", "minPlayers": 3, "maxPlayers": 5 }
+  ]
+}
