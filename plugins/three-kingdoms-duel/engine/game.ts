@@ -125,6 +125,9 @@ function playSkill(battle: Battle, registry: Registry, actor: Seat, action: Acti
 
 function selectionFrom(action: ActionInput): Selection {
   switch (action.selection) {
+    case 'cards':
+      if (Array.isArray(action.cardIds) && action.cardIds.every(id => typeof id === 'string')) return { kind: 'cards', cardIds: action.cardIds as string[] };
+      break;
     case 'card':
       if (typeof action.cardId === 'string') return { kind: 'card', cardId: action.cardId };
       break;

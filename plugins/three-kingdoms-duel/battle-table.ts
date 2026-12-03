@@ -25,6 +25,39 @@ function control(text: string, click: () => void, disabled = false, className = 
   return node;
 }
 
+function renderCardFace(tile: HTMLElement, card: NonNullable<BattleView['processingCards']>[number] | Seat['hand'][number], props: GameRoomProps) {
+  tile.dataset.cardType = card.category === 'equipment' ? 'equipment'
+    : card.category === 'tactic' && card.definitionId !== 'standard-tao' ? 'trick'
+    : card.category === 'response' && card.definitionId === 'standard-wuxie' ? 'trick' : 'basic';
+  const title = el('span', 'duel-card-title');
+  const text = el('span', 'duel-card-title-text');
+  text.setAttribute('aria-label', card.label);
+  for (const character of Array.from(card.label)) {
+    const letter = el('span', '', character);
+    letter.setAttribute('aria-hidden', 'true');
+    text.append(letter);
+  }
+  title.append(text);
+  const artArea = el('span', 'duel-card-art-area');
+  if (card.definitionId?.startsWith('standard-')) {
+    const art = el('img', 'duel-card-art');
+    art.alt = '';
+    art.onerror = () => { art.remove(); };
+    art.src = props.asset(`three-kingdoms-duel.card.${card.definitionId}.image.png`);
+    artArea.append(art);
+  }
+  tile.append(title, artArea, el('span', 'duel-card-description', card.description));
+  if (card.suit && card.rank !== undefined) {
+    const suits: Record<string, string> = { spade: '♠', heart: '♥', club: '♣', diamond: '♦' };
+    const ranks: Record<number, string> = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' };
+    const face = el('span', 'duel-card-face');
+    face.append(document.createTextNode(suits[card.suit] ?? card.suit), el('span', 'duel-card-rank', String(ranks[card.rank] ?? card.rank)));
+    if (card.suit === 'heart' || card.suit === 'diamond') face.classList.add('red');
+    tile.append(face);
+  }
+  tile.setAttribute('aria-label', card.label);
+}
+
 function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: BattleView) {
   const card = el('div', 'duel-seat');
   card.dataset.seat = isSelf ? 'self' : 'rival';
@@ -148,6 +181,7 @@ export function createBattleTable() {
   let selectedSkill: string | null = null;
   const selectedTargets = new Set<string>();
   const selectedMaterials = new Set<string>();
+  const selectedDiscards = new Set<string>();
   let choiceId: string | null = null;
   let actionSerial = 0;
   let refreshControls: (() => void) | null = null;
@@ -159,6 +193,7 @@ export function createBattleTable() {
     selectedSkill = null;
     selectedTargets.clear();
     selectedMaterials.clear();
+    selectedDiscards.clear();
   }
 
   return {
@@ -246,7 +281,7 @@ export function createBattleTable() {
         }
         table.append(picker);
       }
-      if ((choice?.kind === 'zone-card' || choice?.kind === 'shared-card' || choice?.kind === 'select-player') && ownChoice?.options) {
+      if ((choice?.kind === 'zone-card' || choice?.kind === 'select-player') && ownChoice?.options) {
         const picker = el('div', 'duel-hero-picker');
         picker.append(el('strong', '', ownChoice.text));
         for (const option of ownChoice.options) {
@@ -258,6 +293,28 @@ export function createBattleTable() {
         }
         table.append(picker);
       }
+      if (battle.sharedCards?.length) {
+        const picker = el('section', 'duel-shared-picker');
+        picker.setAttribute('role', 'dialog');
+        picker.setAttribute('aria-label', '五谷丰登待选牌');
+        const chooser = battle.seats.find(seat => seat.id === battle.sharedChooserId);
+        picker.append(el('strong', '', ownChoice && choice?.kind === 'shared-card' ? ownChoice.text : chooser ? `等待 ${chooser.nickname} 选择牌` : '五谷丰登'));
+        const cards = el('div', 'duel-shared-cards');
+        if (battle.sharedCards.length > 3) {
+          cards.classList.add('many');
+          cards.style.setProperty('--card-columns', String(Math.ceil(battle.sharedCards.length / 2)));
+        }
+        for (const card of battle.sharedCards) {
+          const tile = card.optionId && ownChoice ? control('', () => {
+            if (!pending) void submit({ type: 'choose', turn: battle.turn, choiceId: ownChoice.id, selection: 'card', cardId: card.optionId! });
+          }, paused || pending, 'duel-card duel-shared-card') : el('div', 'duel-card duel-shared-card');
+          renderCardFace(tile, card, props);
+          if (tile instanceof HTMLButtonElement) heroButtons.push(tile);
+          cards.append(tile);
+        }
+        picker.append(cards);
+        table.append(picker);
+      }
 
       const stage = el('div', 'duel-stage');
       stage.classList.toggle('has-sides', placement.west.length > 0 || placement.east.length > 0);
@@ -267,10 +324,10 @@ export function createBattleTable() {
         const rail = el('div', 'duel-rail ' + edge);
         for (const seat of placement[edge]) {
           const panel = seatPanel(seat, false, props, battle);
-          const target = control('选择对手', () => {
+          const target = control('', () => {
             toggleTarget(seat.id);
             syncControls();
-          }, true, 'duel-target');
+          }, true, 'duel-target duel-target-overlay');
           target.setAttribute('aria-label', '选择目标：' + seat.nickname);
           panel.append(target);
           panels.set(seat.id, panel);
@@ -287,13 +344,16 @@ export function createBattleTable() {
         return node;
       }
       const center = el('div', 'duel-center');
-      if (battle.revealedCards?.length) {
+      if (battle.processingCards?.length) {
         const revealed = el('div', 'duel-revealed');
-        const suits: Record<string, string> = { spade: '♠', heart: '♥', club: '♣', diamond: '♦' };
-        const ranks: Record<number, string> = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' };
-        for (const card of battle.revealedCards) {
-          const face = card.suit && card.rank !== undefined ? `${suits[card.suit] ?? card.suit}${ranks[card.rank] ?? card.rank} ` : '';
-          revealed.append(el('span', '', face + card.label));
+        if (battle.processingCards.length > 3) {
+          revealed.classList.add('many');
+          revealed.style.setProperty('--card-columns', String(Math.ceil(battle.processingCards.length / 2)));
+        }
+        for (const card of battle.processingCards) {
+          const tile = el('div', 'duel-card duel-table-card');
+          renderCardFace(tile, card, props);
+          revealed.append(tile);
         }
         center.append(revealed);
       } else if (response) center.append(el('div', 'duel-last-card', response.label),
@@ -326,7 +386,14 @@ export function createBattleTable() {
       const cardButtons = new Map<string, HTMLButtonElement>();
       for (const card of self.hand) {
         const tile = control('', () => {
-          if (selectedSkill) {
+          if (ownChoice && choice?.kind === 'discard') {
+            if (selectedDiscards.has(card.id)) selectedDiscards.delete(card.id);
+            else if (ownChoice.cardIds.includes(card.id)) {
+              const count = ownChoice.count ?? 1;
+              if (count === 1) selectedDiscards.clear();
+              if (selectedDiscards.size < count) selectedDiscards.add(card.id);
+            }
+          } else if (selectedSkill) {
             const skill = skillSelection();
             if (selectedMaterials.has(card.id)) selectedMaterials.delete(card.id);
             else if (skill?.materialIds.includes(card.id) && selectedMaterials.size < skill.materialCount) selectedMaterials.add(card.id);
@@ -336,38 +403,7 @@ export function createBattleTable() {
           }
           syncControls();
         }, !card.canUse, 'duel-card');
-        const type = card.category === 'equipment' ? 'equipment'
-          : card.category === 'tactic' && card.definitionId !== 'standard-tao' ? 'trick'
-          : card.category === 'response' && card.definitionId === 'standard-wuxie' ? 'trick' : 'basic';
-        tile.dataset.cardType = type;
-        const cardTitle = el('span', 'duel-card-title');
-        const titleText = el('span', 'duel-card-title-text');
-        titleText.setAttribute('aria-label', card.label);
-        for (const character of Array.from(card.label)) {
-          const letter = el('span', '', character);
-          letter.setAttribute('aria-hidden', 'true');
-          titleText.append(letter);
-        }
-        cardTitle.append(titleText);
-        tile.append(cardTitle);
-        const artArea = el('span', 'duel-card-art-area');
-        if (card.definitionId?.startsWith('standard-')) {
-          const art = el('img', 'duel-card-art');
-          art.alt = '';
-          art.onerror = () => { art.remove(); };
-          art.src = props.asset(`three-kingdoms-duel.card.${card.definitionId}.image.png`);
-          artArea.append(art);
-        }
-        tile.append(artArea, el('span', 'duel-card-description', card.description));
-        if (card.suit && card.rank !== undefined) {
-          const suits: Record<string, string> = { spade: '♠', heart: '♥', club: '♣', diamond: '♦' };
-          const ranks: Record<number, string> = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' };
-          const face = el('span', 'duel-card-face');
-          face.append(document.createTextNode(suits[card.suit] ?? card.suit), el('span', 'duel-card-rank', String(ranks[card.rank] ?? card.rank)));
-          if (card.suit === 'heart' || card.suit === 'diamond') face.classList.add('red');
-          tile.append(face);
-        }
-        tile.setAttribute('aria-label', card.label);
+        renderCardFace(tile, card, props);
         tile.title = `${card.description}
 来源：${card.source.packName}`;
         tile.dataset.card = card.id;
@@ -415,7 +451,9 @@ export function createBattleTable() {
         const skill = skillSelection();
         if (pending) return;
         if (ownChoice) {
-          if (choice?.kind === 'trigger') choose('accept');
+          if (choice?.kind === 'discard' && selectedDiscards.size === (ownChoice.count ?? 1)) {
+            void submit({ type: 'choose', turn: battle.turn, choiceId: ownChoice.id, selection: 'cards', cardIds: [...selectedDiscards] });
+          } else if (choice?.kind === 'trigger') choose('accept');
           else if (card?.canUse) choose('card', card.id);
         } else if (discarding && card) {
           void submit({ type: 'discard-card', turn: battle.turn, cardId: card.id });
@@ -466,7 +504,7 @@ export function createBattleTable() {
           !(spec.ids.length === 1 && spec.ids[0] === self.id && spec.min === 1);
         table.classList.toggle('choosing', !!canTarget);
         for (const [id, target] of targets) {
-          panels.get(id)!.classList.toggle('targeted', !!canTarget && chosen.includes(id));
+          panels.get(id)!.classList.toggle('targeted', (!!canTarget && chosen.includes(id)) || (!!ownChoice && ownChoice.targetId === id));
           target.disabled = !canTarget || !spec?.ids.includes(id);
           target.setAttribute('aria-pressed', String(chosen.includes(id)));
         }
@@ -475,10 +513,10 @@ export function createBattleTable() {
         confirm.textContent = trigger ? '发动' : selectingDiscard ? '确认弃牌' : ownChoice ? '确认响应'
           : skill ? '确认发动' : '确认出牌';
         const enoughTargets = !!spec && chosen.length >= spec.min && chosen.length <= spec.max;
-        const valid = ownChoice ? trigger || card?.canUse : discarding ? !!card
+        const valid = ownChoice ? (choice?.kind === 'discard' ? selectedDiscards.size === (ownChoice.count ?? 1) : trigger || card?.canUse) : discarding ? !!card
           : enoughTargets && (skill ? selectedMaterials.size === skill.materialCount : card?.canUse);
         confirm.disabled = !canAct || !valid;
-        cancel.disabled = (!card && !discarding && !skill) || pending;
+        cancel.disabled = (!card && !discarding && !skill && !selectedDiscards.size) || pending;
         discard.textContent = ownChoice ? (trigger ? '不发动' : '放弃响应')
           : !battle.optionalDiscard ? '结束出牌' : discarding ? '跳过弃牌' : '弃牌';
         discard.hidden = !!ownChoice && !ownChoice.canPass;
@@ -490,7 +528,7 @@ export function createBattleTable() {
         for (const handCard of self.hand) {
           const tile = cardButtons.get(handCard.id)!;
           tile.disabled = !canAct || (!discarding && !(skill ? skill.materialIds.includes(handCard.id) : handCard.canUse));
-          tile.setAttribute('aria-pressed', String(handCard.id === selectedCard || selectedMaterials.has(handCard.id)));
+          tile.setAttribute('aria-pressed', String(handCard.id === selectedCard || selectedMaterials.has(handCard.id) || selectedDiscards.has(handCard.id)));
         }
         hint.textContent = props.message || (finished ? status : paused ? '等待连接恢复' : pending ? '正在结算…' :
           ownChoice ? ownChoice.text : choice ? '等待玩家完成选择' : !isMyTurn ? '等待对手行动' :

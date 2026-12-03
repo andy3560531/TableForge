@@ -257,9 +257,10 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
     }
     case 'discard-excess': {
       if (mode.discard.kind !== 'hand-limit' || target!.eliminated) break;
-      if (target!.hand.length > Math.max(0, mode.discard.limit(target!, battle))) {
+      const count = target!.hand.length - Math.max(0, mode.discard.limit(target!, battle));
+      if (count > 0) {
         ask(battle, {
-          eventId: id, playerId: target!.id, kind: 'discard', text: '请选择一张手牌弃置',
+          eventId: id, playerId: target!.id, kind: 'discard', text: `请选择 ${count} 张手牌弃置`, count,
           cardIds: target!.hand.map(card => card.id), canPass: false,
         }, { kind: 'discard', targetId: target!.id });
       }

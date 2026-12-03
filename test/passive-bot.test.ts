@@ -9,6 +9,20 @@ import { moveCard } from '../plugins/three-kingdoms-duel/engine/zones.ts';
 import { duel } from '../plugins/three-kingdoms-duel/modes/duel.ts';
 import { registry } from '../plugins/three-kingdoms-duel/registry.ts';
 
+test('response views identify the other player being rescued or affected by a counter', () => {
+  const battle = createBattle(duel, registry, [{ id: 'a', nickname: 'a' }, { id: 'b', nickname: 'b' }],
+    { cardCounts: { strike: 8 } }, 0);
+  for (const kind of ['rescue', 'counter'] as const) {
+    const resume = kind === 'rescue' ? { kind, targetId: 'b' } as const : { kind, targetId: 'b', counterId: 'event' } as const;
+    battle.frames.push({ kind: 'choice', choice: { id: 'choice', eventId: 'event', playerId: 'a', kind: kind === 'rescue' ? 'rescue' : 'respond', text: '', cardIds: [], canPass: true }, selection: null, resume });
+    const own = rules.view(battle as unknown as Json, 'a') as unknown as BattleView;
+    const other = rules.view(battle as unknown as Json, 'b') as unknown as BattleView;
+    assert.equal(own.choice?.own?.targetId, 'b');
+    assert.equal(other.choice?.own, null);
+    battle.frames.pop();
+  }
+});
+
 test('passive bot selects required options and passes optional responses', () => {
   const base = { turn: 3, result: null, heroSelection: null, activeId: 'bot', phase: 'play', seats: [{ id: 'bot', eliminated: false }] };
   const view = (choice: unknown) => ({ ...base, choice } as unknown as Json);
@@ -17,7 +31,7 @@ test('passive bot selects required options and passes optional responses', () =>
   assert.deepEqual(passiveAction(view({ kind: 'respond', own: { id: 'x', canPass: true, cardIds: ['shan'] } }), 'bot'),
     { type: 'choose', turn: 3, choiceId: 'x', selection: 'pass' });
   assert.deepEqual(passiveAction(view({ kind: 'discard', own: { id: 'x', canPass: false, cardIds: ['c1', 'c2'] } }), 'bot'),
-    { type: 'choose', turn: 3, choiceId: 'x', selection: 'card', cardId: 'c1' });
+    { type: 'choose', turn: 3, choiceId: 'x', selection: 'cards', cardIds: ['c1'] });
   for (const kind of ['zone-card', 'shared-card', 'select-player']) {
     assert.deepEqual(passiveAction(view({ kind, own: { id: 'x', canPass: false, cardIds: ['t'], options: [{ id: 't', label: '选项' }] } }), 'bot'),
       { type: 'choose', turn: 3, choiceId: 'x', selection: 'card', cardId: 't' });

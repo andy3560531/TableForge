@@ -62,8 +62,9 @@ function settleChoice(battle: Battle, registry: Registry, frame: Extract<Frame, 
   if (resume.kind === 'trigger') {
     if (selection.kind === 'accept') useHook(battle, registry, parentEvent(battle, eventId)!, resume.hook);
   } else if (resume.kind === 'discard') {
+    const cards = selection.kind === 'cards' ? selection.cardIds : selected ? [selected] : [];
     enqueueEvents(battle, [
-      { type: 'move', cardId: selected!, to: { kind: 'discard' }, reason: 'discard' },
+      ...cards.map(cardId => ({ type: 'move' as const, cardId, to: { kind: 'discard' as const }, reason: 'discard' as const })),
       { type: 'discard-excess', targetId: resume.targetId },
     ], eventId);
   } else if (resume.kind === 'zone-card') {
@@ -161,9 +162,10 @@ export function answer(battle: Battle, playerId: string, choiceId: unknown, sele
   if (!frame || frame.choice.id !== choiceId) throw new Error('选择已变化，请重试');
   const { choice } = frame;
   if (choice.playerId !== playerId) throw new Error('等待被攻击者或当前玩家完成选择');
-  const valid = selection.kind === 'pass' ? choice.canPass
+  const valid = selection.kind === 'cards' ? choice.kind === 'discard' && selection.cardIds.length === (choice.count ?? 1) && new Set(selection.cardIds).size === selection.cardIds.length && selection.cardIds.every(id => choice.cardIds.includes(id))
+    : selection.kind === 'pass' ? choice.canPass
     : selection.kind === 'accept' ? choice.kind === 'trigger'
-      : choice.cardIds.includes(selection.cardId);
+      : (choice.kind !== 'discard' || (choice.count ?? 1) === 1) && choice.cardIds.includes(selection.cardId);
   if (!valid) throw new Error(choice.kind === 'respond' || choice.kind === 'rescue' ? '请选择响应牌' : '所选操作无效');
   frame.selection = selection;
 }

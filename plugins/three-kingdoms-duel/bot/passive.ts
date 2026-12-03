@@ -15,6 +15,10 @@ export function passiveAction(view: Json, playerId: string): Json | null {
     const choice = battle.choice.own;
     if (!choice) return null;
     if (choice.canPass) return { type: 'choose', turn: battle.turn, choiceId: choice.id, selection: 'pass' };
+    if (battle.choice.kind === 'discard') {
+      if (choice.cardIds.length < (choice.count ?? 1)) throw new Error('机器人无法完成必选操作：discard');
+      return { type: 'choose', turn: battle.turn, choiceId: choice.id, selection: 'cards', cardIds: choice.cardIds.slice(0, choice.count ?? 1) };
+    }
     const id = choice.options?.[0]?.id ?? choice.cardIds[0];
     if (!id) throw new Error('机器人无法完成必选操作：' + battle.choice.kind);
     return { type: 'choose', turn: battle.turn, choiceId: choice.id, selection: 'card', cardId: id };

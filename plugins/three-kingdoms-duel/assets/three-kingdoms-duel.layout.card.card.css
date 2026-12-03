@@ -27,7 +27,7 @@
 .duel-card:disabled { opacity: .67; }
 .duel-card:not(:disabled):hover, .duel-card[aria-pressed="true"] { transform: translateY(-5px); }
 .duel-card[aria-pressed="true"] { box-shadow: 0 0 0 2px #efc873, inset 0 0 0 3px #f0d2a0; }
-.duel-card.dealt { animation: deal .34s both; }
+.duel-card.dealt { animation: deal .34s backwards; }
 @keyframes deal { from { transform: translate(-24px,-8px) rotate(-10deg); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (max-width: 800px) {
   .duel-card { flex-basis: 96px; height: 138px; --card-art-height: 50px; }

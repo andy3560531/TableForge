@@ -178,7 +178,7 @@ export const mountRoom: GameRoom = target => {
         document.fonts.add(font);
         void font.load().catch(() => { document.fonts.delete(font); });
       }
-      style.textContent = roomStyle + `\n.duel-table { --card-background: url(${asset('three-kingdoms-duel.layout.card.card_bg.png')}); --card-base-title: url(${asset('three-kingdoms-duel.layout.card.base_type.png')}); --card-trick-title: url(${asset('three-kingdoms-duel.layout.card.trick_type.png')}); --card-equipment-title: url(${asset('three-kingdoms-duel.layout.card.equipment_type.png')}); }`;
+      style.textContent = roomStyle + `\n.duel-table { --table-background: url(${asset('main_bg.jpg')}); --card-background: url(${asset('three-kingdoms-duel.layout.card.card_bg.png')}); --card-base-title: url(${asset('three-kingdoms-duel.layout.card.base_type.png')}); --card-trick-title: url(${asset('three-kingdoms-duel.layout.card.trick_type.png')}); --card-equipment-title: url(${asset('three-kingdoms-duel.layout.card.equipment_type.png')}); }`;
       customStyle.href = props.asset('three-kingdoms-duel.layout.card.card.css');
       const poolKey = JSON.stringify([room.modeId, room.gameOptions]);
       if (poolKey !== savedPool) {

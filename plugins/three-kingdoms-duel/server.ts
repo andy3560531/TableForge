@@ -28,9 +28,20 @@ const rules: GameRules = {
     const battle = state as unknown as Battle;
     const label = (card: Card | null) => card ? getCard(card.definition, registry.cards).label : null;
     const mode = getMode(battle.modeId);
-    const waiting = waitingChoice(battle)?.choice;
+    const waitingFrame = waitingChoice(battle);
+    const waiting = waitingFrame?.choice;
     const attack = waiting?.attack;
     const ownChoice = waiting?.playerId === playerId ? waiting : null;
+    const resume = waitingFrame?.resume;
+    const sharedIds = new Set(battle.frames.flatMap(frame => frame.kind === 'event' ? (frame.sharedCardIds ?? []) : []));
+    const sharedOptions = ownChoice?.kind === 'shared-card' && resume?.kind === 'zone-card' ? resume.cards : {};
+    const publicCard = (card: Card) => {
+      const definition = getCard(card.definition, registry.cards);
+      return { id: card.id, label: definition.label, definitionId: definition.id, description: definition.description, category: definition.category, suit: card.suit, rank: card.rank };
+    };
+    const responseTarget = resume && (resume.kind === 'rescue' || resume.kind === 'counter' || resume.kind === 'duel' || resume.kind === 'force-attack') ? resume.targetId
+      : resume && (resume.kind === 'attack' || resume.kind === 'respond-or-damage') ? resume.damage.targetId
+      : resume && (resume.kind === 'assist-response' || resume.kind === 'ask-assist') ? resume.original.damage.targetId : undefined;
     const canPlay = playWindow(battle, playerId);
     const result: BattleView = {
       heroSelection: battle.heroSelection ? {
@@ -44,6 +55,12 @@ const rules: GameRules = {
       winnerId: battle.result?.winnerIds[0] ?? null, result: battle.result,
       impact: battle.impact, impactSeq: battle.impactSeq, optionalDiscard: mode.discard.kind === 'optional-one',
       deckCount: battle.deck.length, discardCount: battle.discard.length, log: battle.log,
+      processingCards: battle.processing.filter(card => !sharedIds.has(card.id)).map(publicCard),
+      sharedCards: battle.processing.filter(card => sharedIds.has(card.id)).map(card => {
+        const optionId = Object.entries(sharedOptions).find(([, id]) => id === card.id)?.[0];
+        return { ...publicCard(card), ...(optionId ? { optionId } : {}) };
+      }),
+      ...(waiting?.kind === 'shared-card' ? { sharedChooserId: waiting.playerId } : {}),
       revealedCards: battle.frames.flatMap(frame => frame.kind === 'event' ? (frame.sharedCardIds ?? []) : [])
         .flatMap(id => battle.processing.filter(card => card.id === id))
         .map(card => ({ label: getCard(card.definition, registry.cards).label, suit: card.suit, rank: card.rank })),
@@ -53,7 +70,8 @@ const rules: GameRules = {
       choice: waiting ? {
         kind: ownChoice?.kind ?? 'waiting',
         own: ownChoice ? {
-          id: ownChoice.id, text: ownChoice.text, canPass: ownChoice.canPass, cardIds: ownChoice.cardIds,
+          id: ownChoice.id, text: ownChoice.text, canPass: ownChoice.canPass, cardIds: ownChoice.cardIds, ...(ownChoice.count === undefined ? {} : { count: ownChoice.count }),
+          ...(responseTarget && responseTarget !== playerId ? { targetId: responseTarget } : {}),
           ...(ownChoice.options ? { options: ownChoice.options } : {}),
         } : null,
       } : null,

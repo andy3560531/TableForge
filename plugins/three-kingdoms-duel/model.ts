@@ -197,11 +197,12 @@ export type Choice = {
   kind: 'respond' | 'rescue' | 'discard' | 'trigger' | 'zone-card' | 'shared-card' | 'select-player' | 'forced-attack';
   text: string;
   cardIds: string[];
+  count?: number;
   options?: { id: string; label: string }[];
   canPass: boolean;
   attack?: Damage;
 };
-export type Selection = { kind: 'card'; cardId: string } | { kind: 'accept' } | { kind: 'pass' };
+export type Selection = { kind: 'card'; cardId: string } | { kind: 'cards'; cardIds: string[] } | { kind: 'accept' } | { kind: 'pass' };
 export type HookRef = SkillRef & { hookIndex: number };
 export type EventFrame = {
   kind: 'event';
@@ -277,10 +278,13 @@ export type BattleView = {
   pendingAttack: { sourceId: string | null; targetId: string; label: string; damage: number } | null;
   choice: {
     kind: Choice['kind'] | 'waiting';
-    own: Pick<Choice, 'id' | 'text' | 'cardIds' | 'canPass' | 'options'> | null;
+    own: (Pick<Choice, 'id' | 'text' | 'cardIds' | 'canPass' | 'options' | 'count'> & { targetId?: string }) | null;
   } | null;
   deckCount: number; discardCount: number; log: string[];
   revealedCards?: { label: string; suit?: string; rank?: number }[];
+  processingCards?: { id: string; label: string; definitionId: string; description: string; category: CardDefinition['category']; suit?: string; rank?: number }[];
+  sharedCards?: { id: string; label: string; definitionId: string; description: string; category: CardDefinition['category']; suit?: string; rank?: number; optionId?: string }[];
+  sharedChooserId?: string;
   seats: {
     id: string; nickname: string; hero: string; heroId?: string; identity: string;
     hp: number; maxHp: number; eliminated: boolean; handCount: number; hand: {

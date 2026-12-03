@@ -307,6 +307,21 @@ test('mandatory discard and delayed judgment use the same phase scheduler', () =
   assert.ok(battle.history.some(entry => entry.type === 'phase-skipped' && entry.ids?.includes('draw')));
 });
 
+test('mandatory discard requires the exact number of distinct eligible cards', () => {
+  const mode: ModeDefinition = { ...training, discard: { kind: 'hand-limit', limit: () => 1 } };
+  const battle = createBattle(mode, registry, players.slice(0, 2), { cardCounts: { strike: 8 } }, 0);
+  const actor = battle.seats.find(seat => seat.id === battle.activeId)!;
+  const cards = [give(battle, actor.id, 'strike'), give(battle, actor.id, 'strike'), give(battle, actor.id, 'strike')];
+  action(battle, mode, registry, actor.id, { type: 'end-turn' });
+  const choice = waitingChoice(battle)!.choice;
+  assert.equal(choice.count, 2);
+  const choose = (cardIds: string[]) => action(battle, mode, registry, actor.id, { type: 'choose', choiceId: choice.id, selection: 'cards', cardIds });
+  assert.throws(() => choose([cards[0].id]), /所选操作无效/);
+  assert.throws(() => choose([cards[0].id, cards[0].id]), /所选操作无效/);
+  choose([cards[0].id, cards[1].id]);
+  assert.equal(actor.hand.length, 1);
+});
+
 test('one definition can come from separately selectable pool entries and retain suit and provenance', () => {
   const mode: ModeDefinition = {
     ...training,
