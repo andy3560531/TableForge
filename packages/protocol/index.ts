@@ -9,7 +9,7 @@ export type GameManifest = {
   modes: Mode[];
   roomUi?: 'plugin';
 };
-export type GameInfo = GameManifest & { clientUrl: string; assetBase: string };
+export type GameInfo = GameManifest & { clientUrl: string; assetBase: string; assetRevision?: string; botSupported?: boolean };
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Player = { id: string; nickname: string };
 export interface GameRules {
@@ -17,6 +17,7 @@ export interface GameRules {
   create(players: Player[], modeId: string, options?: Json): Json;
   apply(state: Json, playerId: string, action: Json): { state: Json; finished?: boolean };
   view(state: Json, playerId: string): Json;
+  botAction?(view: Json, playerId: string): Json | null;
 }
 export type GameClientProps = {
   view: Json;
@@ -32,7 +33,7 @@ export type RoomSummary = {
 };
 export type RoomView = RoomSummary & {
   hostId: string;
-  members: (Player & { ready: boolean; online: boolean; reconnectBy: number | null })[];
+  members: (Player & { ready: boolean; online: boolean; reconnectBy: number | null; bot: boolean })[];
   matchId: string | null;
   view: Json;
   lastResult?: Json;
@@ -61,6 +62,9 @@ export type GameRoomProps = {
     finish(): void;
     leave(): void;
     play(action: Json): Promise<boolean>;
+    addBot(): void;
+    removeBot(id: string): void;
+    fillBots(): void;
   };
 };
 export type GameRoom = (container: HTMLElement) => {

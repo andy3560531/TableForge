@@ -40,6 +40,7 @@ async function loadPlugin(manifest: GameManifest, directory: string, revision = 
   if (rules.configureRoom !== undefined && typeof rules.configureRoom !== 'function') {
     throw new Error('规则入口必须提供有效的 configureRoom');
   }
+  if (rules.botAction !== undefined && typeof rules.botAction !== 'function') throw new Error('机器人规则无效');
   const base = `/games/${manifest.id}/${manifest.version}`;
   return { info: {
     id: manifest.id, version: manifest.version, apiVersion: manifest.apiVersion,

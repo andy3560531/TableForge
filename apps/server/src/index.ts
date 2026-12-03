@@ -11,6 +11,7 @@ import { loadPlugins } from './plugins.ts';
 import { createMaintenance, readMaintenancePassword } from './maintenance.ts';
 import { Rooms } from './rooms.ts';
 import { openGuests } from './storage.ts';
+import { AssetPacks } from './asset-packs.ts';
 import type { Guest } from './storage.ts';
 
 const derive = promisify(scrypt);
@@ -20,6 +21,11 @@ const guests = openGuests(process.env.DATABASE_PATH ?? './data/tableforge.db');
 const pluginRoot = resolve(process.env.PLUGINS_DIR ?? './installed-plugins');
 const maintenancePassword = await readMaintenancePassword();
 const plugins = await loadPlugins(pluginRoot);
+const legacyAssetRoot = resolve(process.env.ASSET_PACKS_DIR ?? './asset-packs');
+const assetRoot = resolve(process.env.PLUGINS_ASSET_PACKS_DIR ?? (process.env.ASSET_PACKS_DIR ? process.env.ASSET_PACKS_DIR + '-by-game' : './plugins-asset-packs'));
+if ((process.platform === 'win32' ? assetRoot.toLowerCase() : assetRoot) === (process.platform === 'win32' ? legacyAssetRoot.toLowerCase() : legacyAssetRoot)) throw new Error('素材包新旧目录不能相同，请分别配置 PLUGINS_ASSET_PACKS_DIR 和 ASSET_PACKS_DIR');
+const assetPacks = new AssetPacks(assetRoot, () => [...plugins.keys()]);
+await assetPacks.load(legacyAssetRoot);
 const maintenance = createMaintenance(maintenancePassword, pluginRoot, plugins,
   (gameId, message) => rooms.closeGame(gameId, message), publish);
 const web = resolve('apps/web/dist');
@@ -31,6 +37,35 @@ const mime = new Map([
 
 const http = createServer(async (request, response) => {
   response.setHeader('X-Content-Type-Options', 'nosniff');
+  if (request.url === '/api/maintenance/asset-packs' || request.url === '/api/maintenance/asset-packs/selection') {
+    const send = (status: number, body: object) => response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
+    if (!maintenance.authorized(request.headers.authorization)) { request.resume(); send(401, { error: '维护会话已失效，请重新输入密码' }); return; }
+    try {
+      const withGames = (state: ReturnType<typeof assetPacks.state>) => ({ ...state, games: [...plugins.values()].map(plugin => ({ id: plugin.info.id, name: plugin.info.name })) });
+      if (request.method === 'GET' && request.url.endsWith('asset-packs')) { send(200, withGames(assetPacks.state())); return; }
+      const upload = request.method === 'POST' && request.url.endsWith('asset-packs');
+      const select = request.method === 'PUT' && request.url.endsWith('/selection');
+      if (!upload && !select) { request.resume(); send(405, { error: '请求方法无效' }); return; }
+      if (upload && request.headers['content-type'] !== 'application/zip') throw new Error('请上传 ZIP 素材包');
+      if (select && !request.headers['content-type']?.startsWith('application/json')) throw new Error('请求格式无效');
+      let bytes = 0; const chunks: Buffer[] = [];
+      for await (const chunk of request.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
+        bytes += chunk.length;
+        if (bytes > (upload ? 64 * 1024 * 1024 : 4096)) { request.resume(); send(413, { error: '请求内容过大' }); return; }
+        chunks.push(chunk);
+      }
+      if (!maintenance.authorized(request.headers.authorization)) { send(401, { error: '维护会话已失效，请重新输入密码' }); return; }
+      if (upload) send(201, withGames(await assetPacks.install(Buffer.concat(chunks))));
+      else {
+        const payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if (!payload || typeof payload.gameId !== 'string' || !Object.hasOwn(payload, 'id') || (payload.id !== null && typeof payload.id !== 'string')) throw new Error('素材选择无效');
+        const state = await assetPacks.select(payload.gameId, payload.id);
+        publish();
+        send(200, withGames(state));
+      }
+    } catch (error) { send(400, { error: error instanceof Error ? error.message : '素材操作失败' }); }
+    return;
+  }
   if (request.method === 'POST' && request.url === '/api/maintenance/plugins') {
     await maintenance.upload(request, response);
     return;
@@ -59,11 +94,12 @@ const http = createServer(async (request, response) => {
       directory = plugin.directory;
       file = entry;
     }
-    const root = await realpath(directory);
-    const target = await realpath(resolve(root, file));
+    const override = match && file.startsWith('assets/') ? assetPacks.resolve(match[1], file.slice(7)) : undefined;
+    const root = await realpath(override ? assetPacks.rootPath : directory);
+    const target = await realpath(override ?? resolve(root, file));
     const local = relative(root, target);
     if (!local || local === '..' || local.startsWith('..' + sep) || isAbsolute(local) ||
-        (match && local.split(sep).join('/') !== file)) {
+        (match && !override && local.split(sep).join('/') !== file)) {
       response.writeHead(404).end();
       return;
     }
@@ -108,6 +144,7 @@ if (!Number.isInteger(graceSeconds) || graceSeconds < 1 || graceSeconds > 3600) 
   throw new Error('RECONNECT_SECONDS 必须为 1–3600 之间的整数');
 }
 const rooms = new Rooms(plugins, graceSeconds * 1000, publish);
+rooms.assetRevision = () => assetPacks.revision;
 
 function str(value: unknown, label: string, max: number, optional = false): string {
   if (value === undefined && optional) return '';
@@ -234,6 +271,9 @@ io.on('connection', socket => {
     if (typeof value !== 'boolean') throw new Error('准备状态无效');
     rooms.ready(identity().id, value);
   });
+  register(socket, 'room:add-bot', () => rooms.addBot(identity().id));
+  register(socket, 'room:fill-bots', () => rooms.fillBots(identity().id));
+  register(socket, 'room:remove-bot', value => rooms.removeBot(identity().id, str(value, '机器人 ID', 36)));
   register(socket, 'room:leave', () => rooms.leave(identity().id));
   register(socket, 'match:start', () => rooms.start(identity().id));
   register(socket, 'match:finish', () => rooms.finishByHost(identity().id));

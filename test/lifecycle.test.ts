@@ -43,7 +43,8 @@ test('room lifecycle, authorized plugin installation and persistence across rest
       env: {
         ...process.env, HOST: '127.0.0.1', PORT: '0', DATABASE_TYPE: 'sqlite',
         DATABASE_PATH: join(directory, 'test.db'), RECONNECT_SECONDS: '2',
-        PLUGINS_DIR: pluginRoot, PUBLIC_ORIGIN: '', MAINTENANCE_PASSWORD: 'local-admin-test',
+        PLUGINS_DIR: pluginRoot, ASSET_PACKS_DIR: join(directory, 'legacy-assets'),
+        PLUGINS_ASSET_PACKS_DIR: join(directory, 'plugins-assets'), PUBLIC_ORIGIN: '', MAINTENANCE_PASSWORD: 'local-admin-test',
       },
       stdio: ['ignore', 'pipe', 'inherit'],
     });

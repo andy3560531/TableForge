@@ -3,15 +3,17 @@ import type { GameRules, Json } from '../../packages/protocol/index.ts';
 import { describeEntry, validatePool } from './cards/pool.ts';
 import { strike } from './cards/frontier-standard.ts';
 import { playWindow } from './engine/frames.ts';
-import { applyAction, createBattle } from './engine/game.ts';
+import { applyAction, createBattle, heroOptions } from './engine/game.ts';
 import { availableSkills, cardOptions, usesLeft } from './engine/queries.ts';
 import { waitingChoice } from './engine/schedule.ts';
 import { seatOf } from './engine/zones.ts';
 import type { Battle, BattleView, Card } from './model.ts';
 import { getMode } from './modes/index.ts';
 import { registry } from './registry.ts';
+import { passiveAction } from './bot/passive.ts';
 
 const rules: GameRules = {
+  botAction: passiveAction,
   configureRoom: (modeId, options) => validatePool(getMode(modeId).pool, registry, options),
   create(players, modeId, options) {
     const mode = getMode(modeId);
@@ -31,6 +33,10 @@ const rules: GameRules = {
     const ownChoice = waiting?.playerId === playerId ? waiting : null;
     const canPlay = playWindow(battle, playerId);
     const result: BattleView = {
+      heroSelection: battle.heroSelection ? {
+        playerId: battle.heroSelection.pendingIds[0],
+        options: battle.heroSelection.pendingIds[0] === playerId ? heroOptions(battle, registry).map(hero => ({ id: hero.id, label: hero.label })) : [],
+      } : null,
       activeId: battle.activeId, turn: battle.turn, phase: battle.phase,
       canAttack: !battle.result && usesLeft(battle, registry, {
         playerId: battle.activeId, definitionId: strike.id, category: strike.category,
@@ -38,28 +44,32 @@ const rules: GameRules = {
       winnerId: battle.result?.winnerIds[0] ?? null, result: battle.result,
       impact: battle.impact, impactSeq: battle.impactSeq, optionalDiscard: mode.discard.kind === 'optional-one',
       deckCount: battle.deck.length, discardCount: battle.discard.length, log: battle.log,
+      revealedCards: battle.frames.flatMap(frame => frame.kind === 'event' ? (frame.sharedCardIds ?? []) : [])
+        .flatMap(id => battle.processing.filter(card => card.id === id))
+        .map(card => ({ label: getCard(card.definition, registry.cards).label, suit: card.suit, rank: card.rank })),
       pendingAttack: attack ? {
-        sourceId: attack.sourceId, targetId: attack.targetId, label: attack.label, damage: attack.amount,
+        sourceId: attack.sourceId ?? null, targetId: attack.targetId, label: attack.label, damage: attack.amount,
       } : null,
       choice: waiting ? {
         kind: ownChoice?.kind ?? 'waiting',
         own: ownChoice ? {
           id: ownChoice.id, text: ownChoice.text, canPass: ownChoice.canPass, cardIds: ownChoice.cardIds,
+          ...(ownChoice.options ? { options: ownChoice.options } : {}),
         } : null,
       } : null,
       seats: battle.seats.map(seat => ({
-        id: seat.id, nickname: seat.nickname, hero: registry.heroes.get(seat.heroId)!.label,
+        id: seat.id, nickname: seat.nickname, hero: registry.heroes.get(seat.heroId)!.label, heroId: seat.heroId,
         identity: (mode.identityVisible?.(seat, playerId, battle) ?? true) ? seat.identity : '未知',
-        hp: seat.hp, maxHp: seat.maxHp, handCount: seat.hand.length,
+        hp: seat.hp, maxHp: seat.maxHp, eliminated: seat.eliminated, handCount: seat.hand.length,
         hand: seat.id === playerId ? seat.hand.map(card => {
           const definition = getCard(card.definition, registry.cards);
-          const options = canPlay ? cardOptions(battle, registry, seat, definition) : null;
+          const options = canPlay ? cardOptions(battle, registry, seat, definition, card.id) : null;
           const entry = mode.pool.entries.find(entry => entry.id === card.poolEntryId);
           return {
-            id: card.id, label: definition.label, description: definition.description,
+            id: card.id, label: definition.label, definitionId: definition.id, description: definition.description, suit: card.suit, rank: card.rank,
             source: entry ? describeEntry(entry, registry.cards).source : definition.source, category: definition.category,
             target: options?.relation ?? null,
-            targets: options ? { ids: options.ids, min: options.min, max: options.max } : null,
+            targets: options ? { ids: options.ids, min: options.min, max: options.max, ...(options.all ? { all: true } : {}) } : null,
             canUse: (options?.allowed ?? false) || (ownChoice?.cardIds.includes(card.id) ?? false),
           };
         }) : [],

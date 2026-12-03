@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Json, Mode, Player, RoomSummary, Snapshot } from '@tableforge/protocol';
 import type { Plugin } from './plugins.ts';
 
-type Member = Player & { ready: boolean; reconnectBy: number | null };
+type Member = Player & { ready: boolean; reconnectBy: number | null; bot: boolean };
 type Room = {
   id: string; name: string; plugin: Plugin; mode: Mode; password: string; hostId: string;
   gameOptions: Json | undefined;
@@ -14,6 +14,8 @@ export class Rooms {
   private readonly memberships = new Map<string, Room>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly notices = new Map<string, string>();
+  private readonly botTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly botSteps = new Map<string, number>();
 
   constructor(
     privatePlugins: Map<string, Plugin>,
@@ -27,6 +29,7 @@ export class Rooms {
   private readonly plugins: Map<string, Plugin>;
   private readonly graceMs: number;
   private readonly publish: () => void;
+  assetRevision: () => string = () => '';
 
   private summary(room: Room): RoomSummary {
     return {
@@ -44,7 +47,7 @@ export class Rooms {
     this.notices.delete(me.id);
     return {
       me,
-      games: [...this.plugins.values()].map(plugin => plugin.info),
+      games: [...this.plugins.values()].map(plugin => ({ ...plugin.info, assetRevision: this.assetRevision(), botSupported: typeof plugin.rules.botAction === 'function' })),
       rooms: [...this.rooms.values()].map(room => this.summary(room)),
       room: room ? {
         ...this.summary(room), hostId: room.hostId, matchId: room.match?.id ?? null,
@@ -72,8 +75,33 @@ export class Rooms {
     return mode;
   }
   private add(room: Room, player: Player) {
-    room.members.set(player.id, { ...player, ready: false, reconnectBy: null });
+    room.members.set(player.id, { ...player, ready: false, reconnectBy: null, bot: false });
     this.memberships.set(player.id, room);
+  }
+  addBot(id: string) {
+    const room = this.requireHost(id);
+    if (room.match) throw new Error('对局进行中');
+    if (!room.plugin.rules.botAction) throw new Error('此游戏不支持机器人');
+    if (room.members.size >= room.mode.maxPlayers) throw new Error('房间已满');
+    const botId = randomUUID();
+    const used = new Set([...room.members.values()].map(member => member.nickname));
+    let n = 1;
+    while (used.has(`机器人 ${n}`)) n++;
+    room.members.set(botId, { id: botId, nickname: `机器人 ${n}`, ready: true, reconnectBy: null, bot: true });
+    this.resetReady(room);
+  }
+  removeBot(id: string, botId: string) {
+    const room = this.requireHost(id);
+    if (room.match) throw new Error('对局进行中');
+    if (!room.members.get(botId)?.bot) throw new Error('机器人不存在');
+    room.members.delete(botId);
+    this.resetReady(room);
+  }
+  fillBots(id: string) {
+    const room = this.requireHost(id);
+    if (room.match) throw new Error('对局进行中');
+    if (!room.plugin.rules.botAction) throw new Error('此游戏不支持机器人');
+    while (room.members.size < room.mode.minPlayers) this.addBot(id);
   }
   create(player: Player, name: string, gameId: string, modeId: string, password: string) {
     if (this.memberships.has(player.id)) throw new Error('请先退出当前房间');
@@ -123,9 +151,17 @@ export class Rooms {
     const players = [...room.members.values()].map(({ id, nickname }) => ({ id, nickname }));
     room.match = { id: randomUUID(), state: room.plugin.rules.create(players, room.mode.id, structuredClone(room.gameOptions)) };
     room.lastResults.clear();
+    this.botSteps.set(room.id, 0);
+    this.scheduleBot(room);
   }
   action(id: string, matchId: string, action: Json) {
     const room = this.requireRoom(id);
+    if (room.members.get(id)?.bot) throw new Error('机器人不能由玩家控制');
+    this.applyAction(room, id, matchId, action);
+    this.botSteps.set(room.id, 0);
+    this.scheduleBot(room);
+  }
+  private applyAction(room: Room, id: string, matchId: string, action: Json) {
     if (!room.match || room.match.id !== matchId) throw new Error('对局已变化，请重试');
     if (this.paused(room)) throw new Error('对局暂停，等待玩家重连');
     const result = room.plugin.rules.apply(structuredClone(room.match.state), id, action);
@@ -140,9 +176,10 @@ export class Rooms {
     }
   }
   private resetReady(room: Room) {
-    for (const member of room.members.values()) member.ready = false;
+    for (const member of room.members.values()) member.ready = member.bot;
   }
   private finish(room: Room) {
+    this.cancelBot(room);
     room.match = null;
     this.resetReady(room);
   }
@@ -156,6 +193,7 @@ export class Rooms {
     this.timers.delete(id);
   }
   private close(room: Room, message: string) {
+    this.cancelBot(room);
     for (const memberId of room.members.keys()) {
       this.cancelTimer(memberId);
       this.memberships.delete(memberId);
@@ -205,5 +243,41 @@ export class Rooms {
     }
     this.cancelTimer(id);
     member.reconnectBy = null;
+    this.scheduleBot(this.memberships.get(id)!);
+  }
+
+  private cancelBot(room: Room) {
+    clearTimeout(this.botTimers.get(room.id));
+    this.botTimers.delete(room.id);
+    this.botSteps.delete(room.id);
+  }
+  private scheduleBot(room: Room) {
+    if (!room.match || this.paused(room) || !room.plugin.rules.botAction || this.botTimers.has(room.id)) return;
+    const matchId = room.match.id;
+    const timer = setTimeout(() => {
+      this.botTimers.delete(room.id);
+      if (!room.match || room.match.id !== matchId || this.paused(room) || !this.rooms.has(room.id)) return;
+      try {
+        for (const bot of room.members.values()) {
+          if (!bot.bot) continue;
+          const view = room.plugin.rules.view(structuredClone(room.match.state), bot.id);
+          const action = room.plugin.rules.botAction!(structuredClone(view), bot.id);
+          if (action === null) continue;
+          const steps = (this.botSteps.get(room.id) ?? 0) + 1;
+          if (steps > 256) throw new Error('连续行动超过上限');
+          this.botSteps.set(room.id, steps);
+          this.applyAction(room, bot.id, matchId, action);
+          this.publish();
+          this.scheduleBot(room);
+          return;
+        }
+      } catch (error) {
+        console.error('机器人行动失败：', error);
+        this.notices.set(room.hostId, '机器人行动失败，对局已停止自动推进。');
+        this.publish();
+      }
+    }, 100);
+    timer.unref();
+    this.botTimers.set(room.id, timer);
   }
 }

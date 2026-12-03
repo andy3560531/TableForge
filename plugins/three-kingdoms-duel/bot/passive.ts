@@ -1,0 +1,27 @@
+import type { Json } from '../../../packages/protocol/index.ts';
+import type { BattleView } from '../model.ts';
+
+/** Choose only required actions, using the same private view provided to a player. */
+export function passiveAction(view: Json, playerId: string): Json | null {
+  const battle = view as unknown as BattleView;
+  if (battle.result) return null;
+  if (battle.heroSelection) {
+    if (battle.heroSelection.playerId !== playerId) return null;
+    const hero = battle.heroSelection.options[0];
+    if (!hero) throw new Error('机器人没有可选择的武将');
+    return { type: 'choose-hero', turn: battle.turn, heroId: hero.id };
+  }
+  if (battle.choice) {
+    const choice = battle.choice.own;
+    if (!choice) return null;
+    if (choice.canPass) return { type: 'choose', turn: battle.turn, choiceId: choice.id, selection: 'pass' };
+    const id = choice.options?.[0]?.id ?? choice.cardIds[0];
+    if (!id) throw new Error('机器人无法完成必选操作：' + battle.choice.kind);
+    return { type: 'choose', turn: battle.turn, choiceId: choice.id, selection: 'card', cardId: id };
+  }
+  const seat = battle.seats.find(item => item.id === playerId);
+  if (seat && !seat.eliminated && battle.activeId === playerId && battle.phase === 'play') {
+    return { type: 'end-turn', turn: battle.turn };
+  }
+  return null;
+}

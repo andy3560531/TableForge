@@ -4,7 +4,7 @@ import type { Battle, EventFrame, Frame, HookRef, ModeDefinition, Registry, Resp
 import { resolveEvent } from './effects.ts';
 import { ask, clearMaterials, enqueueEvents, record } from './frames.ts';
 import { responseCards } from './queries.ts';
-import { applicableHook, collectHooks, seatOrder } from './skills.ts';
+import { applicableHook, collectHooks, seatOrder, skillsInPlay } from './skills.ts';
 import { moveCard, seatOf } from './zones.ts';
 
 export function waitingChoice(battle: Battle) {
@@ -27,6 +27,7 @@ function useHook(battle: Battle, registry: Registry, frame: EventFrame, ref: Hoo
   const outcome = hook.run(frame.event, ref, battle);
   if (hook.timing === 'before') {
     if (outcome.cancel) frame.cancelled = true;
+    if (outcome.ignoreArmor && frame.event.type === 'attack') frame.event.ignoreArmor = true;
     if (outcome.amountDelta !== undefined && 'amount' in frame.event) {
       const value = frame.event.amount + outcome.amountDelta;
       if (!Number.isSafeInteger(value)) throw new Error('效果数值无效');
@@ -38,11 +39,26 @@ function useHook(battle: Battle, registry: Registry, frame: EventFrame, ref: Hoo
 }
 
 function settleChoice(battle: Battle, registry: Registry, frame: Extract<Frame, { kind: 'choice' }>) {
-  const { choice, resume, selection } = frame;
+  const { choice, selection } = frame;
+  let { resume } = frame;
   if (!selection) throw new Error('缺少选择结果');
   const selected = selection.kind === 'card' ? selection.cardId : null;
   const { eventId } = choice;
   record(battle, { type: 'choice-made', eventId, ids: [choice.playerId, choice.kind], visibleTo: choice.playerId });
+  if (resume.kind === 'ask-assist') {
+    if (selection.kind === 'accept') {
+      record(battle, { type: 'skill-triggered', eventId, ids: [resume.owner.ownerId, resume.owner.instance.id] });
+      battle.frames.push({ kind: 'assist', eventId, playerIds: resume.playerIds, skillId: resume.owner.instance.id, original: resume.original });
+    } else continueResponse(battle, resume.original, 0, eventId);
+    return;
+  }
+  if (resume.kind === 'assist-response') {
+    if (!selected) return;
+    const index = battle.frames.findLastIndex(item => item.kind === 'assist' && item.eventId === eventId);
+    if (index < 0) throw new Error('响应已失效');
+    battle.frames.splice(index, 1);
+    resume = resume.original;
+  }
   if (resume.kind === 'trigger') {
     if (selection.kind === 'accept') useHook(battle, registry, parentEvent(battle, eventId)!, resume.hook);
   } else if (resume.kind === 'discard') {
@@ -50,23 +66,91 @@ function settleChoice(battle: Battle, registry: Registry, frame: Extract<Frame, 
       { type: 'move', cardId: selected!, to: { kind: 'discard' }, reason: 'discard' },
       { type: 'discard-excess', targetId: resume.targetId },
     ], eventId);
+  } else if (resume.kind === 'zone-card') {
+    const cardId = selected && resume.cards[selected];
+    if (!cardId) throw new Error('所选牌已失效');
+    enqueueEvents(battle, [{ type: 'move', cardId,
+      to: resume.destination === 'hand' ? { kind: 'hand', playerId: resume.sourceId } : { kind: 'discard' },
+      ...(resume.destination === 'discard' ? { reason: 'discard' as const } : {}),
+    }], eventId);
+  } else if (resume.kind === 'force-target') {
+    const targetId = selected && resume.players[selected];
+    if (!targetId) throw new Error('目标已失效');
+    enqueueEvents(battle, [{ type: 'force-attack', sourceId: resume.sourceId, actorId: resume.actorId, targetId }], eventId);
+  } else if (resume.kind === 'force-attack') {
+    const actor = seatOf(battle, resume.actorId);
+    const source = seatOf(battle, resume.sourceId);
+    const target = seatOf(battle, resume.targetId);
+    if (actor.eliminated || source.eliminated || target.eliminated || !actor.equipment.weapon) return;
+    if (selected) {
+      const card = moveCard(battle, selected, { kind: 'processing' });
+      enqueueEvents(battle, [{ type: 'use-card', sourceId: actor.id,
+        card: { definitionId: card.definition, materialIds: [card.id] }, targetIds: [target.id] }], eventId);
+    } else {
+      enqueueEvents(battle, [{ type: 'move', cardId: actor.equipment.weapon.id, to: { kind: 'hand', playerId: source.id } }], eventId);
+    }
   } else if (selected) {
     const response = moveCard(battle, selected, { kind: 'processing' });
     const definition = getCard(response.definition, registry.cards);
-    if (definition.category !== 'response') throw new Error('请选择响应牌');
+    const responseEffect = definition.category === 'response' ? definition
+      : definition.category !== 'equipment' ? definition.response : undefined;
+    if (!responseEffect) throw new Error('请选择响应牌');
+    if (resume.kind === 'rescue') {
+      const rescue = battle.frames.findLast(item => item.kind === 'rescue' && item.eventId === eventId);
+      if (rescue?.kind === 'rescue') rescue.responders.unshift(choice.playerId);
+    }
     enqueueEvents(battle, [{
       type: 'respond', playerId: choice.playerId, cardId: selected, definitionId: definition.id,
-      targetId: resume.kind === 'attack' ? resume.damage.targetId : resume.targetId,
-      amount: definition.amount, continuation: resume,
+      targetId: resume.kind === 'attack' || resume.kind === 'respond-or-damage' ? resume.damage.targetId : resume.targetId,
+      amount: resume.kind === 'attack' && definition.category === 'response' && definition.negateAttack
+        ? resume.damage.amount : responseEffect.amount,
+      negatesAttack: resume.kind === 'attack' && definition.category === 'response' && definition.negateAttack === true,
+      continuation: resume,
     }], eventId);
   } else {
+    const event = parentEvent(battle, eventId)?.event;
+    const eligible = resume.kind === 'attack' || (resume.kind === 'respond-or-damage' && event?.type === 'respond-or-damage' && event.window === 'attack');
+    if (eligible && (resume.kind === 'attack' || resume.kind === 'respond-or-damage')) {
+      const owner = skillsInPlay(battle, registry).find(ref => ref.ownerId === choice.playerId &&
+        registry.skills.get(ref.instance.id)?.responseAssist?.window === 'attack' &&
+        registry.skills.get(ref.instance.id)?.responseAssist?.canRequest(ref, battle));
+      const assist = owner && registry.skills.get(owner.instance.id)?.responseAssist;
+      const playerIds = owner && assist ? seatOrder(battle, choice.playerId).filter(seat => seat.id !== choice.playerId && !seat.eliminated &&
+        assist.canAssist(owner, seat, battle, registry)).map(seat => seat.id) : [];
+      if (owner && playerIds.length) {
+        ask(battle, { eventId, playerId: choice.playerId, kind: 'trigger', text: '是否请求其他角色代为响应？', cardIds: [], canPass: true },
+          { kind: 'ask-assist', owner, playerIds, original: resume });
+        return;
+      }
+    }
     continueResponse(battle, resume, 0, eventId);
   }
 }
 
-function continueResponse(battle: Battle, resume: ResponseContinuation, amount: number, eventId: string) {
+function continueResponse(battle: Battle, resume: ResponseContinuation, amount: number, eventId: string, negatesAttack = false) {
   if (resume.kind === 'attack') {
-    enqueueEvents(battle, [{ ...resume.damage, amount: Math.max(0, resume.damage.amount - amount) }], eventId);
+    const remaining = Math.max(0, resume.damage.amount - amount);
+    if (!negatesAttack || remaining > 0) enqueueEvents(battle, [{ ...resume.damage, amount: remaining }], eventId);
+  } else if (resume.kind === 'respond-or-damage') {
+    if (amount <= 0) enqueueEvents(battle, [resume.damage], eventId);
+  } else if (resume.kind === 'duel') {
+    const index = battle.frames.findLastIndex(frame => frame.kind === 'duel' && frame.eventId === resume.duelId);
+    const duel = battle.frames[index];
+    if (duel?.kind !== 'duel') return;
+    if (amount > 0) {
+      [duel.currentId, duel.opponentId] = [duel.opponentId, duel.currentId];
+    } else {
+      battle.frames.splice(index, 1);
+      enqueueEvents(battle, [{ type: 'damage', sourceId: duel.opponentId, targetId: duel.currentId,
+        amount: 1, label: '决斗', originMaterialIds: duel.originMaterialIds }], eventId);
+    }
+  } else if (resume.kind === 'counter') {
+    const counter = battle.frames.findLast(frame => frame.kind === 'counter' && frame.eventId === resume.counterId);
+    if (counter?.kind === 'counter' && amount > 0) {
+      counter.negated = !counter.negated;
+      counter.passes = 0;
+      counter.lastResponseId = eventId;
+    }
   } else if (amount > 0) {
     enqueueEvents(battle, [{ type: 'heal', targetId: resume.targetId, amount }], eventId);
   }
@@ -113,13 +197,13 @@ function advanceTurn(battle: Battle, mode: ModeDefinition) {
     seat.skills = seat.skills.filter(skill => (skill.expiresAfterTurn ?? Infinity) >= battle.turn);
   }
   log(battle, player.nickname + ' 开始回合。');
-  battle.frames.push({ kind: 'turn', nextPhase: 0 });
+  battle.frames.push({ kind: 'turn', nextPhase: -1 });
 }
 
 function stepEvent(battle: Battle, mode: ModeDefinition, registry: Registry, frame: EventFrame) {
   switch (frame.step) {
     case 'before':
-      frame.step = 'resolve';
+      frame.step = 'counter';
       if (frame.event.type === 'phase' && frame.event.skipped) {
         frame.step = 'after';
         record(battle, { type: 'phase-skipped', eventId: frame.id, ids: [frame.event.playerId, frame.event.phase] });
@@ -127,6 +211,22 @@ function stepEvent(battle: Battle, mode: ModeDefinition, registry: Registry, fra
         queueHooks(battle, registry, frame, 'before');
       }
       break;
+    case 'counter': {
+      frame.step = 'resolve';
+      if (frame.cancelled || !battle.responseWindows.includes('counter')) break;
+      const event = frame.event;
+      const delayed = event.type === 'judge' && event.delayedCardId
+        ? seatOf(battle, event.targetId).judgments.find(item => item.card.id === event.delayedCardId)?.card : undefined;
+      const definitionId = event.type === 'card-target' ? event.card.definitionId : delayed?.definition;
+      if (!definitionId || !('targetId' in event)) break;
+      const card = getCard(definitionId, registry.cards);
+      if (card.category !== 'tactic' || !card.counterable) break;
+      if (event.type === 'card-target' && card.judgmentRuleId) break;
+      battle.frames.push({ kind: 'counter', eventId: frame.id, targetId: event.targetId,
+        order: seatOrder(battle).filter(seat => !seat.eliminated).map(seat => seat.id),
+        cursor: 0, passes: 0, negated: false, lastResponseId: null });
+      break;
+    }
     case 'resolve':
       frame.step = 'after';
       if (!frame.cancelled) resolveEvent(battle, mode, registry, frame);
@@ -138,12 +238,12 @@ function stepEvent(battle: Battle, mode: ModeDefinition, registry: Registry, fra
     case 'finish': {
       battle.frames.pop();
       const { event } = frame;
-      if (event.type === 'use-card') clearMaterials(battle, event.card.materialIds, frame.id);
+      if (event.type === 'use-card') clearMaterials(battle, [...event.card.materialIds, ...(frame.sharedCardIds ?? [])], frame.id);
       if (event.type === 'use-skill') clearMaterials(battle, event.materialIds, frame.id);
       if (event.type === 'respond') clearMaterials(battle, [event.cardId], frame.id);
       record(battle, { type: frame.cancelled ? event.type + '-cancelled' : event.type, eventId: frame.id, parentId: frame.parentId });
       if (event.type === 'respond') {
-        continueResponse(battle, event.continuation, frame.cancelled ? 0 : event.amount, frame.id);
+        continueResponse(battle, event.continuation, frame.cancelled ? 0 : event.amount, frame.id, !frame.cancelled && event.negatesAttack);
       }
       if (event.type === 'death') {
         const result = mode.result(battle);
@@ -173,6 +273,16 @@ export function drain(battle: Battle, mode: ModeDefinition, registry: Registry) 
         stepEvent(battle, mode, registry, frame);
         break;
       case 'turn': {
+        if (frame.nextPhase === -1) {
+          frame.nextPhase = 0;
+          enqueueEvents(battle, [{ type: 'turn-start', playerId: battle.activeId }]);
+          break;
+        }
+        if (frame.nextPhase === mode.phases.length && !seatOf(battle, battle.activeId).eliminated) {
+          frame.nextPhase++;
+          enqueueEvents(battle, [{ type: 'turn-end', playerId: battle.activeId }]);
+          break;
+        }
         const phase = mode.phases[frame.nextPhase++];
         if (phase && !seatOf(battle, battle.activeId).eliminated) {
           battle.phase = phase;
@@ -204,6 +314,69 @@ export function drain(battle: Battle, mode: ModeDefinition, registry: Registry) 
         }
         break;
       }
+      case 'assist': {
+        const helper = frame.playerIds.shift();
+        if (!helper) {
+          battle.frames.pop();
+          continueResponse(battle, frame.original, 0, frame.eventId);
+          break;
+        }
+        const seat = seatOf(battle, helper);
+        const assist = registry.skills.get(frame.skillId)?.responseAssist;
+        const cards = seat.eliminated ? [] : responseCards(registry, seat, 'attack').filter(id => {
+          const card = seat.hand.find(item => item.id === id)!;
+          return assist?.cardAllowed?.(card.definition) ?? true;
+        });
+        if (cards.length) ask(battle, { eventId: frame.eventId, playerId: helper, kind: 'respond',
+          text: '是否打出闪，代其他角色响应？', cardIds: cards, canPass: true },
+        { kind: 'assist-response', original: frame.original });
+        break;
+      }
+      case 'duel': {
+        const actor = seatOf(battle, frame.currentId);
+        if (actor.eliminated || seatOf(battle, frame.opponentId).eliminated) {
+          battle.frames.pop();
+          break;
+        }
+        const cards = responseCards(registry, actor, 'sha');
+        if (!cards.length) {
+          battle.frames.pop();
+          enqueueEvents(battle, [{ type: 'damage', sourceId: frame.opponentId, targetId: frame.currentId,
+            amount: 1, label: '决斗', originMaterialIds: frame.originMaterialIds }], frame.eventId);
+          break;
+        }
+        ask(battle, { eventId: frame.eventId, playerId: actor.id, kind: 'respond',
+          text: '请打出杀，或受到 1 点伤害', cardIds: cards, canPass: true },
+        { kind: 'duel', targetId: actor.id, duelId: frame.eventId });
+        break;
+      }
+      case 'counter': {
+        if (!frame.order.length || frame.passes >= frame.order.length) {
+          battle.frames.pop();
+          const targetEvent = parentEvent(battle, frame.eventId);
+          if (targetEvent && frame.negated) {
+            targetEvent.cancelled = true;
+            const event = targetEvent.event;
+            if (event.type === 'judge' && event.delayedCardId &&
+                seatOf(battle, event.targetId).judgments.some(item => item.card.id === event.delayedCardId)) {
+              const effects = registry.judgments.get(event.ruleId)?.onCounter?.(event.targetId, event.delayedCardId, battle)
+                ?? [{ type: 'move' as const, cardId: event.delayedCardId, to: { kind: 'discard' as const } }];
+              enqueueEvents(battle, effects, targetEvent.id);
+            }
+          }
+          break;
+        }
+        const playerId = frame.order[frame.cursor++ % frame.order.length];
+        frame.passes++;
+        const actor = seatOf(battle, playerId);
+        if (actor.eliminated) break;
+        const cards = responseCards(registry, actor, 'counter');
+        if (!cards.length) break;
+        ask(battle, { eventId: frame.lastResponseId ?? frame.eventId, playerId, kind: 'respond',
+          text: '使用无懈可击，或放弃响应', cardIds: cards, canPass: true },
+        { kind: 'counter', targetId: frame.targetId, counterId: frame.eventId });
+        break;
+      }
       case 'rescue': {
         const target = seatOf(battle, frame.targetId);
         if (target.hp > 0 || target.eliminated) {
@@ -213,7 +386,7 @@ export function drain(battle: Battle, mode: ModeDefinition, registry: Registry) 
         const responder = frame.responders.shift();
         if (!responder) {
           battle.frames.pop();
-          enqueueEvents(battle, [{ type: 'death', targetId: target.id }], frame.eventId);
+          enqueueEvents(battle, [{ type: 'death', targetId: target.id, sourceId: frame.sourceId }], frame.eventId);
           break;
         }
         const actor = seatOf(battle, responder);

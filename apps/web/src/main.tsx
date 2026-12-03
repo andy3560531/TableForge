@@ -11,6 +11,11 @@ const socket = io({ autoConnect: false });
 const sessionKey = 'tableforge.session';
 type Send = (event: string, payload?: unknown) => Promise<boolean>;
 
+function assetUrl(game: GameInfo, filename: string) {
+  const base = game.assetBase + encodeURIComponent(filename);
+  return game.assetRevision === undefined ? base : base + '?v=' + encodeURIComponent(String(game.assetRevision));
+}
+
 function request<T>(event: string, payload: unknown) {
   return socket.timeout(5000).emitWithAck(event, payload) as Promise<Reply<T>>;
 }
@@ -62,13 +67,13 @@ function Table({ game, room, send }: { game: GameInfo; room: NonNullable<Snapsho
     try {
       return client.render(element.current, {
         view: room.view, paused: room.phase === 'paused',
-        asset: filename => game.assetBase + encodeURIComponent(filename),
+        asset: filename => assetUrl(game, filename),
         send: (action: Json) => { void send('match:action', { matchId: room.matchId, action }); },
       });
     } catch {
       setError('游戏界面无法显示当前状态。');
     }
-  }, [client, game.assetBase, room.view, room.phase, room.matchId, send]);
+  }, [client, game.assetBase, game.assetRevision, room.view, room.phase, room.matchId, send]);
   return <>{error && <p role="alert">{error}</p>}{!client && !error && <p>正在加载牌桌…</p>}<div ref={element}/></>;
 }
 
@@ -170,19 +175,22 @@ function App() {
   if (room && roomGame?.roomUi === 'plugin' && snapshot) {
     return <main className={room.phase === 'waiting' ? undefined : 'plugin-table-shell'}><PluginRoom key={room.id} room={room} game={roomGame} player={snapshot.me}
       connected={signedIn} message={message}
-      asset={filename => roomGame.assetBase + encodeURIComponent(filename)} controls={{
+      asset={filename => assetUrl(roomGame, filename)} controls={{
         configure: settings => { void send('room:configure', settings); },
         ready: ready => { void send('room:ready', ready); },
         start: () => { void send('match:start'); },
         finish: () => { void send('match:finish'); },
         leave: () => { void send('room:leave'); },
+        addBot: () => { void send('room:add-bot'); },
+        removeBot: id => { void send('room:remove-bot', id); },
+        fillBots: () => { void send('room:fill-bots'); },
         play: action => send('match:action', { matchId: room.matchId, action }),
       }}/></main>;
   }
   return <main>
     <header><div className="brand">TableForge</div><div className="header-actions">
       <span className={connected ? 'online' : 'offline'}>{connected ? '已连接' : '连接中'}</span>
-      <Maintenance connected={connected} login={password => request<string>('maintenance:auth', password)}
+      <Maintenance connected={connected} games={snapshot?.games ?? []} login={password => request<string>('maintenance:auth', password)}
         logout={() => { if (socket.connected) void request('maintenance:logout', null).catch(() => {}); }}/>
     </div></header>
     {message && <p className="notice" role="status">{message}</p>}
@@ -206,13 +214,18 @@ function App() {
           <button className="secondary" onClick={() => void send('room:leave')}>{host ? '解散房间' : '退出房间'}</button></div>
         {room.phase === 'paused' && <p className="notice">对局暂停，等待断线玩家重连。</p>}
         <ul className="players">{room.members.map(item => <li key={item.id}>
-          <span>{item.nickname}{item.id === room.hostId ? '（房主）' : ''}</span>
+          <span>{item.nickname}{item.id === room.hostId ? '（房主）' : ''}{item.bot ? '（机器人）' : ''}</span>
           <span>{!item.online ? '等待重连' : waiting ? item.ready ? '已准备' : '待准备' : '在线'}</span>
+          {host && waiting && item.bot && <button type="button" onClick={() => void send('room:remove-bot', item.id)}>移除</button>}
         </li>)}</ul>
         {waiting ? <>
           <div className="actions">
             <button onClick={() => void send('room:ready', !member?.ready)}>{member?.ready ? '取消准备' : '准备'}</button>
             {host && <button disabled={!canStart} onClick={() => void send('match:start')}>开始游戏</button>}
+            {host && roomGame?.botSupported && <>
+              <button type="button" disabled={room.count >= room.capacity} onClick={() => void send('room:add-bot')}>添加机器人</button>
+              <button type="button" disabled={!mode || room.count >= mode.minPlayers} onClick={() => void send('room:fill-bots')}>补足最低人数</button>
+            </>}
           </div>
           {host && roomGame && <details><summary>修改房间设置</summary><RoomForm key={`${room.id}:${room.modeId}:${room.name}:${room.locked}`} game={roomGame} room={room} onSave={payload => void send('room:configure', payload)}/></details>}
         </> : <>

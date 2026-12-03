@@ -4,6 +4,7 @@ import { arrangeOpponents } from './seat-layout.ts';
 
 type Seat = BattleView['seats'][number];
 const cardCategories = { attack: '攻击', tactic: '战术', response: '响应', equipment: '装备' };
+const phases = { prepare: '准备', judge: '判定', draw: '摸牌', play: '出牌', discard: '弃牌', end: '结束' };
 const portraitFile = 'three-kingdoms-duel.hero.frontier-captain.portrait.jpg';
 const healthFiles = {
   full: 'three-kingdoms-duel.ui.health.full.png',
@@ -30,15 +31,21 @@ function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: Ba
   card.dataset.seat = isSelf ? 'self' : 'rival';
   card.dataset.playerId = seat.id;
   card.dataset.camp = seat.identity === '赤营' ? 'ember' : 'ink';
+  if (seat.eliminated) card.classList.add('eliminated');
   if (seat.id === battle.activeId && !battle.winnerId) card.classList.add('acting');
   const portrait = el('img', 'duel-portrait');
-  portrait.src = props.asset(portraitFile);
+  const portraitName = seat.heroId === 'frontier-captain' || (!seat.heroId && seat.hero === '烽台校尉')
+    ? portraitFile : seat.heroId?.startsWith('standard-') ? `three-kingdoms-duel.hero.${seat.heroId}.portrait.jpg` : null;
+  if (portraitName) {
+    portrait.onerror = () => { portrait.hidden = true; };
+    portrait.src = props.asset(portraitName);
+  } else portrait.hidden = true;
   portrait.alt = '';
   portrait.decoding = 'async';
   const health = el('div', 'duel-health');
   health.setAttribute('role', 'img');
   health.setAttribute('aria-label', `体力 ${seat.hp}/${seat.maxHp}`);
-  if (seat.maxHp > 5) {
+  if (seat.maxHp > 5 || seat.hp <= 0) {
     health.classList.add('numeric');
     const value = el('span', 'duel-health-current', String(seat.hp));
     const limit = el('span', 'duel-health-max', String(seat.maxHp));
@@ -51,7 +58,10 @@ function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: Ba
       health.append(pip);
     }
   }
-  card.append(portrait, el('span', 'duel-camp', seat.identity), el('strong', 'duel-hero', seat.hero));
+  const nickname = el('span', 'duel-nickname', seat.nickname);
+  nickname.title = seat.nickname;
+  card.append(portrait, el('span', 'duel-camp', seat.identity), el('strong', 'duel-hero', seat.hero), nickname);
+  if (seat.eliminated) card.append(el('span', 'duel-eliminated', '已退场'));
   if (!isSelf) {
     const count = el('span', 'duel-hand-count', String(seat.handCount));
     count.setAttribute('role', 'img');
@@ -83,7 +93,7 @@ function afterMount(node: HTMLElement, run: () => void) {
 
 function animateImpact(table: HTMLElement, impact: Impact, panels: ReadonlyMap<string, HTMLElement>) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const source = panels.get(impact.sourceId);
+  const source = impact.sourceId ? panels.get(impact.sourceId) : null;
   const target = panels.get(impact.targetId);
   const field = table.querySelector<HTMLElement>('.duel-field');
   if (!source || !target || !field) return;
@@ -176,7 +186,7 @@ export function createBattleTable() {
       const response = battle.pendingAttack;
       const choice = battle.choice;
       const ownChoice = !finished && !paused ? choice?.own ?? null : null;
-      const isMyTurn = !finished && !paused && !choice && battle.phase === 'play' && active.id === self.id;
+      const isMyTurn = !finished && !paused && !choice && !battle.heroSelection && battle.phase === 'play' && active.id === self.id;
       const nextChoiceId = ownChoice?.id ?? null;
       const nextMatch = !!props.room.matchId && matchId !== props.room.matchId;
       const nextTurn = !nextMatch && shown && turn !== battle.turn;
@@ -212,17 +222,43 @@ export function createBattleTable() {
       const status = finished ? (winners.some(seat => seat.id === self.id) ? '你赢了'
         : winners.length ? winners.map(seat => seat.nickname).join('、') + ' 获胜' : '本局平局')
         : paused ? '对局暂停，等待玩家重连'
+        : battle.heroSelection ? (battle.heroSelection.playerId === self.id ? '请选择武将' : '等待玩家选择武将')
         : ownChoice ? ownChoice.text : choice ? '等待玩家完成选择' : isMyTurn ? '你的回合' : active.nickname + ' 的回合';
       const info = el('div', 'duel-top-info');
       const title = el('strong', 'duel-room-name', props.room.name);
       const mode = props.game.modes.find(mode => mode.id === props.room.modeId);
       title.title = props.room.name;
-      const round = el('span', 'duel-round-number', `${mode?.label ?? props.game.name} · 第 ${battle.turn} 回合`);
+      const round = el('span', 'duel-round-number', `${mode?.label ?? props.game.name} · 第 ${battle.turn} 回合 · ${phases[battle.phase]}阶段`);
       const statusLabel = el('strong', 'duel-turn-status', status);
       if (finished || paused) statusLabel.setAttribute('role', 'status');
       info.append(title, round, statusLabel);
       banner.append(info);
       table.append(banner);
+
+      const heroButtons: HTMLButtonElement[] = [];
+      if (battle.heroSelection) {
+        const picker = el('div', 'duel-hero-picker');
+        const chooser = battle.seats.find(seat => seat.id === battle.heroSelection!.playerId);
+        picker.append(el('strong', '', chooser?.id === self.id ? '选择武将' : `等待 ${chooser?.nickname ?? '玩家'} 选择武将`));
+        for (const hero of battle.heroSelection.options) {
+          const button = control(hero.label, () => { if (!pending) void submit({ type: 'choose-hero', turn: battle.turn, heroId: hero.id }); }, paused || pending);
+          heroButtons.push(button);
+          picker.append(button);
+        }
+        table.append(picker);
+      }
+      if ((choice?.kind === 'zone-card' || choice?.kind === 'shared-card' || choice?.kind === 'select-player') && ownChoice?.options) {
+        const picker = el('div', 'duel-hero-picker');
+        picker.append(el('strong', '', ownChoice.text));
+        for (const option of ownChoice.options) {
+          const button = control(option.label, () => {
+            if (!pending) void submit({ type: 'choose', turn: battle.turn, choiceId: ownChoice.id, selection: 'card', cardId: option.id });
+          }, paused || pending);
+          heroButtons.push(button);
+          picker.append(button);
+        }
+        table.append(picker);
+      }
 
       const stage = el('div', 'duel-stage');
       stage.classList.toggle('has-sides', placement.west.length > 0 || placement.east.length > 0);
@@ -252,7 +288,16 @@ export function createBattleTable() {
         return node;
       }
       const center = el('div', 'duel-center');
-      if (response) center.append(el('div', 'duel-last-card', response.label),
+      if (battle.revealedCards?.length) {
+        const revealed = el('div', 'duel-revealed');
+        const suits: Record<string, string> = { spade: '♠', heart: '♥', club: '♣', diamond: '♦' };
+        const ranks: Record<number, string> = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' };
+        for (const card of battle.revealedCards) {
+          const face = card.suit && card.rank !== undefined ? `${suits[card.suit] ?? card.suit}${ranks[card.rank] ?? card.rank} ` : '';
+          revealed.append(el('span', '', face + card.label));
+        }
+        center.append(revealed);
+      } else if (response) center.append(el('div', 'duel-last-card', response.label),
         el('span', '', `待结算伤害 ${response.damage}`));
       else if (impact) center.append(el('div', 'duel-last-card', impact.label), el('span', '', `伤害 ${impact.amount}`));
       else center.append(el('span', 'duel-center-mark', '烽'), el('span', '', '交锋区'));
@@ -292,7 +337,21 @@ export function createBattleTable() {
           }
           syncControls();
         }, !card.canUse, 'duel-card');
+        if (card.definitionId?.startsWith('standard-')) {
+          const art = el('img', 'duel-card-art');
+          art.alt = '';
+          art.onerror = () => { art.remove(); };
+          art.src = props.asset(`three-kingdoms-duel.card.${card.definitionId}.image.png`);
+          tile.prepend(art);
+        }
         tile.prepend(el('small', '', cardCategories[card.category]));
+        if (card.suit && card.rank !== undefined) {
+          const suits: Record<string, string> = { spade: '♠', heart: '♥', club: '♣', diamond: '♦' };
+          const ranks: Record<number, string> = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' };
+          const face = el('span', 'duel-card-face', `${suits[card.suit] ?? card.suit}${ranks[card.rank] ?? card.rank}`);
+          if (card.suit === 'heart' || card.suit === 'diamond') face.classList.add('red');
+          tile.append(face);
+        }
         tile.setAttribute('aria-label', card.label);
         tile.title = `${card.description}
 来源：${card.source.packName}`;
@@ -318,6 +377,7 @@ export function createBattleTable() {
       const targetSpec = () => skillSelection()?.targets ?? selection()?.targets ?? null;
       function currentTargets() {
         const spec = targetSpec();
+        if (spec && 'all' in spec && spec.all === true) return [...spec.ids];
         return spec?.ids.length === 1 && spec.ids[0] === self.id && spec.min === 1
           ? [self.id] : [...selectedTargets].filter(id => spec?.ids.includes(id));
       }
@@ -380,12 +440,14 @@ export function createBattleTable() {
         syncControls();
       }, true, 'quiet'));
       function syncControls() {
+        for (const button of heroButtons) button.disabled = paused || pending || finished;
         const card = selection();
         const skill = skillSelection();
         const canAct = (isMyTurn || !!ownChoice) && !pending;
         const spec = targetSpec();
         const chosen = currentTargets();
         const canTarget = isMyTurn && !discarding && !pending && !!spec && (skill || card?.canUse) &&
+          !('all' in spec && spec.all === true) &&
           !(spec.ids.length === 1 && spec.ids[0] === self.id && spec.min === 1);
         table.classList.toggle('choosing', !!canTarget);
         for (const [id, target] of targets) {

@@ -64,6 +64,11 @@ export function createMaintenance(
       return credential;
     },
     revoke,
+    authorized(value: string | undefined) {
+      const credential = value?.match(/^Bearer ([a-zA-Z0-9_-]{43})$/)?.[1];
+      const session = credential && sessions.get(credential);
+      return !!session && session.expires > Date.now();
+    },
     async upload(request: IncomingMessage, response: ServerResponse) {
       function send(status: number, body: object) {
         response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });

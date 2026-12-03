@@ -61,6 +61,8 @@ export function collectHooks(battle: Battle, registry: Registry, event: RuleEven
 export function applicableHook(battle: Battle, registry: Registry, event: RuleEvent, ref: HookRef) {
   const hook = registry.skills.get(ref.instance.id)?.hooks?.[ref.hookIndex];
   if (!hook || !inScope(hook, event, ref.ownerId)) return null;
+  if ((event.type === 'attack' || event.type === 'damage') && event.ignoreArmor && event.targetId === ref.ownerId &&
+      ref.instance.source.kind === 'equipment' && battle.seats.find(seat => seat.id === ref.ownerId)?.equipment.armor?.id === ref.instance.source.id) return null;
   if (!skillsInPlay(battle, registry, event.type === 'death' ? event.targetId : undefined).some(active => active.ownerId === ref.ownerId && sameSkill(active.instance, ref.instance))) {
     return null;
   }

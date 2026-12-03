@@ -1,10 +1,11 @@
 {
   "id": "three-kingdoms-duel",
-  "version": "0.9.0",
+  "version": "0.10.2",
   "apiVersion": 4,
   "roomUi": "plugin",
   "name": "三国·边烽",
   "modes": [
-    { "id": "duel", "label": "一对一", "minPlayers": 2, "maxPlayers": 2 }
+    { "id": "duel", "label": "一对一", "minPlayers": 2, "maxPlayers": 2 },
+    { "id": "identity", "label": "身份局（开发中）", "minPlayers": 4, "maxPlayers": 8 }
   ]
 }

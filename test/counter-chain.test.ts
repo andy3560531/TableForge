@@ -1,0 +1,79 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { applyAction, createBattle } from '../plugins/three-kingdoms-duel/engine/game.ts';
+import { waitingChoice } from '../plugins/three-kingdoms-duel/engine/schedule.ts';
+import { moveCard, createSeat } from '../plugins/three-kingdoms-duel/engine/zones.ts';
+import { duel } from '../plugins/three-kingdoms-duel/modes/duel.ts';
+import { registry } from '../plugins/three-kingdoms-duel/registry.ts';
+import type { Battle, CardDefinition, ModeDefinition, Registry } from '../plugins/three-kingdoms-duel/model.ts';
+
+const source = { packId: 'test', packName: 'test' };
+const trick: CardDefinition = { id: 'counter-test-trick', label: '锦囊', description: '', source,
+  category: 'tactic', targets: { relation: 'opponent', min: 1, max: 1 }, counterable: true,
+  play: (_, target) => [{ type: 'lose-hp', targetId: target.id, amount: 1 }] };
+const counter: CardDefinition = { id: 'counter-test-card', label: '无懈', description: '', source,
+  category: 'response', window: 'counter', amount: 1 };
+const rules: Registry = { ...registry, cards: new Map([...registry.cards, [trick.id, trick], [counter.id, counter]]) };
+const mode: ModeDefinition = { ...duel, id: 'counter-test', openingHand: 0,
+  pool: { ...duel.pool, entries: [{ id: trick.id, defaultCount: 2 }, { id: counter.id, defaultCount: 2 }] },
+  setup(players, reg) { return players.map(player => createSeat(player, reg.heroes.get('frontier-captain')!, player.id)); } };
+
+function give(battle: Battle, playerId: string, name: string) {
+  const card = battle.deck.find(item => item.definition === name)!;
+  return moveCard(battle, card.id, { kind: 'hand', playerId });
+}
+function choose(battle: Battle, cardId?: string) {
+  const choice = waitingChoice(battle)!.choice;
+  applyAction(battle, mode, rules, choice.playerId, { turn: battle.turn, type: 'choose', choiceId: choice.id,
+    selection: cardId ? 'card' : 'pass', ...(cardId ? { cardId } : {}) });
+}
+
+test('counter chains negate by parity, retain independent card materials and survive serialization', () => {
+  for (const double of [false, true]) {
+    let battle = createBattle(mode, rules, [{ id: 'a', nickname: 'a' }, { id: 'b', nickname: 'b' }],
+      { cardCounts: { [trick.id]: 2, [counter.id]: 2 } }, 0);
+    const actor = battle.seats.find(seat => seat.id === battle.activeId)!;
+    const target = battle.seats.find(seat => seat.id !== actor.id)!;
+    const played = give(battle, actor.id, trick.id);
+    const first = give(battle, target.id, counter.id);
+    const second = double ? give(battle, actor.id, counter.id) : null;
+    applyAction(battle, mode, rules, actor.id, { turn: battle.turn, type: 'play-card', cardId: played.id, targetId: target.id });
+    if (double) choose(battle); // actor passes first opportunity
+    choose(battle, first.id);
+    battle = JSON.parse(JSON.stringify(battle));
+    if (double) choose(battle, second!.id);
+    assert.equal(waitingChoice(battle), null);
+    assert.equal(battle.seats.find(seat => seat.id === target.id)!.hp, double ? 3 : 4);
+    assert.equal(battle.discard.filter(card => card.definition === counter.id).length, double ? 2 : 1);
+    assert.equal(battle.processing.length, 0);
+  }
+});
+
+test('countering a delayed judgment prevents the judgment and disposes or transfers its card', () => {
+  for (const transfer of [false, true]) {
+    const judgmentId = 'test-delay';
+    let triggered = false;
+    const localRules: Registry = { ...rules, judgments: new Map([[judgmentId, {
+      id: judgmentId,
+      resolve: () => { triggered = true; return []; },
+      ...(transfer ? { onCounter: (_: string, cardId: string) => [
+        { type: 'move' as const, cardId, to: { kind: 'hand' as const, playerId: 'a' } },
+      ] } : {}),
+    }]]) };
+    const battle = createBattle(mode, localRules, [{ id: 'a', nickname: 'a' }, { id: 'b', nickname: 'b' }],
+      { cardCounts: { [trick.id]: 2, [counter.id]: 2 } }, 0);
+    const current = battle.activeId;
+    const next = battle.seats.find(seat => seat.id !== current)!;
+    const delayed = give(battle, next.id, trick.id);
+    moveCard(battle, delayed.id, { kind: 'judgment', playerId: next.id, ruleId: judgmentId });
+    const answer = give(battle, current, counter.id);
+    applyAction(battle, mode, localRules, current, { turn: battle.turn, type: 'end-turn' });
+    const choice = waitingChoice(battle)!.choice;
+    assert.equal(choice.playerId, current);
+    applyAction(battle, mode, localRules, current, { turn: battle.turn, type: 'choose', choiceId: choice.id, selection: 'card', cardId: answer.id });
+    assert.equal(triggered, false);
+    assert.equal(next.judgments.length, 0);
+    assert.equal(transfer ? battle.seats[0].hand.some(card => card.id === delayed.id)
+      : battle.discard.some(card => card.id === delayed.id), true);
+  }
+});

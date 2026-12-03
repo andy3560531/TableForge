@@ -4,6 +4,7 @@ import { validatePool } from '../plugins/three-kingdoms-duel/cards/pool.ts';
 import { applyAction, createBattle } from '../plugins/three-kingdoms-duel/engine/game.ts';
 import { waitingChoice } from '../plugins/three-kingdoms-duel/engine/schedule.ts';
 import { createSeat, moveCard } from '../plugins/three-kingdoms-duel/engine/zones.ts';
+import { cardOptions, seatDistance } from '../plugins/three-kingdoms-duel/engine/queries.ts';
 import { frontierCaptain } from '../plugins/three-kingdoms-duel/heroes/frontier-captain.ts';
 import { duel } from '../plugins/three-kingdoms-duel/modes/duel.ts';
 import { registry } from '../plugins/three-kingdoms-duel/registry.ts';
@@ -20,6 +21,17 @@ const training: ModeDefinition = {
   },
   openingHand: 0,
 };
+
+test('turn lifecycle events surround phase events on each turn', () => {
+  const battle = createBattle(training, registry, players.slice(0, 2), { cardCounts: { strike: 8 } }, 0);
+  const first = battle.activeId;
+  action(battle, training, registry, first, { type: 'end-turn' });
+  const events = battle.history.filter(entry => entry.turn === 1 && ['turn-start', 'phase', 'turn-end'].includes(entry.type));
+  assert.equal(events[0].type, 'turn-start');
+  assert.equal(events.at(-1)?.type, 'turn-end');
+  assert.equal(events.filter(entry => entry.type === 'phase').length, training.phases.length);
+  assert.ok(battle.history.some(entry => entry.turn === 2 && entry.type === 'turn-start'));
+});
 
 function give(battle: Battle, playerId: string, definition: string) {
   const card = battle.deck.find(card => card.definition === definition)!;
@@ -179,6 +191,93 @@ test('lethal damage pauses for rescue and successful rescue retains the player',
   assert.deepEqual(battle.result, { winnerIds: [a.id], reason: 'elimination' });
   assert.deepEqual(battle.frames, []);
   assert.deepEqual(battle.processing, []);
+});
+
+test('a standard peach can be played for healing and used to rescue another player', () => {
+  const mode: ModeDefinition = { ...training, pool: { ...training.pool, entries: [
+    { id: 'standard-sha', defaultCount: 6 }, { id: 'standard-tao', defaultCount: 2 },
+  ] } };
+  const battle = createBattle(mode, registry, players.slice(0, 2), { cardCounts: { 'standard-sha': 6, 'standard-tao': 2 } }, 0);
+  const source = battle.seats.find(seat => seat.id === battle.activeId)!;
+  const target = battle.seats.find(seat => seat.id !== source.id)!;
+  source.hp = 3;
+  const heal = give(battle, source.id, 'standard-tao');
+  action(battle, mode, registry, source.id, { type: 'play-card', cardId: heal.id, targetId: source.id });
+  assert.equal(source.hp, 4);
+  const rescue = give(battle, source.id, 'standard-tao');
+  const attack = give(battle, source.id, 'standard-sha');
+  target.hp = 1;
+  action(battle, mode, registry, source.id, { type: 'play-card', cardId: attack.id, targetId: target.id });
+  assert.equal(waitingChoice(battle)?.choice.playerId, target.id);
+  pick(battle, mode, registry);
+  assert.equal(waitingChoice(battle)?.choice.playerId, source.id);
+  pick(battle, mode, registry, rescue.id);
+  assert.equal(target.hp, 1);
+  assert.equal(target.eliminated, false);
+});
+
+test('damage can reduce health below zero and one rescuer can use several peaches', () => {
+  const bonus: SkillDefinition = { id: 'lethal-bonus', label: '重击', hooks: [
+    { on: 'attack', timing: 'before', scope: 'source', run: () => ({ amountDelta: 2 }) },
+  ] };
+  const rules = { ...registry, skills: new Map([...registry.skills, [bonus.id, bonus]]) };
+  const mode: ModeDefinition = { ...training, pool: { ...training.pool, entries: [
+    { id: 'standard-sha', defaultCount: 6 }, { id: 'standard-tao', defaultCount: 3 },
+  ] } };
+  const battle = createBattle(mode, rules, players.slice(0, 2), { cardCounts: { 'standard-sha': 6, 'standard-tao': 3 } }, 0);
+  const source = battle.seats.find(seat => seat.id === battle.activeId)!;
+  const target = battle.seats.find(seat => seat.id !== source.id)!;
+  source.skills.push({ id: bonus.id, source: { kind: 'mode', id: mode.id } });
+  const peaches = Array.from({ length: 3 }, () => give(battle, source.id, 'standard-tao'));
+  const attack = give(battle, source.id, 'standard-sha');
+  target.hp = 1;
+  action(battle, mode, rules, source.id, { type: 'play-card', cardId: attack.id, targetId: target.id });
+  assert.equal(target.hp, -2);
+  pick(battle, mode, rules);
+  for (const peach of peaches) {
+    assert.equal(waitingChoice(battle)?.choice.playerId, source.id);
+    pick(battle, mode, rules, peach.id);
+  }
+  assert.equal(target.hp, 1);
+  assert.equal(target.eliminated, false);
+});
+
+test('standard attack range follows living seats and can be changed by skills', () => {
+  const four = [...players, { id: 'd', nickname: 'd' }];
+  const mode: ModeDefinition = { ...training, pool: { ...training.pool, entries: [{ id: 'standard-sha', defaultCount: 8 }] } };
+  const battle = createBattle(mode, registry, four, { cardCounts: { 'standard-sha': 8 } }, 0);
+  const actor = battle.seats.find(seat => seat.id === battle.activeId)!;
+  const opposite = battle.seats[(battle.seats.indexOf(actor) + 2) % 4];
+  const sha = registry.cards.get('standard-sha')!;
+  assert.equal(seatDistance(battle, actor.id, opposite.id), 2);
+  assert.equal(cardOptions(battle, registry, actor, sha)!.ids.includes(opposite.id), false);
+  const reach: SkillDefinition = { id: 'reach', label: '长兵', modifiers: {
+    targets(rule, query, owner) {
+      return query.playerId === owner.ownerId ? { ...rule, maxDistance: 2 } : { ...rule };
+    },
+  } };
+  const rules = { ...registry, skills: new Map([...registry.skills, [reach.id, reach]]) };
+  actor.skills.push({ id: reach.id, source: { kind: 'mode', id: mode.id } });
+  assert.equal(cardOptions(battle, rules, actor, sha)!.ids.includes(opposite.id), true);
+  battle.seats[(battle.seats.indexOf(actor) + 1) % 4].eliminated = true;
+  assert.equal(seatDistance(battle, actor.id, opposite.id), 1);
+});
+
+test('fangtian grants range and extra targets only for the last physical hand card', () => {
+  const four = [...players, { id: 'd', nickname: 'd' }];
+  const mode: ModeDefinition = { ...training, pool: { ...training.pool, entries: [
+    { id: 'standard-sha', defaultCount: 8 }, { id: 'standard-fangtian', defaultCount: 1 },
+  ] } };
+  const battle = createBattle(mode, registry, four, { cardCounts: { 'standard-sha': 8, 'standard-fangtian': 1 } }, 0);
+  const actor = battle.seats.find(seat => seat.id === battle.activeId)!;
+  const weapon = give(battle, actor.id, 'standard-fangtian');
+  moveCard(battle, weapon.id, { kind: 'equipment', playerId: actor.id, slot: 'weapon' });
+  const card = give(battle, actor.id, 'standard-sha');
+  const definition = registry.cards.get(card.definition)!;
+  assert.equal(cardOptions(battle, registry, actor, definition, card.id)!.max, 3);
+  assert.equal(cardOptions(battle, registry, actor, definition)!.max, 1);
+  give(battle, actor.id, 'standard-sha');
+  assert.equal(cardOptions(battle, registry, actor, definition, card.id)!.max, 1);
 });
 
 test('mandatory discard and delayed judgment use the same phase scheduler', () => {

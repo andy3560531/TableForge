@@ -35,6 +35,7 @@ h1 + p, .identity p { margin-top: 8px; }
 .rooms + p, .panel > h1 + p { margin-top: 14px; }
 .rooms p { margin-top: 6px; font-size: .9rem; color: #c2d0c7; }
 .actions, .join { display: flex; gap: 8px; align-items: center; }
+.actions { flex-wrap: wrap; }
 img { max-width: 100%; display: block; margin-bottom: 10px; }
 img ~ button { margin-top: 10px; }
 @media (max-width: 690px) {
@@ -44,7 +45,7 @@ img ~ button { margin-top: 10px; }
 }
 
 .header-actions { display: flex; align-items: center; gap: 12px; }
-.settings { position: absolute; z-index: 1; inset: 56px 0 auto auto; width: min(100%, 390px); box-shadow: 0 8px 30px #0007; }
+.settings { position: absolute; z-index: 1; inset: 56px 0 auto auto; width: min(100%, 390px); max-height: calc(100dvh - 70px); overflow-y: auto; box-shadow: 0 8px 30px #0007; }
 header { position: relative; }
 
 main.plugin-table-shell { max-width: none; width: 100%; padding: 0; margin: 0; }

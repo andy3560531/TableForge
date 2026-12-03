@@ -26,25 +26,42 @@ export function createBattle(
   const deck = createDeck(mode.pool, options, registry);
   const responseWindows = new Set(deck.flatMap(card => {
     const definition = getCard(card.definition, registry.cards);
-    return definition.category === 'response' ? [definition.window] : [];
+    return definition.category === 'response' ? [definition.window]
+      : definition.category !== 'equipment' && definition.response ? [definition.response.window] : [];
   }));
   const battle: Battle = {
     modeId: mode.id, seats, deck, discard: [], processing: [],
     activeId: '', turn: 1, phase: mode.phases[0], usage: {}, skipPhases: [],
     responseWindows: [...responseWindows], impact: null, impactSeq: null, result: null, log: [],
-    history: [], frames: [{ kind: 'turn', nextPhase: 0 }], nextId: 1, rngState: seed >>> 0,
+    history: [], frames: [{ kind: 'turn', nextPhase: -1 }], nextId: 1, rngState: seed >>> 0,
   };
+  mode.initialize?.(battle);
   const starter = mode.firstPlayer ? seatOf(battle, mode.firstPlayer(battle)) : seats[randomIndex(battle, seats.length)];
   if (starter.eliminated) throw new Error('模式指定的先手已退场');
   battle.activeId = starter.id;
   battle.log.push(starter.nickname + ' 获得先手。');
   shuffle(battle, battle.deck);
-  for (const seat of seats) {
+  if (mode.chooseHeroes) {
+    battle.heroSelection = { pendingIds: seatOrder(battle).map(seat => seat.id), chosenIds: [] };
+    return battle;
+  }
+  finishSetup(battle, mode, registry);
+  return battle;
+}
+
+function finishSetup(battle: Battle, mode: ModeDefinition, registry: Registry) {
+  for (const seat of battle.seats) {
     const cardIds = draw(battle, seat.id, mode.openingHand);
     record(battle, { type: 'opening-hand', eventId: 'setup', ids: [seat.id], cardIds, visibleTo: seat.id });
   }
   drain(battle, mode, registry);
-  return battle;
+}
+
+export function heroOptions(battle: Battle, registry: Registry) {
+  const selection = battle.heroSelection;
+  if (!selection) return [];
+  const heroes = [...registry.heroes.values()];
+  return heroes.filter(hero => heroes.length < battle.seats.length || !selection.chosenIds.includes(hero.id));
 }
 
 function handCard(actor: Seat, value: Json | undefined) {
@@ -76,7 +93,7 @@ function enqueuePlay(battle: Battle, play: Play) {
 function playCard(battle: Battle, registry: Registry, actor: Seat, action: ActionInput) {
   const card = handCard(actor, action.cardId);
   const definition = getCard(card.definition, registry.cards);
-  const options = cardOptions(battle, registry, actor, definition);
+  const options = cardOptions(battle, registry, actor, definition, card.id);
   if (!options?.allowed || definition.category === 'response') throw new Error('当前无法使用这张牌');
   const targetIds = targets(battle, action, options);
   if (definition.category !== 'equipment') countUse(battle, definition.usage);
@@ -87,11 +104,13 @@ function playSkill(battle: Battle, registry: Registry, actor: Seat, action: Acti
   const options = availableSkills(battle, registry, actor).find(skill => skill.owner.instance.id === action.skillId);
   if (!options) throw new Error('当前无法发动该技能');
   const { active, owner } = options;
-  const targetIds = targets(battle, action, options.targets);
   const materialIds = ids(action.materialIds ?? [], '技能材料无效');
   if (materialIds.length !== options.materialCount || materialIds.some(id => !options.materialIds.includes(id))) {
     throw new Error('技能材料无效');
   }
+  const selectedOptions = availableSkills(battle, registry, actor, materialIds).find(skill => skill.owner.instance.id === action.skillId);
+  if (!selectedOptions) throw new Error('当前无法发动该技能');
+  const targetIds = targets(battle, action, selectedOptions.targets);
   countUse(battle, options.usage);
   const asCard = 'asCard' in active ? active.asCard : null;
   if (asCard) {
@@ -124,6 +143,23 @@ export function applyAction(
   }
   const actor = battle.seats.find(seat => seat.id === playerId);
   if (!actor) throw new Error('你不在本局中');
+  if (battle.heroSelection) {
+    if (battle.heroSelection.pendingIds[0] !== playerId) throw new Error('等待其他玩家选择武将');
+    if (action.type !== 'choose-hero' || typeof action.heroId !== 'string') throw new Error('请选择武将');
+    const hero = heroOptions(battle, registry).find(candidate => candidate.id === action.heroId);
+    if (!hero || (hero.defaultSkillIds ?? []).some(id => !registry.skills.has(id))) throw new Error('武将不可选择');
+    actor.heroId = hero.id;
+    actor.maxHp = mode.heroMaxHp?.(actor, hero, battle) ?? hero.maxHp;
+    actor.hp = actor.maxHp;
+    actor.skills = (hero.defaultSkillIds ?? []).map(id => ({ id, source: { kind: 'hero', id: hero.id } }));
+    battle.heroSelection.chosenIds.push(hero.id);
+    battle.heroSelection.pendingIds.shift();
+    if (!battle.heroSelection.pendingIds.length) {
+      battle.heroSelection = null;
+      finishSetup(battle, mode, registry);
+    }
+    return;
+  }
   const waiting = waitingChoice(battle);
   if (waiting) {
     if (waiting.choice.playerId !== playerId) throw new Error('等待被攻击者或当前玩家完成选择');

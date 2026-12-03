@@ -1,7 +1,8 @@
 import type { ModeDefinition } from '../model.ts';
 import { duel } from './duel.ts';
+import { identity } from './identity.ts';
 
-const modes = new Map<string, ModeDefinition>([[duel.id, duel]]);
+const modes = new Map<string, ModeDefinition>([[duel.id, duel], [identity.id, identity]]);
 
 export function getMode(id: string): ModeDefinition {
   const mode = modes.get(id);

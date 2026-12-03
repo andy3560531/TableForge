@@ -52,7 +52,9 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
   const players = element('ul');
   for (const seat of room.members) {
     const status = !seat.online ? '等待重连' : seat.ready ? '已准备' : '待准备';
-    players.append(element('li', `${seat.nickname}${seat.id === room.hostId ? '（房主）' : ''} · ${status}`));
+    const row = element('li', `${seat.nickname}${seat.id === room.hostId ? '（房主）' : ''}${seat.bot ? '（机器人）' : ''} · ${status} `);
+    if (host && seat.bot) row.append(button('移除', () => controls.removeBot(seat.id), !connected));
+    players.append(row);
   }
   body.append(players);
   const actions = element('div');
@@ -62,6 +64,10 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
     const canStart = connected && !!mode && room.count >= mode.minPlayers &&
       room.members.every(seat => seat.online && seat.ready);
     actions.append(button('开始游戏', controls.start, !canStart));
+    if (game.botSupported) {
+      actions.append(button('添加机器人', controls.addBot, !connected || room.count >= room.capacity));
+      actions.append(button('补足最低人数', controls.fillBots, !connected || !mode || room.count >= mode.minPlayers));
+    }
   }
   body.append(actions);
 
@@ -156,7 +162,7 @@ export const mountRoom: GameRoom = target => {
   return {
     update(props) {
       const { room, game, player, connected, controls, message } = props;
-      const key = JSON.stringify([room, connected, message, player.id, game.version]);
+      const key = JSON.stringify([room, connected, message, player.id, game.version, game.assetBase, game.assetRevision]);
       if (last === key) return;
       const poolKey = JSON.stringify([room.modeId, room.gameOptions]);
       if (poolKey !== savedPool) {
