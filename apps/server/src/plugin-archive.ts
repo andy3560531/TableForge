@@ -4,7 +4,7 @@ import { fromBufferPromise } from 'yauzl';
 export const maxArchiveBytes = 9 * 1024 * 1024;
 const maxExpandedBytes = 8 * 1024 * 1024;
 const requiredFiles = ['manifest.json', 'server.mjs', 'client.mjs'];
-const assetPath = /^assets\/(?!con\.|prn\.|aux\.|nul\.|com[0-9]\.|lpt[0-9]\.)[a-z0-9][a-z0-9.-]{0,179}\.(png|webp|jpg|jpeg|svg|mp3|ogg)$/;
+const assetPath = /^assets\/(?!con\.|prn\.|aux\.|nul\.|com[0-9]\.|lpt[0-9]\.)[a-z0-9][a-z0-9.-]{0,179}\.(png|webp|jpg|jpeg|svg|mp3|ogg|css)$/;
 
 export async function readPluginArchive(archive: Buffer): Promise<Map<string, Buffer>> {
   if (archive.length > maxArchiveBytes) throw new Error('ZIP 文件不能超过 9 MiB');

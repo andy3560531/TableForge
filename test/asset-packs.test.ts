@@ -107,3 +107,27 @@ test('same pack ID is isolated by game and foreign asset IDs are rejected', asyn
     await assert.rejects(packs.install(await archive([['manifest.json', JSON.stringify({ id: 'forged', name: '伪造', version: '1.0.0', gameId: 'game' })], ['other.hero.png', 'x']])), /归属不一致/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test('newer same-ID asset pack upgrades atomically, preserves selection and survives restart', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'tableforge-upgrade-'));
+  try {
+    const packs = new AssetPacks(root, () => ['game']); await packs.load();
+    const zip = (version: string, body: string) => archive([
+      ['manifest.json', JSON.stringify({ id: 'skin', name: '皮肤', gameId: 'game', version })],
+      ['image/game.hero.png', body],
+    ]);
+    await packs.install(await zip('1.1.0', 'old'));
+    await packs.select('game', 'skin');
+    const revision = packs.revision;
+    await assert.rejects(packs.install(await zip('1.1.0', 'same')), /版本/);
+    await assert.rejects(packs.install(await zip('1.0.9', 'old')), /版本/);
+    await packs.install(await zip('1.1.1', 'new'));
+    assert.notEqual(packs.revision, revision);
+    assert.equal(packs.state().selected.game, 'skin');
+    assert.equal(packs.state().packs[0].version, '1.1.1');
+    assert.equal(await readFile(packs.resolve('game', 'game.hero.png')!, 'utf8'), 'new');
+    const restarted = new AssetPacks(root, () => ['game']); await restarted.load();
+    assert.equal(restarted.state().selected.game, 'skin');
+    assert.equal(await readFile(restarted.resolve('game', 'game.hero.png')!, 'utf8'), 'new');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

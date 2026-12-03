@@ -3,7 +3,6 @@ import type { BattleView, Impact } from './model.ts';
 import { arrangeOpponents } from './seat-layout.ts';
 
 type Seat = BattleView['seats'][number];
-const cardCategories = { attack: '攻击', tactic: '战术', response: '响应', equipment: '装备' };
 const phases = { prepare: '准备', judge: '判定', draw: '摸牌', play: '出牌', discard: '弃牌', end: '结束' };
 const portraitFile = 'three-kingdoms-duel.hero.frontier-captain.portrait.jpg';
 const healthFiles = {
@@ -326,7 +325,7 @@ export function createBattleTable() {
       table.append(south);
       const cardButtons = new Map<string, HTMLButtonElement>();
       for (const card of self.hand) {
-        const tile = control(card.label, () => {
+        const tile = control('', () => {
           if (selectedSkill) {
             const skill = skillSelection();
             if (selectedMaterials.has(card.id)) selectedMaterials.delete(card.id);
@@ -337,14 +336,20 @@ export function createBattleTable() {
           }
           syncControls();
         }, !card.canUse, 'duel-card');
+        const type = card.category === 'equipment' ? 'equipment'
+          : card.category === 'tactic' && card.definitionId !== 'standard-tao' ? 'trick'
+          : card.category === 'response' && card.definitionId === 'standard-wuxie' ? 'trick' : 'basic';
+        tile.dataset.cardType = type;
+        tile.append(el('span', 'duel-card-title', card.label));
+        const artArea = el('span', 'duel-card-art-area');
         if (card.definitionId?.startsWith('standard-')) {
           const art = el('img', 'duel-card-art');
           art.alt = '';
           art.onerror = () => { art.remove(); };
           art.src = props.asset(`three-kingdoms-duel.card.${card.definitionId}.image.png`);
-          tile.prepend(art);
+          artArea.append(art);
         }
-        tile.prepend(el('small', '', cardCategories[card.category]));
+        tile.append(artArea, el('span', 'duel-card-description', card.description));
         if (card.suit && card.rank !== undefined) {
           const suits: Record<string, string> = { spade: '♠', heart: '♥', club: '♣', diamond: '♦' };
           const ranks: Record<number, string> = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' };

@@ -25,7 +25,7 @@ async function command<T = undefined>(socket: Socket, event: string, value: unkn
 test('room lifecycle, authorized plugin installation and persistence across restart', { timeout: 20000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), 'tableforge-test-'));
   const pluginRoot = join(directory, 'plugins');
-  await cp('installed-plugins/three-kingdoms-demo@0.1.0', join(pluginRoot, 'three-kingdoms-demo@0.1.0'), { recursive: true });
+  await cp('release/three-kingdoms-demo@0.1.0', join(pluginRoot, 'three-kingdoms-demo@0.1.0'), { recursive: true });
   const children = new Set<ReturnType<typeof spawn>>();
   const sockets = new Set<Socket>();
   t.after(async () => {

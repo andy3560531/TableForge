@@ -33,6 +33,7 @@ const mime = new Map([
   ['.html', 'text/html; charset=utf-8'], ['.js', 'text/javascript'], ['.mjs', 'text/javascript'],
   ['.css', 'text/css'], ['.svg', 'image/svg+xml'], ['.webp', 'image/webp'], ['.png', 'image/png'],
   ['.jpg', 'image/jpeg'], ['.jpeg', 'image/jpeg'], ['.mp3', 'audio/mpeg'], ['.ogg', 'audio/ogg'],
+  ['.ttf', 'font/ttf'], ['.woff', 'font/woff'], ['.woff2', 'font/woff2'],
 ]);
 
 const http = createServer(async (request, response) => {
@@ -55,7 +56,7 @@ const http = createServer(async (request, response) => {
         chunks.push(chunk);
       }
       if (!maintenance.authorized(request.headers.authorization)) { send(401, { error: '维护会话已失效，请重新输入密码' }); return; }
-      if (upload) send(201, withGames(await assetPacks.install(Buffer.concat(chunks))));
+      if (upload) { const state = await assetPacks.install(Buffer.concat(chunks)); publish(); send(201, withGames(state)); }
       else {
         const payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         if (!payload || typeof payload.gameId !== 'string' || !Object.hasOwn(payload, 'id') || (payload.id !== null && typeof payload.id !== 'string')) throw new Error('素材选择无效');
@@ -87,7 +88,7 @@ const http = createServer(async (request, response) => {
       const [, id, version, entry] = match;
       const plugin = plugins.get(id);
       if (!plugin || plugin.info.version !== version ||
-          (entry !== 'client.mjs' && !/^assets\/[a-z0-9.-]+$/.test(entry))) {
+          (entry !== 'client.mjs' && !/^assets\/[a-z0-9._-]+$/.test(entry))) {
         response.writeHead(404).end();
         return;
       }

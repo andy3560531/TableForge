@@ -3,9 +3,10 @@ import { fromBufferPromise } from 'yauzl';
 import { cp, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { isNewerVersion } from './plugins.ts';
 
 export type AssetPackInfo = { id: string; name: string; version: string; gameId: string };
-const filePattern = /^[a-z0-9][a-z0-9.-]{0,179}\.(png|jpg|jpeg|webp|mp3|ogg)$/;
+const filePattern = /^[a-z0-9][a-z0-9._-]{0,179}\.(png|jpg|jpeg|webp|mp3|ogg|css|ttf|woff|woff2)$/;
 const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const pathPart = /^[a-z0-9][a-z0-9.-]{0,179}$/;
 const maxZip = 64 * 1024 * 1024;
@@ -13,6 +14,7 @@ const maxZip = 64 * 1024 * 1024;
 export class AssetPacks {
   private packs = new Map<string, { info: AssetPackInfo; files: Map<string, string> }>();
   private selected = new Map<string, string>();
+  private installing = new Set<string>();
   revision = randomUUID();
   private root: string;
   constructor(root: string, privateGames: () => readonly string[] = () => []) { this.root = root; this.games = privateGames; }
@@ -21,6 +23,7 @@ export class AssetPacks {
   state() { return { packs: [...this.packs.values()].map(pack => pack.info), selected: Object.fromEntries(this.selected) }; }
   async load(legacyRoot?: string) {
     await mkdir(this.root, { recursive: true });
+    await this.recoverInterruptedUpgrades();
     if (legacyRoot) await this.migrate(legacyRoot);
     const games = await readdir(this.root, { withFileTypes: true });
     for (const game of games) {
@@ -35,7 +38,7 @@ export class AssetPacks {
         const paths = JSON.parse(await readFile(join(location, '.index.json'), 'utf8')) as Record<string, string>;
         const files = new Map<string, string>();
         for (const [id, path] of Object.entries(paths)) {
-          if (typeof path !== 'string' || !safePath(path) || assetId(path) !== id || files.has(id)) throw new Error('素材索引无效');
+          if (typeof path !== 'string' || !safePath(path) || assetId(path, info.gameId) !== id || files.has(id)) throw new Error('素材索引无效');
           files.set(id, join(location, ...path.split('/')));
         }
         this.packs.set(game.name + '/' + info.id, { info, files });
@@ -92,11 +95,24 @@ export class AssetPacks {
     try { info = JSON.parse(files.get('manifest.json')!.toString('utf8')); } catch { throw new Error('素材包缺少有效清单'); }
     if (!info || typeof info !== 'object' || Array.isArray(info)) throw new Error('素材包清单无效');
     if (!info.gameId) info.gameId = inferGame(ids, this.games());
+    ids.clear();
+    for (const path of files.keys()) {
+      if (path === 'manifest.json') continue;
+      const id = assetId(path, info.gameId);
+      if (ids.has(id)) throw new Error('素材 ID 重复：' + id);
+      ids.add(id);
+    }
     if (!validInfo(info) || !ids.size || !this.games().includes(info.gameId)) throw new Error('素材包清单无效或游戏未安装');
     if ([...ids].some(id => !id.startsWith(info.gameId + '.'))) throw new Error('素材 ID 与游戏归属不一致');
-    if (this.packs.has(info.gameId + '/' + info.id)) throw new Error('素材包 ID 已存在');
+    const key = info.gameId + '/' + info.id;
+    const previous = this.packs.get(key);
+    if (previous && !isNewerVersion(info.version, previous.info.version)) throw new Error('素材包版本必须高于已安装版本');
+    if (this.installing.has(key)) throw new Error('素材包正在安装');
+    this.installing.add(key);
     const staging = join(this.root, '.install-' + randomUUID());
     const dest = join(this.root, info.gameId, info.id);
+    const backup = join(this.root, '.upgrade-pending-' + randomUUID());
+    let moved = false;
     try {
       await mkdir(staging, { recursive: false });
       files.set('manifest.json', Buffer.from(JSON.stringify(info, null, 2)));
@@ -105,14 +121,37 @@ export class AssetPacks {
         const target = join(staging, ...path.split('/'));
         await mkdir(join(target, '..'), { recursive: true });
         await writeFile(target, data, { flag: 'wx' });
-        if (path !== 'manifest.json') index[assetId(path)] = path;
+        if (path !== 'manifest.json') index[assetId(path, info.gameId)] = path;
       }
       await writeFile(join(staging, '.index.json'), JSON.stringify(index), { flag: 'wx' });
       await mkdir(join(this.root, info.gameId), { recursive: true });
-      await rename(staging, dest);
-      this.packs.set(info.gameId + '/' + info.id, { info, files: new Map(Object.entries(index).map(([id, path]) => [id, join(dest, ...path.split('/'))])) });
-    } finally { await rm(staging, { recursive: true, force: true }); }
+      if (previous) { await rename(dest, backup); moved = true; }
+      try { await rename(staging, dest); } catch (error) { if (moved) { await rename(backup, dest); moved = false; } throw error; }
+      this.packs.set(key, { info, files: new Map(Object.entries(index).map(([id, path]) => [id, join(dest, ...path.split('/'))])) });
+      this.revision = randomUUID();
+      if (moved) await rename(backup, join(this.root, '.backup-' + randomUUID())).catch(error => console.error('素材包备份归档失败', error));
+    } finally {
+      this.installing.delete(key);
+      await rm(staging, { recursive: true, force: true });
+    }
     return this.state();
+  }
+  private async recoverInterruptedUpgrades() {
+    for (const entry of await readdir(this.root, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !entry.name.startsWith('.upgrade-pending-')) continue;
+      const backup = join(this.root, entry.name);
+      try {
+        const info = JSON.parse(await readFile(join(backup, 'manifest.json'), 'utf8')) as AssetPackInfo;
+        if (!validInfo(info)) continue;
+        const dest = join(this.root, info.gameId, info.id);
+        if (!(await lstat(dest).then(() => true, () => false))) {
+          await mkdir(join(this.root, info.gameId), { recursive: true });
+          await rename(backup, dest);
+        } else {
+          await rename(backup, join(this.root, '.backup-' + randomUUID()));
+        }
+      } catch (error) { console.error('素材包备份恢复失败', entry.name, error); }
+    }
   }
   private async migrate(legacyRoot: string) {
     const entries = await readdir(legacyRoot, { withFileTypes: true }).catch(() => []);
@@ -160,4 +199,11 @@ function inferGame(ids: Set<string>, games: readonly string[]): string {
 function validInfo(info: AssetPackInfo) { return !!info && typeof info.id === 'string' && info.id.length <= 64 && slug.test(info.id) && typeof info.gameId === 'string' && info.gameId.length <= 64 && slug.test(info.gameId) && typeof info.name === 'string' && !!info.name.trim() && info.name.length <= 100 && typeof info.version === 'string' && /^\d+\.\d+\.\d+$/.test(info.version); }
 function safeDirectory(path: string) { return path.endsWith('/') && path.slice(0, -1).split('/').every(part => pathPart.test(part) && part !== '.' && part !== '..'); }
 function safePath(path: string) { const parts = path.split('/'); return parts.length <= 12 && filePattern.test(parts.pop() ?? '') && parts.every(part => pathPart.test(part) && part !== '.' && part !== '..'); }
-function assetId(path: string) { const file = basename(path); return file.slice(0, -extname(file).length); }
+function assetId(path: string, gameId?: string) {
+  const file = basename(path);
+  const id = file.slice(0, -extname(file).length);
+  if (gameId && /^layout\/card\/(card_bg|base_type|trick_type|equipment_type)\.png$/.test(path)) return `${gameId}.layout.card.${id}`;
+  if (gameId && path === 'layout/card/card.css') return `${gameId}.layout.card.card`;
+  if (gameId && path === 'font/default.ttf') return `${gameId}.font.default`;
+  return id;
+}

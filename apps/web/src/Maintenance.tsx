@@ -90,7 +90,7 @@ export function Maintenance({ connected, games, login, logout }: Props) {
       acceptPacks(result);
       setAssetFile(null);
       form.reset();
-      setMessage('素材包已导入，请选择后应用。');
+      setMessage('素材包已导入或升级；已启用的素材包会自动更新。');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '素材包导入失败');
     } finally { setBusy(false); }

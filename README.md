@@ -43,11 +43,11 @@ npm start
 
 ## 插件交付
 
-平台构建时会生成 `installed-plugins/three-kingdoms-demo@0.1.0`。也可使用 `node scripts/package-plugin.mjs ./release` 独立构建演示插件，再把生成的版本目录复制到目标服务器的插件目录并重启。升级前结束现有对局，同一游戏 ID 保留一个已安装版本。
+演示插件源码保留用于测试，不随平台构建自动安装。可使用 `node scripts/package-plugin.mjs ./release` 独立构建演示插件。升级前结束现有对局，同一游戏 ID 保留一个已安装版本。
 
 插件包含 `manifest.json`、`server.mjs`、`client.mjs` 和可选的 `assets/`。清单声明游戏 ID、版本、平台接口版本与模式。服务端入口导出 `create / apply / view`，客户端入口导出接收容器和玩家视图的渲染函数。第一版要求客户端发布自包含的单个 ESM 入口，平台按游戏及版本提供入口和默认资源。只安装可信插件，插件代码在服务端进程与玩家浏览器内执行。
 
-素材包是独立 ZIP，根目录包含 `manifest.json`（`id`、`gameId`、`name`、`version`）和图片或音频文件，`gameId` 标明所属游戏插件。默认安装在 `plugins-asset-packs/<gameId>/<素材包ID>/`，与 `plugins/<gameId>/assets/` 中插件自带的默认素材分开管理。素材通过去除扩展名的文件名匹配语义 ID，可放在子目录，同一包内 ID 必须唯一；未覆盖的资源回退到所属游戏插件默认素材。支持 PNG、JPG、WEBP、MP3 和 OGG；ZIP 不超过 64 MiB，解压后不超过 128 MiB。维护登录后可在「设置 → 素材包」按游戏导入并切换，选择对所有玩家生效并持久化。
+素材包是独立 ZIP，根目录包含 `manifest.json`（`id`、`gameId`、`name`、`version`）和图片或音频文件，`gameId` 标明所属游戏插件。默认安装在 `plugins-asset-packs/<gameId>/<素材包ID>/`，与 `plugins/<gameId>/assets/` 中插件自带的默认素材分开管理。素材通过去除扩展名的文件名匹配语义 ID，可放在子目录，同一包内 ID 必须唯一；未覆盖的资源回退到所属游戏插件默认素材。支持 PNG、JPG、WEBP、MP3 和 OGG；ZIP 不超过 64 MiB，解压后不超过 128 MiB。维护登录后可在「设置 → 素材包」按游戏导入并切换，选择对所有玩家生效并持久化。同游戏、同 ID 的素材包可通过导入更高版本升级，当前选择保持不变；旧版本保留为隐藏备份。
 
 旧版平面目录 `asset-packs/` 可在服务启动时迁移至新目录。缺少 `gameId` 的旧素材包仅在素材 ID 前缀能唯一确定已安装游戏时迁移；无法确定的包会跳过。旧目录会保留，避免覆盖已有文件。
 
@@ -63,7 +63,7 @@ ZIP 需要在根部包含 `manifest.json`、`server.mjs` 和 `client.mjs`，可�
 
 ## 三国·边烽插件
 
-用 `npm run package:duel` 生成 `release/three-kingdoms-duel@0.10.2.zip`，然后在维护设置中安装。创建游戏时选「三国·边烽」，进房后可在该插件的「房间设置」选择模式。
+用 `npm run package:duel` 生成 `release/three-kingdoms-duel@0.10.5.zip`，然后在维护设置中安装。创建游戏时选「三国·边烽」，进房后可在该插件的「房间设置」选择模式。
 
 「身份局（开发中）」支持 4–8 人、隐藏身份、顺序选将、身份阵营胜负和死亡奖惩。其标准牌包与武将池仍在建设，尚非完整标准身份局；武将不足时允许重复选择。已支持的牌和牌面以房间牌池配置为准。一对一模式沿用原有规则。
 
