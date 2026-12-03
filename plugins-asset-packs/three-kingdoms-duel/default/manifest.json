@@ -1,0 +1,13 @@
+{
+  "id": "default",
+  "name": "default",
+  "version": "1.1.4",
+  "source": "https://github.com/andy3560531/noname",
+  "sourceRevision": "50fd8c056d7cbfea9ae9316c19b919f537cf9d70",
+  "license": "Upstream repository includes GPL-3.0; individual media rights have not been verified.",
+  "missingAudio": [
+    "male/tao.mp3",
+    "female/tao.mp3"
+  ],
+  "gameId": "three-kingdoms-duel"
+}

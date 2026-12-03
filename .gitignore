@@ -2,7 +2,6 @@ node_modules/
 dist/
 installed-plugins/
 asset-packs/
-plugins-asset-packs/
 data/
 .env
 coverage/
