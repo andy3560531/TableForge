@@ -340,7 +340,16 @@ export function createBattleTable() {
           : card.category === 'tactic' && card.definitionId !== 'standard-tao' ? 'trick'
           : card.category === 'response' && card.definitionId === 'standard-wuxie' ? 'trick' : 'basic';
         tile.dataset.cardType = type;
-        tile.append(el('span', 'duel-card-title', card.label));
+        const cardTitle = el('span', 'duel-card-title');
+        const titleText = el('span', 'duel-card-title-text');
+        titleText.setAttribute('aria-label', card.label);
+        for (const character of Array.from(card.label)) {
+          const letter = el('span', '', character);
+          letter.setAttribute('aria-hidden', 'true');
+          titleText.append(letter);
+        }
+        cardTitle.append(titleText);
+        tile.append(cardTitle);
         const artArea = el('span', 'duel-card-art-area');
         if (card.definitionId?.startsWith('standard-')) {
           const art = el('img', 'duel-card-art');
@@ -353,7 +362,8 @@ export function createBattleTable() {
         if (card.suit && card.rank !== undefined) {
           const suits: Record<string, string> = { spade: '♠', heart: '♥', club: '♣', diamond: '♦' };
           const ranks: Record<number, string> = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' };
-          const face = el('span', 'duel-card-face', `${suits[card.suit] ?? card.suit}${ranks[card.rank] ?? card.rank}`);
+          const face = el('span', 'duel-card-face');
+          face.append(document.createTextNode(suits[card.suit] ?? card.suit), el('span', 'duel-card-rank', String(ranks[card.rank] ?? card.rank)));
           if (card.suit === 'heart' || card.suit === 'diamond') face.classList.add('red');
           tile.append(face);
         }

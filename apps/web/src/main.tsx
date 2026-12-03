@@ -38,8 +38,8 @@ function RoomForm({ game, room, onSave }: {
     event.currentTarget.querySelector<HTMLInputElement>('[name=password]')!.value = '';
   }
   return <form className="stack" onSubmit={submit}>
-    <label>房间名<input name="name" required maxLength={50} defaultValue={room?.name}/></label>
-    <label>游戏模式<select name="modeId" defaultValue={room?.modeId ?? game.modes[0].id}>
+    <label>房间名<input name="name" required maxLength={50} defaultValue={room?.name ?? '我的房间'}/></label>
+    <label>游戏模式<select name="modeId" defaultValue={room?.modeId ?? (game.id === 'three-kingdoms-duel' && game.modes.some(mode => mode.id === 'identity') ? 'identity' : game.modes[0].id)}>
       {game.modes.map(mode => <option key={mode.id} value={mode.id}>{mode.label} · {mode.minPlayers === mode.maxPlayers ? mode.maxPlayers : `${mode.minPlayers}–${mode.maxPlayers}`} 人</option>)}
     </select></label>
     <label>{room ? '新房间密码（留空保持不变）' : '房间密码（选填）'}<input name="password" type="password" maxLength={128} autoComplete="new-password"/></label>
@@ -165,7 +165,7 @@ function App() {
     void authenticate.current({ kind, nickname: form.get('nickname'), id: form.get('id'), password: form.get('password') });
   }
   const room = snapshot?.room;
-  const game = snapshot?.games.find(item => item.id === gameId) ?? snapshot?.games[0];
+  const game = snapshot?.games.find(item => item.id === gameId) ?? snapshot?.games.find(item => item.id === 'three-kingdoms-duel') ?? snapshot?.games[0];
   const roomGame = snapshot?.games.find(item => item.id === room?.gameId);
   const member = room?.members.find(item => item.id === session?.id);
   const host = room?.hostId === session?.id;
