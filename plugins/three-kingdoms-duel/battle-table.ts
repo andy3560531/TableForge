@@ -101,28 +101,37 @@ function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: Ba
     identity.title = seat.identity;
     identity.append(badge);
   } else identity.textContent = seat.identity;
-  card.append(portrait, identity, el('strong', 'duel-hero', seat.hero), nickname);
+  card.append(portrait, el('span', 'duel-seat-frame'), identity, el('strong', 'duel-hero', seat.hero), nickname);
   if (seat.eliminated) card.append(el('span', 'duel-eliminated', '已退场'));
   if (!isSelf) {
     const count = el('span', 'duel-hand-count', String(seat.handCount));
     count.setAttribute('role', 'img');
     count.setAttribute('aria-label', `对手手牌 ${seat.handCount} 张`);
-    card.append(equipmentPanel(seat, 'duel-equipment'), count);
+    card.append(equipmentPanel(seat, 'duel-equipment', props), count);
   }
   card.append(health);
   return card;
 }
 
-function equipmentPanel(seat: Seat, className: string) {
+function equipmentPanel(seat: Seat, className: string, props: GameRoomProps) {
   const equipment = el('div', className);
   equipment.setAttribute('aria-label', '装备');
-  const slots = [
-    ['武器', seat.equipment.weapon], ['防具', seat.equipment.armor],
-    ['饰品 1', seat.equipment.accessory1], ['饰品 2', seat.equipment.accessory2],
-  ] as const;
-  for (const [slot, item] of slots) {
+  const slots = [['武器', 'weapon'], ['防具', 'armor'], ['饰品 1', 'accessory1'], ['饰品 2', 'accessory2']] as const;
+  const suits: Record<string, string> = { spade: '♠', heart: '♥', club: '♣', diamond: '♦' };
+  const ranks: Record<number, string> = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' };
+  for (const [slot, key] of slots) {
     const slotNode = el('span', 'duel-slot');
-    slotNode.append(el('small', '', slot), el('span', '', item ?? '空'));
+    const card = seat.equipmentCards?.[key];
+    if (className === 'duel-own-equipment' && card) {
+      const face = el('span', 'duel-equipment-face', card.suit && card.rank !== undefined ? (suits[card.suit] ?? card.suit) + (ranks[card.rank] ?? card.rank) : '—');
+      if (card.suit === 'heart' || card.suit === 'diamond') face.classList.add('red');
+      const name = el('span', 'duel-equipment-name', card.label);
+      const image = el('img', 'duel-equipment-art');
+      image.alt = ''; image.src = props.asset('three-kingdoms-duel.card.' + card.definitionId + '.image.png');
+      image.onerror = () => { image.hidden = true; };
+      slotNode.title = slot + ' · ' + card.label;
+      slotNode.append(face, name, image);
+    } else slotNode.append(el('small', '', slot), el('span', '', seat.equipment[key] ?? '空'));
     equipment.append(slotNode);
   }
   return equipment;
@@ -329,6 +338,24 @@ export function createBattleTable() {
         }
         table.append(picker);
       }
+      if (choice?.kind === 'debug-card' && ownChoice && battle.debugCards) {
+        const picker = el('section', 'duel-shared-picker duel-zone-picker duel-debug-picker');
+        picker.setAttribute('role', 'dialog'); picker.setAttribute('aria-label', ownChoice.text);
+        picker.append(el('strong', '', ownChoice.text));
+        for (const [zone, label] of [['deck', '牌堆'], ['discard', '弃牌堆']] as const) {
+          const cards = battle.debugCards.filter(item => item.zone === zone);
+          const group = el('div', 'duel-zone-group'); group.append(el('strong', '', label + '（' + cards.length + '）'));
+          const list = el('div', 'duel-revealed duel-zone-cards');
+          for (const { card } of cards) {
+            const tile = control('', () => { if (!pending) void submit({ type: 'choose', turn: battle.turn, choiceId: ownChoice.id, selection: 'card', cardId: card.id }); }, paused || pending, 'duel-card duel-table-card');
+            renderCardFace(tile, card, props); heroButtons.push(tile); list.append(tile);
+          }
+          if (!cards.length) list.append(el('span', '', '无牌'));
+          group.append(list); picker.append(group);
+        }
+        const close = control('取消', () => { if (!pending) void submit({ type: 'choose', turn: battle.turn, choiceId: ownChoice.id, selection: 'pass' }); }, paused || pending, 'quiet');
+        heroButtons.push(close); picker.append(close); table.append(picker);
+      }
       if (battle.sharedCards?.length) {
         const picker = el('section', 'duel-shared-picker');
         picker.setAttribute('role', 'dialog');
@@ -434,7 +461,7 @@ export function createBattleTable() {
       const ownTarget = control('选择自己', () => { toggleTarget(self.id); syncControls(); }, true, 'duel-target');
       targets.set(self.id, ownTarget);
       own.append(ownTarget);
-      const equipment = equipmentPanel(self, 'duel-own-equipment');
+      const equipment = equipmentPanel(self, 'duel-own-equipment', props);
 
       const toolbar = el('div', 'duel-toolbar');
       const hint = el('span', 'duel-hint');

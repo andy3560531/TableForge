@@ -74,6 +74,11 @@ function settleChoice(battle: Battle, registry: Registry, frame: Extract<Frame, 
       to: resume.destination === 'hand' ? { kind: 'hand', playerId: resume.sourceId } : { kind: 'discard' },
       ...(resume.destination === 'discard' ? { reason: 'discard' as const } : {}),
     }], eventId);
+  } else if (resume.kind === 'debug-card') {
+    if (selected) {
+      if (!battle.debugMode || ![...battle.deck, ...battle.discard].some(card => card.id === selected)) throw new Error('所选牌已失效');
+      enqueueEvents(battle, [{ type: 'move', cardId: selected, to: { kind: 'hand', playerId: resume.playerId } }], eventId);
+    }
   } else if (resume.kind === 'force-target') {
     const targetId = selected && resume.players[selected];
     if (!targetId) throw new Error('目标已失效');

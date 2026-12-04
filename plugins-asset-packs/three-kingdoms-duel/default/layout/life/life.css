@@ -1,0 +1,11 @@
+.duel-health {
+  position: absolute; right: 4px; bottom: 4px; display: grid; justify-items: center; gap: 3px;
+  padding: 8px; border-radius: 4px;
+}
+[data-seat="rival"] .duel-health { right: 0px; }
+.duel-health-pip { display: block; width: 17px; height: 17px; }
+.duel-health.numeric { width: max-content; min-width: 25px; color: #ffe4a7; font: 700 .89rem/1 TableForgeUI, sans-serif; }
+.duel-health-current { padding: 0 3px 3px; border-bottom: 1px solid #d9b56d; }
+.duel-health-max { color: #e5d3ac; }
+
+@media (max-width: 480px) { .duel-health-pip { width: 13px; height: 13px; } }

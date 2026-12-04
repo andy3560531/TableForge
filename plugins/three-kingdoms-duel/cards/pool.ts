@@ -12,12 +12,12 @@ export function describeEntry(entry: CardPoolEntry, catalog?: Registry['cards'])
 }
 
 export function defaultPool(rules: CardPoolRules): CardPoolOptions {
-  return { cardCounts: Object.fromEntries(rules.entries.map(entry => [entry.id, entry.defaultCount])) };
+  return { cardCounts: Object.fromEntries(rules.entries.map(entry => [entry.id, entry.defaultCount])), debugMode: true };
 }
 
 export function validatePool(rules: CardPoolRules, registry: Registry, value?: Json): CardPoolOptions {
   if (value === undefined) value = defaultPool(rules);
-  if (!isRecord(value) || !isRecord(value.cardCounts) || Object.keys(value).length !== 1) {
+  if (!isRecord(value) || !isRecord(value.cardCounts) || Object.keys(value).some(key => key !== 'cardCounts' && key !== 'debugMode') || (value.debugMode !== undefined && typeof value.debugMode !== 'boolean')) {
     throw new Error('牌池配置格式无效');
   }
   const allowed = new Set(rules.entries.map(entry => entry.id));
@@ -38,7 +38,7 @@ export function validatePool(rules: CardPoolRules, registry: Registry, value?: J
   )) {
     throw new Error('一对一牌池至少需要一张攻击牌');
   }
-  return { cardCounts };
+  return { cardCounts, debugMode: value.debugMode !== false };
 }
 
 export function createDeck(rules: CardPoolRules, options: CardPoolOptions, registry: Registry): Card[] {

@@ -74,6 +74,7 @@ const rules: GameRules = {
         return { ...publicCard(card), ...(optionId ? { optionId } : {}) };
       }),
       ...(waiting?.kind === 'shared-card' ? { sharedChooserId: waiting.playerId } : {}),
+      ...(ownChoice?.kind === 'debug-card' && battle.debugMode ? { debugCards: [...battle.deck.map(card => ({ zone: 'deck' as const, card: publicCard(card) })), ...battle.discard.map(card => ({ zone: 'discard' as const, card: publicCard(card) }))] } : {}),
       revealedCards: battle.frames.flatMap(frame => frame.kind === 'event' ? (frame.sharedCardIds ?? []) : [])
         .flatMap(id => battle.processing.filter(card => card.id === id))
         .map(card => ({ label: getCard(card.definition, registry.cards).label, suit: card.suit, rank: card.rank })),
@@ -108,11 +109,17 @@ const rules: GameRules = {
           weapon: label(seat.equipment.weapon), armor: label(seat.equipment.armor),
           accessory1: label(seat.equipment.accessory1), accessory2: label(seat.equipment.accessory2),
         },
+        equipmentCards: {
+          weapon: seat.equipment.weapon ? publicCard(seat.equipment.weapon) : null,
+          armor: seat.equipment.armor ? publicCard(seat.equipment.armor) : null,
+          accessory1: seat.equipment.accessory1 ? publicCard(seat.equipment.accessory1) : null,
+          accessory2: seat.equipment.accessory2 ? publicCard(seat.equipment.accessory2) : null,
+        },
       })),
-      skills: canPlay ? availableSkills(battle, registry, seatOf(battle, playerId)).map(({ owner, materialCount, materialIds, targets }) => ({
+      skills: canPlay ? [...availableSkills(battle, registry, seatOf(battle, playerId)).map(({ owner, materialCount, materialIds, targets }) => ({
         id: owner.instance.id, label: registry.skills.get(owner.instance.id)!.label,
         materialCount, materialIds, targets: { ids: targets.ids, min: targets.min, max: targets.max },
-      })) : [],
+      })), ...(battle.debugMode ? [{ id: 'debug-take-card', label: '调试取牌', materialCount: 0, materialIds: [], targets: { ids: [], min: 0, max: 0 } }] : [])] : [],
     };
     return result;
   },

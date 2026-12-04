@@ -37,7 +37,7 @@ export type CardSource = {
   packName: string;
   reference?: { project: string; cardId: string; revision?: string };
 };
-export type CardPoolOptions = { cardCounts: Record<string, number> };
+export type CardPoolOptions = { cardCounts: Record<string, number>; debugMode?: boolean };
 export type CardPoolEntry = {
   id: string;
   defaultCount: number;
@@ -194,7 +194,7 @@ export type Choice = {
   id: string;
   eventId: string;
   playerId: string;
-  kind: 'respond' | 'rescue' | 'discard' | 'trigger' | 'zone-card' | 'shared-card' | 'select-player' | 'forced-attack';
+  kind: 'respond' | 'rescue' | 'discard' | 'trigger' | 'zone-card' | 'shared-card' | 'select-player' | 'forced-attack' | 'debug-card';
   text: string;
   cardIds: string[];
   count?: number;
@@ -228,6 +228,7 @@ export type Frame =
       | { kind: 'assist-response'; original: Extract<ResponseContinuation, { kind: 'attack' | 'respond-or-damage' }> }
       | { kind: 'discard'; targetId: string }
       | { kind: 'zone-card'; sourceId: string; destination: 'discard' | 'hand'; cards: Record<string, string> }
+      | { kind: 'debug-card'; playerId: string }
       | { kind: 'force-target'; sourceId: string; actorId: string; players: Record<string, string> }
       | { kind: 'force-attack'; sourceId: string; actorId: string; targetId: string }
       | { kind: 'trigger'; hook: HookRef } }
@@ -245,6 +246,7 @@ export type HistoryEntry = {
 };
 export type Battle = {
   modeId: string;
+  debugMode?: boolean;
   seats: Seat[];
   deck: Card[];
   discard: Card[];
@@ -287,6 +289,7 @@ export type BattleView = {
   processingCards?: { id: string; label: string; definitionId: string; description: string; category: CardDefinition['category']; suit?: string; rank?: number }[];
   sharedCards?: { id: string; label: string; definitionId: string; description: string; category: CardDefinition['category']; suit?: string; rank?: number; optionId?: string }[];
   zoneCards?: { optionId: string; zone: 'hand' | 'equipment' | 'judgment'; card?: NonNullable<BattleView['processingCards']>[number] }[];
+  debugCards?: { zone: 'deck' | 'discard'; card: NonNullable<BattleView['processingCards']>[number] }[];
   sharedChooserId?: string;
   seats: {
     id: string; nickname: string; hero: string; heroId?: string; identity: string;
@@ -297,6 +300,7 @@ export type BattleView = {
       targets: { ids: string[]; min: number; max: number; all?: boolean } | null;
     }[];
     equipment: { weapon: string | null; armor: string | null; accessory1: string | null; accessory2: string | null };
+    equipmentCards?: Record<'weapon' | 'armor' | 'accessory1' | 'accessory2', NonNullable<BattleView['processingCards']>[number] | null>;
   }[];
   skills: { id: string; label: string; materialCount: number; materialIds: string[]; targets: { ids: string[]; min: number; max: number } }[];
 };

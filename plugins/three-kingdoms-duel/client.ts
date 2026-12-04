@@ -35,20 +35,7 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
   const mode = game.modes.find(mode => mode.id === room.modeId);
   const currentRules = getMode(room.modeId).pool;
   const activePool = (room.gameOptions as CardPoolOptions | undefined) ?? defaultPool(currentRules);
-  const lineup = element('section');
-  lineup.className = 'pool-lineup';
-  const counts = Object.values(activePool.cardCounts);
-  lineup.append(element('strong', `本局牌池 · ${counts.reduce((sum, count) => sum + count, 0)} 张`));
-  const entries = element('ul');
-  for (const entry of currentRules.entries) {
-    const count = activePool.cardCounts[entry.id] ?? 0;
-    if (count > 0) {
-      const { definition, source } = describeEntry(entry);
-      entries.append(element('li', `${definition.label} × ${count} · ${sourceLabel(source)}`));
-    }
-  }
-  lineup.append(entries);
-  body.append(lineup);
+  if (activePool.debugMode) body.append(element('p', '调试模式已开启：出牌阶段可从牌堆或弃牌堆取牌。'));
   const players = element('ul');
   for (const seat of room.members) {
     const status = !seat.online ? '等待重连' : seat.ready ? '已准备' : '待准备';
@@ -125,6 +112,10 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
     select.onchange = populateEditor;
     populateEditor();
     form.append(editor);
+    const debug = element('input');
+    debug.type = 'checkbox';
+    debug.checked = activePool.debugMode === true;
+    appendLabel(form, '开启调试模式（所有玩家均可在出牌阶段取牌）', debug);
     const password = element('input');
     password.type = 'password';
     password.maxLength = 128;
@@ -141,7 +132,7 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
       controls.configure({
         name: name.value, modeId: select.value,
         password: password.value || (clear.checked ? '' : undefined),
-        gameOptions: draft(select.value),
+        gameOptions: { ...draft(select.value), debugMode: debug.checked },
       });
       password.value = '';
     };
@@ -155,8 +146,14 @@ export const mountRoom: GameRoom = target => {
   const style = element('style', roomStyle);
   const customStyle = element('link');
   customStyle.rel = 'stylesheet';
+  const playerStyle = element('link');
+  playerStyle.rel = 'stylesheet';
+  const lifeStyle = element('link');
+  lifeStyle.rel = 'stylesheet';
+  const uiStyle = element('link');
+  uiStyle.rel = 'stylesheet';
   const body = element('article');
-  root.replaceChildren(style, customStyle, body);
+  root.replaceChildren(style, customStyle, playerStyle, lifeStyle, uiStyle, body);
   let last = '';
   let savedPool = '';
   let fontUrl = '';
@@ -189,8 +186,11 @@ export const mountRoom: GameRoom = target => {
         document.fonts.add(font);
         void font.load().catch(() => { document.fonts.delete(font); });
       }
-      style.textContent = roomStyle + `\n.duel-table { --table-background: url(${asset('main_bg.jpg')}); --card-background: url(${asset('three-kingdoms-duel.layout.card.card_bg.png')}); --card-back-background: url(${asset('card_back_bg.png')}); --card-base-title: url(${asset('three-kingdoms-duel.layout.card.base_type.png')}); --card-trick-title: url(${asset('three-kingdoms-duel.layout.card.trick_type.png')}); --card-equipment-title: url(${asset('three-kingdoms-duel.layout.card.equipment_type.png')}); }`;
+      style.textContent = roomStyle + `\n.duel-table { --table-background: url(${asset('main_bg.jpg')}); --ui-button-background: url(${asset('button_bg.png')}); --equipment-background: url(${asset('eq_bg.png')}); --player-frame: url(${asset('bronze1.png')}); --player-decoration-top: url(${asset('bronze_d1.png')}); --player-decoration-bottom: url(${asset('bronze_d2.png')}); --card-background: url(${asset('three-kingdoms-duel.layout.card.card_bg.png')}); --card-back-background: url(${asset('card_back_bg.png')}); --card-base-title: url(${asset('three-kingdoms-duel.layout.card.base_type.png')}); --card-trick-title: url(${asset('three-kingdoms-duel.layout.card.trick_type.png')}); --card-equipment-title: url(${asset('three-kingdoms-duel.layout.card.equipment_type.png')}); }`;
       customStyle.href = props.asset('three-kingdoms-duel.layout.card.card.css');
+      playerStyle.href = props.asset('players.css');
+      lifeStyle.href = props.asset('life.css');
+      uiStyle.href = props.asset('ui.css');
       const poolKey = JSON.stringify([room.modeId, room.gameOptions]);
       if (poolKey !== savedPool) {
         savedPool = poolKey;

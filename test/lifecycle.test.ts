@@ -213,7 +213,7 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   await command(rival.socket, 'room:join', { id: duelId });
   const initial = await rival.until(s => s.room?.id === duelId);
   const extra = { brace: 6, 'field-dressing': 4, scouting: 4, 'frontier-blade': 2, 'riveted-shield': 2 };
-  assert.deepEqual(initial.room!.gameOptions, { cardCounts: { strike: 12, ...extra } });
+  assert.deepEqual(initial.room!.gameOptions, { cardCounts: { strike: 12, ...extra }, debugMode: true });
   await command(recovered.socket, 'room:ready', true);
   await command(rival.socket, 'room:ready', true);
   const configuration = { name: '边烽', modeId: 'duel', gameOptions: { cardCounts: { strike: 16 } } };

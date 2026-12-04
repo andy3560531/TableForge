@@ -4,7 +4,7 @@ import { createDeck } from '../cards/pool.ts';
 import type {
   ActionInput, Battle, CardPoolOptions, ModeDefinition, Play, Registry, Seat, Selection,
 } from '../model.ts';
-import { enqueueEvents, playWindow, record } from './frames.ts';
+import { ask, enqueueEvents, playWindow, record } from './frames.ts';
 import { availableSkills, cardOptions, countUse } from './queries.ts';
 import { answer, drain, parentEvent, waitingChoice } from './schedule.ts';
 import { seatOrder } from './skills.ts';
@@ -30,7 +30,7 @@ export function createBattle(
       : definition.category !== 'equipment' && definition.response ? [definition.response.window] : [];
   }));
   const battle: Battle = {
-    modeId: mode.id, seats, deck, discard: [], processing: [],
+    modeId: mode.id, ...(options.debugMode ? { debugMode: true } : {}), seats, deck, discard: [], processing: [],
     activeId: '', turn: 1, phase: mode.phases[0], usage: {}, skipPhases: [],
     responseWindows: [...responseWindows], impact: null, impactSeq: null, result: null, log: [],
     history: [], frames: [{ kind: 'turn', nextPhase: -1 }], nextId: 1, rngState: seed >>> 0,
@@ -179,7 +179,13 @@ export function applyAction(
     if (!playWindow(battle, playerId)) throw new Error('还没轮到你');
     switch (action.type) {
       case 'play-card': playCard(battle, registry, actor, action); break;
-      case 'use-skill': playSkill(battle, registry, actor, action); break;
+      case 'use-skill':
+        if (action.skillId === 'debug-take-card') {
+          if (!battle.debugMode) throw new Error('未开启调试模式');
+          if ((Array.isArray(action.materialIds) && action.materialIds.length) || (Array.isArray(action.targetIds) && action.targetIds.length)) throw new Error('调试技能不需要目标或材料');
+          ask(battle, { eventId: 'debug-' + battle.nextId++, playerId, kind: 'debug-card', text: '从牌堆或弃牌堆选择一张牌加入手牌', cardIds: [...battle.deck, ...battle.discard].map(card => card.id), canPass: true }, { kind: 'debug-card', playerId });
+        } else playSkill(battle, registry, actor, action);
+        break;
       case 'discard-card':
       case 'end-turn': {
         const card = action.type === 'discard-card' && mode.discard.kind === 'optional-one'
