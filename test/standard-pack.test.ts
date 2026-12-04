@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import rules from '../plugins/three-kingdoms-duel/server.ts';
+import type { BattleView } from '../plugins/three-kingdoms-duel/model.ts';
+import type { Json } from '../packages/protocol/index.ts';
 import { standardPool } from '../plugins/three-kingdoms-duel/cards/standard-pool.ts';
 import { defaultPool, createDeck } from '../plugins/three-kingdoms-duel/cards/pool.ts';
 import { registry } from '../plugins/three-kingdoms-duel/registry.ts';
@@ -87,9 +90,18 @@ test('steal uses choice-scoped opaque identifiers and moves the selected hidden 
   const take = (def: string, playerId: string) => moveCard(battle, battle.deck.find(card => card.definition === def)!.id, { kind: 'hand', playerId });
   const trick = take('standard-shunshou', 'a');
   const hidden = take('standard-sha', 'b');
+  battle.seats[1].equipment.weapon = { id: 'public-weapon', definition: 'standard-zhuge', packId: 'standard' };
+  battle.seats[1].judgments.push({ card: { id: 'public-judgment', definition: 'standard-lebu', packId: 'standard' }, ruleId: 'standard-lebu' });
   applyAction(battle, mode, registry, 'a', { type: 'play-card', turn: 1, cardId: trick.id, targetId: 'b' });
   const choice = waitingChoice(battle)!.choice;
   assert.equal(choice.kind, 'zone-card');
+  const own = rules.view(battle as unknown as Json, 'a') as BattleView;
+  const other = rules.view(battle as unknown as Json, 'b') as BattleView;
+  assert.deepEqual(own.zoneCards?.map(card => card.zone), ['hand', 'equipment', 'judgment']);
+  assert.equal(own.zoneCards?.[0].card, undefined);
+  assert.equal(own.zoneCards?.[1].card?.definitionId, 'standard-zhuge');
+  assert.equal(own.zoneCards?.[2].card?.definitionId, 'standard-lebu');
+  assert.equal(other.zoneCards, undefined);
   assert.equal(choice.options?.[0].label, '手牌');
   assert.notEqual(choice.options?.[0].id, hidden.id);
   assert.throws(() => applyAction(battle, mode, registry, 'a', {

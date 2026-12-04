@@ -161,6 +161,8 @@ export const mountRoom: GameRoom = target => {
   let savedPool = '';
   let fontUrl = '';
   let cardFont: FontFace | null = null;
+  let uiFont: FontFace | null = null;
+  let uiFontUrl = '';
   const drafts = new Map<string, CardPoolOptions>();
   const table = createBattleTable();
   return {
@@ -169,7 +171,7 @@ export const mountRoom: GameRoom = target => {
       const key = JSON.stringify([room, connected, message, player.id, game.version, game.assetBase, game.assetRevision]);
       if (last === key) return;
       const asset = (name: string) => JSON.stringify(props.asset(name));
-      const nextFontUrl = props.asset('three-kingdoms-duel.font.default.ttf');
+      const nextFontUrl = props.asset('three-kingdoms-duel.font.card.ttf');
       if (nextFontUrl !== fontUrl) {
         if (cardFont) document.fonts.delete(cardFont);
         fontUrl = nextFontUrl;
@@ -178,7 +180,16 @@ export const mountRoom: GameRoom = target => {
         document.fonts.add(font);
         void font.load().catch(() => { document.fonts.delete(font); });
       }
-      style.textContent = roomStyle + `\n.duel-table { --table-background: url(${asset('main_bg.jpg')}); --card-background: url(${asset('three-kingdoms-duel.layout.card.card_bg.png')}); --card-base-title: url(${asset('three-kingdoms-duel.layout.card.base_type.png')}); --card-trick-title: url(${asset('three-kingdoms-duel.layout.card.trick_type.png')}); --card-equipment-title: url(${asset('three-kingdoms-duel.layout.card.equipment_type.png')}); }`;
+      const nextUiFontUrl = props.asset('three-kingdoms-duel.font.ui.ttf');
+      if (nextUiFontUrl !== uiFontUrl) {
+        if (uiFont) document.fonts.delete(uiFont);
+        uiFontUrl = nextUiFontUrl;
+        const font = new FontFace('TableForgeUI', `url(${JSON.stringify(nextUiFontUrl)})`);
+        uiFont = font;
+        document.fonts.add(font);
+        void font.load().catch(() => { document.fonts.delete(font); });
+      }
+      style.textContent = roomStyle + `\n.duel-table { --table-background: url(${asset('main_bg.jpg')}); --card-background: url(${asset('three-kingdoms-duel.layout.card.card_bg.png')}); --card-back-background: url(${asset('card_back_bg.png')}); --card-base-title: url(${asset('three-kingdoms-duel.layout.card.base_type.png')}); --card-trick-title: url(${asset('three-kingdoms-duel.layout.card.trick_type.png')}); --card-equipment-title: url(${asset('three-kingdoms-duel.layout.card.equipment_type.png')}); }`;
       customStyle.href = props.asset('three-kingdoms-duel.layout.card.card.css');
       const poolKey = JSON.stringify([room.modeId, room.gameOptions]);
       if (poolKey !== savedPool) {
@@ -213,6 +224,6 @@ export const mountRoom: GameRoom = target => {
       body.replaceChildren(header, content);
       last = key;
     },
-    dispose() { if (cardFont) document.fonts.delete(cardFont); drafts.clear(); table.reset(); root.replaceChildren(); },
+    dispose() { if (cardFont) document.fonts.delete(cardFont); if (uiFont) document.fonts.delete(uiFont); drafts.clear(); table.reset(); root.replaceChildren(); },
   };
 };

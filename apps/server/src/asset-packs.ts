@@ -204,6 +204,6 @@ function assetId(path: string, gameId?: string) {
   const id = file.slice(0, -extname(file).length);
   if (gameId && /^layout\/card\/(card_bg|base_type|trick_type|equipment_type)\.png$/.test(path)) return `${gameId}.layout.card.${id}`;
   if (gameId && path === 'layout/card/card.css') return `${gameId}.layout.card.card`;
-  if (gameId && path === 'font/default.ttf') return `${gameId}.font.default`;
+  if (gameId && /^font\/(default|card|ui)\.ttf$/.test(path)) return `${gameId}.font.${id}`;
   return id;
 }

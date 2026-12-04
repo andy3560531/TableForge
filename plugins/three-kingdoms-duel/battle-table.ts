@@ -1,14 +1,11 @@
 import type { GameRoomProps, Json } from '../../packages/protocol/index.ts';
 import type { BattleView, Impact } from './model.ts';
 import { arrangeOpponents } from './seat-layout.ts';
+import { healthImage } from './health-display.ts';
 
 type Seat = BattleView['seats'][number];
 const phases = { prepare: '准备', judge: '判定', draw: '摸牌', play: '出牌', discard: '弃牌', end: '结束' };
 const portraitFile = 'three-kingdoms-duel.hero.frontier-captain.portrait.jpg';
-const healthFiles = {
-  full: 'three-kingdoms-duel.ui.health.full.png',
-  empty: 'three-kingdoms-duel.ui.health.empty.png',
-};
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string) {
   const node = document.createElement(tag);
@@ -85,14 +82,26 @@ function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: Ba
   } else {
     for (let index = 0; index < seat.maxHp; index++) {
       const pip = el('img', 'duel-health-pip');
-      pip.src = props.asset(index < seat.maxHp - seat.hp ? healthFiles.empty : healthFiles.full);
+      pip.src = props.asset(index < seat.maxHp - seat.hp ? 'h4.png' : healthImage(seat.hp, seat.maxHp));
       pip.alt = '';
       health.append(pip);
     }
   }
   const nickname = el('span', 'duel-nickname', seat.nickname);
   nickname.title = seat.nickname;
-  card.append(portrait, el('span', 'duel-camp', seat.identity), el('strong', 'duel-hero', seat.hero), nickname);
+  const identityAssets: Record<string, string> = { '主公': 'identity_zhu.jpg', '忠臣': 'identity_zhong.jpg', '内奸': 'identity_nei.jpg', '反贼': 'identity_fan.jpg', '未知': 'identity_hidden.png' };
+  const identity = el('span', 'duel-camp');
+  const image = identityAssets[seat.identity];
+  if (image) {
+    identity.classList.add('duel-identity-image');
+    const badge = el('img');
+    badge.alt = seat.identity;
+    badge.src = props.asset(image);
+    badge.onerror = () => { identity.classList.remove('duel-identity-image'); identity.textContent = seat.identity; };
+    identity.title = seat.identity;
+    identity.append(badge);
+  } else identity.textContent = seat.identity;
+  card.append(portrait, identity, el('strong', 'duel-hero', seat.hero), nickname);
   if (seat.eliminated) card.append(el('span', 'duel-eliminated', '已退场'));
   if (!isSelf) {
     const count = el('span', 'duel-hand-count', String(seat.handCount));
@@ -171,6 +180,7 @@ function animateImpact(table: HTMLElement, impact: Impact, panels: ReadonlyMap<s
 
 export function createBattleTable() {
   let menuOpen = false;
+  let discardOpen = false;
   let matchId: string | null = null;
   let turn = 0;
   let animatedImpact: number | null = null;
@@ -281,7 +291,7 @@ export function createBattleTable() {
         }
         table.append(picker);
       }
-      if ((choice?.kind === 'zone-card' || choice?.kind === 'select-player') && ownChoice?.options) {
+      if (choice?.kind === 'select-player' && ownChoice?.options) {
         const picker = el('div', 'duel-hero-picker');
         picker.append(el('strong', '', ownChoice.text));
         for (const option of ownChoice.options) {
@@ -290,6 +300,32 @@ export function createBattleTable() {
           }, paused || pending);
           heroButtons.push(button);
           picker.append(button);
+        }
+        table.append(picker);
+      }
+      if (choice?.kind === 'zone-card' && ownChoice && battle.zoneCards) {
+        const picker = el('section', 'duel-shared-picker duel-zone-picker');
+        picker.setAttribute('role', 'dialog');
+        picker.setAttribute('aria-label', ownChoice.text);
+        picker.dataset.zoneCount = String(new Set(battle.zoneCards.map(card => card.zone)).size);
+        picker.append(el('strong', '', ownChoice.text));
+        for (const [zone, label] of [['hand', '手牌'], ['equipment', '装备'], ['judgment', '判定牌']] as const) {
+          const cards = battle.zoneCards.filter(card => card.zone === zone);
+          if (!cards.length) continue;
+          const group = el('div', 'duel-zone-group');
+          group.append(el('strong', '', label));
+          const list = el('div', 'duel-revealed duel-zone-cards');
+          for (const option of cards) {
+            const tile = control('', () => {
+              if (!pending) void submit({ type: 'choose', turn: battle.turn, choiceId: ownChoice.id, selection: 'card', cardId: option.optionId });
+            }, paused || pending, option.card ? 'duel-card duel-table-card' : 'duel-card duel-table-card duel-zone-card-back');
+            if (option.card) renderCardFace(tile, option.card, props);
+            else tile.setAttribute('aria-label', '选择一张手牌');
+            heroButtons.push(tile);
+            list.append(tile);
+          }
+          group.append(list);
+          picker.append(group);
         }
         table.append(picker);
       }
@@ -337,10 +373,38 @@ export function createBattleTable() {
         if (placement[edge].length) stage.append(rail);
       }
 
+      const discardDialog = document.createElement('dialog');
+      discardDialog.className = 'duel-discard-dialog';
+      discardDialog.setAttribute('aria-label', '弃牌堆');
+      const heading = el('div', 'duel-discard-dialog-heading');
+      heading.append(el('strong', '', '弃牌堆（由早到晚）'), control('关闭', () => discardDialog.close(), false, 'quiet'));
+      const discardList = el('div', 'duel-revealed duel-discard-list');
+      for (const card of battle.discardCards ?? []) {
+        const tile = el('div', 'duel-card duel-table-card');
+        renderCardFace(tile, card, props);
+        discardList.append(tile);
+      }
+      if (!battle.discardCards?.length) discardList.append(el('span', '', '暂无弃牌'));
+      discardDialog.append(heading, discardList);
+      discardDialog.addEventListener('close', () => { discardOpen = false; });
+      table.append(discardDialog);
+      if (discardOpen) afterMount(discardDialog, () => discardDialog.showModal());
       const field = el('div', 'duel-field');
       function pile(label: string, count: number, kind: string) {
-        const node = el('div', 'duel-pile ' + kind);
-        node.append(el('strong', '', String(count)), el('span', '', label));
+        const node = el(kind === 'discard' ? 'button' : 'div', 'duel-pile ' + kind);
+        if (node instanceof HTMLButtonElement) {
+          node.type = 'button';
+          node.setAttribute('aria-label', '查看弃牌堆');
+          node.onclick = () => { discardOpen = true; discardDialog.showModal(); };
+        }
+        if (kind === 'discard' && battle.discardTop) {
+          const tile = el('div', 'duel-card duel-discard-card');
+          renderCardFace(tile, battle.discardTop, props);
+          node.append(tile);
+        }
+        const caption = el('div', 'duel-pile-caption');
+        caption.append(el('strong', '', String(count)), el('span', '', label));
+        node.append(caption);
         return node;
       }
       const center = el('div', 'duel-center');
@@ -555,7 +619,7 @@ export function createBattleTable() {
       menu.append(menuPanel);
       banner.append(menu, hint);
       table.onkeydown = event => {
-        if (event.key === 'Escape' && !cancel.disabled) {
+        if (event.key === 'Escape' && !discardOpen && !cancel.disabled) {
           cancel.click();
           event.stopPropagation();
         }

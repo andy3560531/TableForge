@@ -131,3 +131,15 @@ test('newer same-ID asset pack upgrades atomically, preserves selection and surv
     assert.equal(await readFile(restarted.resolve('game', 'game.hero.png')!, 'utf8'), 'new');
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test('card and UI fonts survive asset pack import and reload', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'tableforge-fonts-'));
+  try {
+    const packs = new AssetPacks(root, () => ['game']); await packs.load();
+    await packs.install(await archive([['manifest.json', manifest], ['font/card.ttf', 'card font'], ['font/ui.ttf', 'ui font']]));
+    await packs.select('game', 'test-pack');
+    const recovered = new AssetPacks(root, () => ['game']); await recovered.load();
+    assert.match(recovered.resolve('game', 'game.font.card.ttf')!, /card\.ttf$/);
+    assert.match(recovered.resolve('game', 'game.font.ui.ttf')!, /ui\.ttf$/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

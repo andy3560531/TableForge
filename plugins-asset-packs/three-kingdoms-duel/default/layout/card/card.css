@@ -1,8 +1,18 @@
 /* 卡牌牌面样式。修改此文件可调整当前素材包的手牌外观。 */
 .duel-card-title-text { display: flex; width: 100%; min-width: 0; justify-content: space-evenly; align-items: center; white-space: nowrap; }
-.duel-card { flex: 0 0 130px; height: 180px; position: relative; display: grid; grid-template-rows: 27% 39% 34%; align-items: stretch; justify-items: stretch; padding: 5px; overflow: hidden; border: 1px solid #ae7547; border-radius: 6px; background: #e8d2a2 var(--card-background) center / 100% 100% no-repeat; color: #552719;transition: transform .16s, box-shadow .16s; }
+.duel-table { --hand-card-width: 130px; --hand-card-height: 180px; }
+.duel-field { grid-template-columns: var(--hand-card-width) minmax(0, 1fr) var(--hand-card-width); }
+.duel-pile { width: var(--hand-card-width); height: var(--hand-card-height); max-width: none; background: #364f41 var(--card-back-background) center / 100% 100% no-repeat; text-shadow: 0 1px 4px #000, 0 1px 8px #000; }
+.duel-pile.draw, .duel-pile.discard { background: #364f41 var(--card-back-background) center / 100% 100% no-repeat; border-style: solid; }
+.duel-pile { position: relative; }
+.duel-pile .duel-discard-card { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.duel-pile-caption { position: relative; z-index: 2; display: grid; justify-items: center; padding: 2px 6px; border-radius: 4px;
+     }
+.duel-pile.discard .duel-pile-caption { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); }
+.duel-pile.discard { background-image: linear-gradient(rgba(20, 20, 20, .58), rgba(20, 20, 20, .58)), var(--card-back-background); border: 1px dashed #a59c8b; color: #ded8ca; filter: grayscale(.8); box-shadow: none; }
+.duel-card { flex: 0 0 var(--hand-card-width); height: var(--hand-card-height); position: relative; display: grid; grid-template-rows: 27% 39% 34%; align-items: stretch; justify-items: stretch; padding: 5px; overflow: hidden; border: 1px solid #ae7547; border-radius: 6px; background: #e8d2a2 var(--card-background) center / 100% 100% no-repeat; color: #552719;transition: transform .16s, box-shadow .16s; }
 /* 基本牌标题 */
-.duel-card[data-card-type="basic"] .duel-card-title { display: grid; place-items: center; min-width: 0; font: 700 2.5rem/1.1 TableForgeCard, serif; color: #352014; text-align: center; overflow-wrap: anywhere; 
+.duel-card[data-card-type="basic"] .duel-card-title { display: grid; place-items: center; min-width: 0; font: 700 2.5rem/1.1 TableForgeCard, serif; color: #352014; text-align: center; overflow-wrap: anywhere;
     background: var(--card-base-title) center / auto 100% no-repeat; }
 
 /* 锦囊牌标题 */
@@ -35,7 +45,8 @@
 .duel-card.dealt { animation: deal .34s backwards; }
 @keyframes deal { from { transform: translate(-24px,-8px) rotate(-10deg); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (max-width: 800px) {
-  .duel-card { flex-basis: 96px; height: 138px; --card-art-height: 50px; }
+  .duel-table { --hand-card-width: 96px; --hand-card-height: 138px; }
+  .duel-card { --card-art-height: 50px; }
   .duel-card[data-card-type="basic"] .duel-card-title { font-size: .88rem; }
   .duel-card[data-card-type="basic"] .duel-card-description { font-size: .52rem; }
   .duel-card[data-card-type="trick"] .duel-card-title { font-size: .75rem; padding: 0 2px; }
@@ -43,5 +54,7 @@
   .duel-card[data-card-type="equipment"] .duel-card-title { font-size: .75rem; padding: 0 2px; }
   .duel-card[data-card-type="equipment"] .duel-card-description { font-size: .52rem; }
 }
-@media (max-width: 480px) { .duel-card { flex-basis: 84px; height: 122px; --card-art-height: 44px; } }
+@media (max-width: 480px) { .duel-table { --hand-card-width: 84px; --hand-card-height: 122px; } .duel-card { --card-art-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .duel-card { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+.duel-zone-cards .duel-zone-card-back { background: #364f41 var(--card-back-background) center / 100% 100% no-repeat; }

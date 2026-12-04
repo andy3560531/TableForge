@@ -54,8 +54,21 @@ const rules: GameRules = {
       }, strike.usage),
       winnerId: battle.result?.winnerIds[0] ?? null, result: battle.result,
       impact: battle.impact, impactSeq: battle.impactSeq, optionalDiscard: mode.discard.kind === 'optional-one',
-      deckCount: battle.deck.length, discardCount: battle.discard.length, log: battle.log,
+      deckCount: battle.deck.length, discardCount: battle.discard.length, discardCards: battle.discard.map(publicCard), discardTop: battle.discard.length ? publicCard(battle.discard[battle.discard.length - 1]) : null, log: battle.log,
       processingCards: battle.processing.filter(card => !sharedIds.has(card.id)).map(publicCard),
+      ...(ownChoice?.kind === 'zone-card' && resume?.kind === 'zone-card' ? {
+        zoneCards: (ownChoice.options ?? []).flatMap<NonNullable<BattleView['zoneCards']>[number]>(option => {
+          const cardId = resume.cards[option.id];
+          for (const seat of battle.seats) {
+            if (seat.hand.some(card => card.id === cardId)) return [{ optionId: option.id, zone: 'hand' as const }];
+            const equipment = Object.values(seat.equipment).find(card => card?.id === cardId);
+            if (equipment) return [{ optionId: option.id, zone: 'equipment' as const, card: publicCard(equipment) }];
+            const judgment = seat.judgments.find(entry => entry.card.id === cardId);
+            if (judgment) return [{ optionId: option.id, zone: 'judgment' as const, card: publicCard(judgment.card) }];
+          }
+          return [];
+        }),
+      } : {}),
       sharedCards: battle.processing.filter(card => sharedIds.has(card.id)).map(card => {
         const optionId = Object.entries(sharedOptions).find(([, id]) => id === card.id)?.[0];
         return { ...publicCard(card), ...(optionId ? { optionId } : {}) };

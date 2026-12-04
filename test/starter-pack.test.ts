@@ -3,6 +3,7 @@ import test from 'node:test';
 import type { Json } from '@tableforge/protocol';
 import { validatePool } from '../plugins/three-kingdoms-duel/cards/pool.ts';
 import { createBattle } from '../plugins/three-kingdoms-duel/engine/game.ts';
+import { refillDeck } from '../plugins/three-kingdoms-duel/engine/zones.ts';
 import { registry } from '../plugins/three-kingdoms-duel/registry.ts';
 import { duel } from '../plugins/three-kingdoms-duel/modes/duel.ts';
 import type { Battle, BattleView, Seat } from '../plugins/three-kingdoms-duel/model.ts';
@@ -74,4 +75,15 @@ test('healing obeys the health limit and scouting draws based on current health'
   use(a, 'a-1');
   assert.equal(a.hand.length, 2);
   assert.equal(battle.deck.length, before - 2);
+});
+
+test('discard view exposes cards in discard order and clears after refill', () => {
+  const { a, battle, view } = game();
+  battle.discard.push({ id: 'first', definition: 'strike', packId: 'frontier-standard' }, { id: 'second', definition: 'brace', packId: 'frontier-standard' });
+  assert.deepEqual(view(a).discardCards?.map(card => card.id), ['first', 'second']);
+  assert.equal(view(a).discardTop?.id, 'second');
+  battle.deck.length = 0;
+  refillDeck(battle);
+  assert.deepEqual(view(a).discardCards, []);
+  assert.equal(view(a).discardTop, null);
 });

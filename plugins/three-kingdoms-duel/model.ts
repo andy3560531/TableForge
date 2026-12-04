@@ -281,9 +281,12 @@ export type BattleView = {
     own: (Pick<Choice, 'id' | 'text' | 'cardIds' | 'canPass' | 'options' | 'count'> & { targetId?: string }) | null;
   } | null;
   deckCount: number; discardCount: number; log: string[];
+  discardTop?: NonNullable<BattleView['processingCards']>[number] | null;
+  discardCards?: NonNullable<BattleView['processingCards']>;
   revealedCards?: { label: string; suit?: string; rank?: number }[];
   processingCards?: { id: string; label: string; definitionId: string; description: string; category: CardDefinition['category']; suit?: string; rank?: number }[];
   sharedCards?: { id: string; label: string; definitionId: string; description: string; category: CardDefinition['category']; suit?: string; rank?: number; optionId?: string }[];
+  zoneCards?: { optionId: string; zone: 'hand' | 'equipment' | 'judgment'; card?: NonNullable<BattleView['processingCards']>[number] }[];
   sharedChooserId?: string;
   seats: {
     id: string; nickname: string; hero: string; heroId?: string; identity: string;
