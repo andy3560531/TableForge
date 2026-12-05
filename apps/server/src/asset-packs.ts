@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { isNewerVersion } from './plugins.ts';
 
 export type AssetPackInfo = { id: string; name: string; version: string; gameId: string };
-const filePattern = /^[a-z0-9][a-z0-9._-]{0,179}\.(png|jpg|jpeg|webp|mp3|ogg|css|ttf|woff|woff2)$/;
+const filePattern = /^[a-z0-9][a-z0-9._-]{0,179}\.(png|jpg|jpeg|webp|mp3|ogg|css|txt|ttf|woff|woff2)$/;
 const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const pathPart = /^[a-z0-9][a-z0-9.-]{0,179}$/;
 const maxZip = 64 * 1024 * 1024;
@@ -202,6 +202,8 @@ function safePath(path: string) { const parts = path.split('/'); return parts.le
 function assetId(path: string, gameId?: string) {
   const file = basename(path);
   const id = file.slice(0, -extname(file).length);
+  if (/^image\/skill\/[a-z0-9][a-z0-9.-]*\.(png|jpg|jpeg|webp)$/.test(path)) return `${gameId ? gameId + '.' : ''}skill.${id}.image`;
+  if (/^txt\/skill\/[a-z0-9][a-z0-9.-]*\.txt$/.test(path)) return `${gameId ? gameId + '.' : ''}skill.${id}.faq`;
   if (gameId && /^layout\/card\/(card_bg|base_type|trick_type|equipment_type)\.png$/.test(path)) return `${gameId}.layout.card.${id}`;
   if (gameId && path === 'layout/card/card.css') return `${gameId}.layout.card.card`;
   if (gameId && /^font\/(default|card|ui)\.ttf$/.test(path)) return `${gameId}.font.${id}`;

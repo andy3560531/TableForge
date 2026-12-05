@@ -16,6 +16,18 @@ async function archive(entries: [string, string][]) {
 }
 const manifest = JSON.stringify({ id: 'test-pack', name: '测试素材', version: '1.0.0', gameId: 'game' });
 
+test('skill image and FAQ with the same filename resolve independently after restart', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'tableforge-skill-assets-'));
+  try {
+    const packs = new AssetPacks(root, () => ['game']); await packs.load();
+    await packs.install(await archive([['manifest.json', manifest], ['image/skill/ku-rou.png', 'image'], ['txt/skill/ku-rou.txt', '问答']]));
+    await packs.select('game', 'test-pack');
+    const restored = new AssetPacks(root, () => ['game']); await restored.load();
+    assert.equal(await readFile(restored.resolve('game', 'game.skill.ku-rou.image.png')!, 'utf8'), 'image');
+    assert.equal(await readFile(restored.resolve('game', 'game.skill.ku-rou.faq.txt')!, 'utf8'), '问答');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('asset packs persist selection and resolve by semantic ID across extensions', async () => {
   const root = await mkdtemp(join(tmpdir(), 'tableforge-assets-'));
   try {

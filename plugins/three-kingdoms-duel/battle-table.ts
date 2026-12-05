@@ -213,6 +213,9 @@ export function createBattleTable() {
   let menuOpen = false;
   let discardOpen = false;
   let logOpen = false;
+  let skillDetail: string | null = null;
+  let skillDetailScroll = 0;
+  let skillImageOpen = false;
   let logScroll = 0;
   let logCount = 0;
   let logShowHero = false;
@@ -245,6 +248,9 @@ export function createBattleTable() {
   return {
     reset() {
       logOpen = false;
+      skillDetail = null;
+      skillDetailScroll = 0;
+      skillImageOpen = false;
       logScroll = 0;
       logCount = 0;
       logRect = null;
@@ -688,6 +694,55 @@ export function createBattleTable() {
       logControls.append(heroLabel, control('关闭', () => { logOpen = false; logDialog.hidden = true; }, false, 'quiet'));
       logHeading.append(el('strong', '', '结算记录'), logControls);
       const list = el('ol', 'duel-log-list');
+      const skillAssets: Record<string, string> = { '苦肉': 'ku-rou' };
+      const detail = el('section', 'duel-skill-detail');
+      const imageViewer = el('section', 'duel-skill-image-viewer');
+      imageViewer.setAttribute('role', 'dialog');
+      imageViewer.setAttribute('aria-label', '技能立绘原图');
+      const closeImage = () => { skillImageOpen = false; imageViewer.hidden = true; };
+      imageViewer.hidden = !skillImageOpen;
+      detail.setAttribute('role', 'dialog');
+      detail.setAttribute('aria-label', '技能详情');
+      const showSkillDetail = (label: string | null, animate = false) => {
+        if (label !== skillDetail) { skillDetailScroll = 0; closeImage(); }
+        skillDetail = label;
+        detail.replaceChildren();
+        detail.hidden = !label;
+        detail.classList.toggle('opening', animate && !!label);
+        if (!label || !skillAssets[label]) return;
+        const id = skillAssets[label];
+        const heading = el('div', 'duel-skill-detail-heading');
+        heading.append(el('strong', '', label), control('关闭', () => showSkillDetail(null), false, 'quiet'));
+        const body = el('div', 'duel-skill-detail-body');
+        const image = el('img', 'duel-skill-detail-image');
+        image.alt = label + '技能立绘';
+        image.src = props.asset(`three-kingdoms-duel.skill.${id}.image.png`);
+        const imageButton = el('button', 'duel-skill-detail-image-button');
+        imageButton.type = 'button';
+        imageButton.setAttribute('aria-label', '查看' + label + '技能立绘原图');
+        imageButton.title = '点击查看原图';
+        imageButton.append(image);
+        image.onerror = () => { imageButton.hidden = true; };
+        const imageHeading = el('div', 'duel-skill-image-heading');
+        imageHeading.append(el('strong', '', label + ' · 原图'), control('关闭', closeImage, false, 'quiet'));
+        const imageScroll = el('div', 'duel-skill-image-scroll');
+        const original = el('img', 'duel-skill-image-original');
+        original.src = image.src;
+        original.alt = image.alt;
+        imageScroll.append(original);
+        imageViewer.replaceChildren(imageHeading, imageScroll);
+        imageButton.onclick = () => { skillImageOpen = true; imageViewer.hidden = false; };
+        const faq = el('div', 'duel-skill-detail-faq', '正在加载常见问题…');
+        body.onscroll = () => { skillDetailScroll = body.scrollTop; };
+        body.append(imageButton, faq);
+        detail.append(heading, body);
+        void fetch(props.asset(`three-kingdoms-duel.skill.${id}.faq.txt`)).then(response => {
+          if (!response.ok) throw new Error('素材不可用');
+          return response.text();
+        }).then(text => { faq.textContent = text.trim() || '暂无常见问题。'; body.scrollTop = skillDetailScroll; })
+          .catch(() => { faq.textContent = '暂无法加载常见问题。'; });
+      };
+      showSkillDetail(skillDetail);
       const names = [...new Set(battle.seats.map(seat => seat.nickname).filter(Boolean))].sort((a, b) => b.length - a.length);
       const cardLabels = [...(battle.logCatalog?.cards ?? [])].filter(Boolean).sort((a, b) => b.length - a.length);
       const skillLabels = [...(battle.logCatalog?.skills ?? [])].filter(Boolean).sort((a, b) => b.length - a.length);
@@ -760,7 +815,8 @@ export function createBattleTable() {
           const isCard = /(?:「|」|使用|打出|弃置|装备|获取了|判定|的)$/.test(preceding);
           const label = (isSkill ? skillLabels : isCard ? cardLabels : []).find(value => event.startsWith(value, position));
           if (label) {
-            const entity = el('span', isSkill ? 'duel-log-skill' : 'duel-log-card', label);
+            const entity = isSkill && skillAssets[label] ? el('button', 'duel-log-skill', label) : el('span', isSkill ? 'duel-log-skill' : 'duel-log-card', label);
+            if (entity instanceof HTMLButtonElement) { entity.type = 'button'; entity.onclick = () => showSkillDetail(label, true); }
             entity.title = (isSkill ? '技能：' : '牌：') + label;
             item.append(entity);
             position += label.length;
@@ -828,11 +884,13 @@ export function createBattleTable() {
       logHeading.onpointerdown = event => startDrag(event, false);
       resize.onpointerdown = event => startDrag(event, true);
       applyRect();
-      table.append(logDialog);
+      table.append(logDialog, detail, imageViewer);
       if (logOpen) afterMount(content, () => { content.scrollTop = newLogEntries ? content.scrollHeight : logScroll; logScroll = content.scrollTop; });
       const logButton = control('结算记录', () => { logOpen = !logOpen; logDialog.hidden = !logOpen; if (logOpen) { content.scrollTop = content.scrollHeight; logScroll = content.scrollTop; } }, false, 'duel-log-button');
       banner.append(logButton, menu, hint);
       table.onkeydown = event => {
+        if (event.key === 'Escape' && skillImageOpen) { closeImage(); event.stopPropagation(); return; }
+        if (event.key === 'Escape' && skillDetail) { showSkillDetail(null); event.stopPropagation(); return; }
         if (event.key === 'Escape' && !discardOpen && !logOpen && !cancel.disabled) {
           cancel.click();
           event.stopPropagation();

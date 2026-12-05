@@ -80,6 +80,25 @@ article.at-table { padding: 0; border: 0; border-radius: 0; background: transpar
 .duel-log-identity { display: inline-block; width: 1.6em; height: 1.6em; object-fit: contain; vertical-align: -.45em; margin-inline: .15em; }
 .duel-log-player { color: #7b3022; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font-weight: 700; }
 .duel-log-card, .duel-log-skill { color: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+button.duel-log-skill { display: inline; padding: 0; border: 0; background: none; font: inherit; border-radius: 0; }
+button.duel-log-skill:focus-visible { outline: 2px solid #99502c; outline-offset: 2px; }
+.duel-skill-detail { position: fixed; z-index: 110; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(720px, calc(100vw - 24px)); max-height: min(85dvh, 800px); display: flex; flex-direction: column; overflow: hidden; color: #492d1e; border: 1px solid #987244; border-radius: 8px; background: #ead8b4 var(--equipment-background) center / cover; box-shadow: 0 10px 35px #0009; }
+.duel-skill-detail[hidden] { display: none; }
+.duel-skill-detail.opening { animation: duel-scroll-unroll .55s cubic-bezier(.2,.7,.25,1) both; }
+@keyframes duel-scroll-unroll { from { clip-path: inset(0 49% 0 49% round 8px); opacity: .5; } to { clip-path: inset(0 0 0 0 round 8px); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .duel-skill-detail.opening { animation: none; } }
+.duel-skill-detail-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid #98724480; }
+.duel-skill-detail-body { display: flex; gap: 16px; min-height: 0; padding: 16px; overflow: auto; overscroll-behavior: contain; }
+.duel-skill-detail-image-button { flex: 0 0 min(42%, 270px); height: fit-content; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
+.duel-skill-detail-image { display: block; width: 100%; height: auto; border-radius: 4px; }
+.duel-skill-detail-image-button:focus-visible { outline: 3px solid #99502c; outline-offset: 3px; }
+.duel-skill-detail-faq { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
+.duel-skill-image-viewer { position: fixed; z-index: 120; inset: 10px; display: flex; flex-direction: column; overflow: hidden; color: #f1e1bd; background: #1c1a18f5; border: 1px solid #987244; border-radius: 6px; box-shadow: 0 10px 35px #000a; }
+.duel-skill-image-viewer[hidden] { display: none; }
+.duel-skill-image-heading { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; }
+.duel-skill-image-scroll { min-height: 0; flex: 1; overflow: auto; overscroll-behavior: contain; }
+.duel-skill-image-original { display: block; width: auto; height: auto; max-width: none; }
+@media (max-width: 520px) { .duel-skill-detail-body { flex-direction: column; } .duel-skill-detail-image-button { flex: none; width: min(100%, 240px); align-self: center; } }
 .duel-log-suit.red { color: #b62323; } .duel-log-suit.black { color: #1c1917; }
 .duel-log-health { display: inline-block; width: 1.1em; height: 1.1em; object-fit: contain; vertical-align: -.2em; }
 .duel-log-list .duel-pile.duel-log-card-back { display: inline-block; width: .8em; height: 1.1em; min-width: 0; margin-inline: .1em; border-radius: .12em; box-shadow: none; vertical-align: -.2em; }
