@@ -8,6 +8,7 @@ import { waitingChoice } from '../plugins/three-kingdoms-duel/engine/schedule.ts
 import { createSeat, moveCard } from '../plugins/three-kingdoms-duel/engine/zones.ts';
 import { duel } from '../plugins/three-kingdoms-duel/modes/duel.ts';
 import { registry } from '../plugins/three-kingdoms-duel/registry.ts';
+import { kurou } from '../plugins/three-kingdoms-duel/heroes/standard.ts';
 
 const players = ['a', 'b', 'c'].map(id => ({ id, nickname: id }));
 const cause = { ownerId: 'a', skillId: 'standard-kurou', source: { kind: 'hero' as const, id: 'standard-huanggai' } };
@@ -22,6 +23,56 @@ function setup(use: Extract<NonNullable<SkillDefinition['active']>, { use: unkno
   const battle = createBattle(mode, local, players, { cardCounts: { strike: 8 } }, 0);
   return { battle, mode, local };
 }
+
+test('uninterrupted skill effects form one display group per activation', () => {
+  const { battle, mode, local } = setup(kurou.active as Extract<NonNullable<SkillDefinition['active']>, { use: unknown }>);
+  for (let i = 0; i < 2; i++) applyAction(battle, mode, local, 'a', { type: 'use-skill', turn: 1, skillId: 'standard-kurou', targetIds: [], materialIds: [] });
+  const view = rules.view(battle as unknown as Json, 'a') as unknown as BattleView;
+  const starts = view.log.flatMap((entry, i) => entry === 'a 发动「苦肉」。' ? [i] : []);
+  assert.equal(starts.length, 2);
+  for (const start of starts) {
+    assert.deepEqual(view.log.slice(start, start + 3), ['a 发动「苦肉」。', 'a 失去 1 点体力。', 'a 摸了 2 张牌。']);
+    assert.ok(view.logGroups![start]);
+    assert.equal(view.logGroups![start], view.logGroups![start + 1]);
+    assert.equal(view.logGroups![start], view.logGroups![start + 2]);
+  }
+  assert.notEqual(view.logGroups![starts[0]], view.logGroups![starts[1]]);
+});
+
+test('intervening skills prevent merging the entire activation', () => {
+  for (const outcome of [{ amountDelta: 1 }, { cancel: true }]) {
+    const { battle, mode, local } = setup(kurou.active as Extract<NonNullable<SkillDefinition['active']>, { use: unknown }>);
+    const modifier: SkillDefinition = { id: 'modify-draw', label: '改摸', hooks: [
+      { on: 'draw', timing: 'before', scope: 'global', run: () => outcome },
+    ] };
+    local.skills = new Map([...local.skills, [modifier.id, modifier]]);
+    battle.seats[1].skills.push({ id: modifier.id, source: { kind: 'effect', id: 'test' } });
+    applyAction(battle, mode, local, 'a', { type: 'use-skill', turn: 1, skillId: 'standard-kurou', targetIds: [], materialIds: [] });
+    battle.seats[1].skills = battle.seats[1].skills.filter(skill => skill.id !== modifier.id);
+    const view = rules.view(battle as unknown as Json, 'a') as unknown as BattleView;
+    const start = view.log.indexOf('a 发动「苦肉」。');
+    assert.equal(view.logGroups![start], '');
+    assert.equal(view.logGroups![start + 1], '');
+  }
+});
+
+test('a different skill groups public and private results without revealing cards', () => {
+  const { battle, mode, local } = setup({ targets: { relation: 'self', min: 0, max: 0 }, unlimited: true,
+    use(owner, _targets, _materials, state) { return [
+      { type: 'lose-hp', targetId: owner.ownerId, amount: 1 },
+      { type: 'move', cardId: state.deck[0].id, to: { kind: 'hand', playerId: owner.ownerId } },
+    ]; } });
+  battle.deck[0].suit = 'heart'; battle.deck[0].rank = 13;
+  applyAction(battle, mode, local, 'a', { type: 'use-skill', turn: 1, skillId: 'standard-kurou', targetIds: [], materialIds: [] });
+  const owner = rules.view(battle as unknown as Json, 'a') as unknown as BattleView;
+  const observer = rules.view(battle as unknown as Json, 'c') as unknown as BattleView;
+  const start = owner.log.indexOf('a 发动「苦肉」。');
+  assert.equal(owner.logGroups![start], owner.logGroups![start + 2]);
+  assert.ok(owner.logGroups![start]);
+  assert.ok(owner.log[start + 2].includes('「♥K」'));
+  assert.ok(!observer.log[start + 2].includes('「♥K」'));
+  assert.equal(observer.logGroups![start], observer.logGroups![start + 2]);
+});
 
 test('a future skill can move an opponent hand card without exposing it to other players', () => {
   const { battle, mode, local } = setup({ targets: { relation: 'opponent', min: 1, max: 1 }, unlimited: true,

@@ -16,16 +16,18 @@ export function findPublicCard(battle: Battle, ids: readonly string[] | undefine
   ])].find(card => ids.includes(card.id));
 }
 
-export function enqueueEvents(battle: Battle, events: readonly RuleEvent[], parentId: string | null = null, cause?: SkillCause) {
+export function enqueueEvents(battle: Battle, events: readonly RuleEvent[], parentId: string | null = null, cause?: SkillCause, logGroup?: string) {
   const parent = parentId ? battle.frames.findLast(frame => frame.kind === 'event' && frame.id === parentId) : undefined;
   // Some continuations enqueue children after their parent frame has finished.
   const inherited = cause ?? (parent?.kind === 'event' ? parent.skillCause
     : parentId ? battle.history.findLast(entry => entry.eventId === parentId)?.skillCause : undefined);
+  const inheritedLogGroup = logGroup ?? (parent?.kind === 'event' ? parent.skillLogGroup : undefined);
   // The rightmost entry runs first, so sibling effects are pushed in reverse.
   for (let index = events.length - 1; index >= 0; index--) {
     battle.frames.push({
       kind: 'event', id: 'event-' + battle.nextId++, parentId, event: events[index],
       step: 'before', cancelled: false, ...(inherited ? { skillCause: inherited } : {}),
+      ...(inheritedLogGroup ? { skillLogGroup: inheritedLogGroup } : {}),
     });
   }
 }
@@ -33,6 +35,8 @@ export function enqueueEvents(battle: Battle, events: readonly RuleEvent[], pare
 export function ask(
   battle: Battle, choice: Omit<Choice, 'id'>, resume: Extract<Frame, { kind: 'choice' }>['resume'],
 ) {
+  const parent = battle.frames.findLast(frame => frame.kind === 'event' && frame.id === choice.eventId);
+  if (parent?.kind === 'event' && parent.skillLogGroup) (battle.interruptedSkillLogs ??= {})[parent.skillLogGroup] = true;
   battle.frames.push({ kind: 'choice', choice: { ...choice, id: 'choice-' + battle.nextId++ }, selection: null, resume });
 }
 

@@ -25,6 +25,7 @@ function queueHooks(battle: Battle, registry: Registry, frame: EventFrame, timin
 function useHook(battle: Battle, registry: Registry, frame: EventFrame, ref: HookRef) {
   const hook = applicableHook(battle, registry, frame.event, ref);
   if (!hook || frame.cancelled) return;
+  if (frame.skillLogGroup) (battle.interruptedSkillLogs ??= {})[frame.skillLogGroup] = true;
   const outcome = hook.run(frame.event, ref, battle);
   const amountBefore = 'amount' in frame.event ? frame.event.amount : undefined;
   const armorWasIgnored = frame.event.type === 'attack' && frame.event.ignoreArmor === true;
@@ -38,9 +39,15 @@ function useHook(battle: Battle, registry: Registry, frame: EventFrame, ref: Hoo
     }
   }
   record(battle, { type: 'skill-triggered', eventId: frame.id, ids: [ref.ownerId, ref.instance.id] });
-  if (ref.instance.source.kind !== 'equipment') logPlayers(battle, [{ playerId: ref.ownerId }, ` 发动「${registry.skills.get(ref.instance.id)!.label}」。`]);
+  const logGroup = 'skill-log-' + battle.nextId++;
+  if (ref.instance.source.kind !== 'equipment') {
+    (battle.skillLogStarts ??= {})[logGroup] = battle.log.length;
+    (battle.skillLogEntries ??= {})[battle.log.length] = logGroup;
+    logPlayers(battle, [{ playerId: ref.ownerId }, ` 发动「${registry.skills.get(ref.instance.id)!.label}」。`]);
+  }
   const cause = { ownerId: ref.ownerId, skillId: ref.instance.id, source: { ...ref.instance.source } };
   const amountAfter = 'amount' in frame.event ? frame.event.amount : undefined;
+  if (outcome.cancel || outcome.ignoreArmor || amountBefore !== amountAfter) (battle.interruptedSkillLogs ??= {})[logGroup] = true;
   recordSkillAdjustment(battle, frame, cause, {
     eventType: frame.event.type,
     ...('targetId' in frame.event ? { targetId: frame.event.targetId } : {}),
@@ -48,7 +55,7 @@ function useHook(battle: Battle, registry: Registry, frame: EventFrame, ref: Hoo
     ...(hook.timing === 'before' && outcome.cancel ? { cancelled: true } : {}),
     ...(hook.timing === 'before' && frame.event.type === 'attack' && !armorWasIgnored && frame.event.ignoreArmor ? { armorIgnored: true } : {}),
   });
-  if (outcome.effects) enqueueEvents(battle, outcome.effects, frame.id, cause);
+  if (outcome.effects) enqueueEvents(battle, outcome.effects, frame.id, cause, logGroup);
 }
 
 function settleChoice(battle: Battle, registry: Registry, frame: Extract<Frame, { kind: 'choice' }>) {
@@ -232,6 +239,7 @@ function advanceTurn(battle: Battle, mode: ModeDefinition) {
 function stepEvent(battle: Battle, mode: ModeDefinition, registry: Registry, frame: EventFrame) {
   switch (frame.step) {
     case 'before':
+      if (frame.event.type === 'use-skill') frame.skillLogGroup = frame.id;
       frame.step = 'counter';
       if (frame.event.type === 'judge' && frame.event.delayedCardId) {
         const event = frame.event;
@@ -271,6 +279,7 @@ function stepEvent(battle: Battle, mode: ModeDefinition, registry: Registry, fra
       if (!frame.cancelled) queueHooks(battle, registry, frame, 'after');
       break;
     case 'finish': {
+      if (frame.cancelled && frame.skillLogGroup) (battle.interruptedSkillLogs ??= {})[frame.skillLogGroup] = true;
       battle.frames.pop();
       const { event } = frame;
       if (event.type === 'use-card') clearMaterials(battle, [...event.card.materialIds, ...(frame.sharedCardIds ?? [])], frame.id);

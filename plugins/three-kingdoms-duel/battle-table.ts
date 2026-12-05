@@ -3,6 +3,7 @@ import type { BattleView, Impact } from './model.ts';
 import { arrangeOpponents } from './seat-layout.ts';
 import { elapsedLabel } from './log-time.ts';
 import { healthImage } from './health-display.ts';
+import { displayLogs } from './log-display.ts';
 
 type Seat = BattleView['seats'][number];
 const phases = { prepare: '准备', judge: '判定', draw: '摸牌', play: '出牌', discard: '弃牌', end: '结束' };
@@ -698,7 +699,7 @@ export function createBattleTable() {
           if (seat) player.textContent = logShowHero ? seat.hero : seat.nickname;
         }
       };
-      for (const [index, event] of battle.log.entries()) {
+      for (const { index, event, players } of displayLogs(battle)) {
         const item = el('li');
         const time = el('time', 'duel-log-time', battle.logTimes?.[index] ?? '--:--:--');
         const elapsed = elapsedLabel(battle.logEpochs?.[index - 1], battle.logEpochs?.[index]);
@@ -720,17 +721,31 @@ export function createBattleTable() {
             position += '身份是'.length + identity.length;
             continue;
           }
-          if (event.startsWith('点体力', position) && /失去\s*\d+\s*$/.test(event.slice(0, position))) {
+          const healthChange = /(?:失去|回复|恢复)\s*\d+\s*$/.exec(event.slice(0, position));
+          if (event.startsWith('点体力', position) && healthChange) {
             item.append(document.createTextNode('点'));
             const health = el('img', 'duel-log-health');
-            health.src = props.asset('h1.png');
-            health.onerror = () => { health.onerror = null; health.src = props.asset('three-kingdoms-duel.ui.health.full.png'); };
+            const lost = healthChange[0].startsWith('失去');
+            health.src = props.asset(lost ? 'h3.png' : 'h1.png');
+            health.onerror = () => {
+              health.onerror = null;
+              if (lost) health.style.filter = 'hue-rotate(240deg) saturate(1.5)';
+              health.src = props.asset('three-kingdoms-duel.ui.health.full.png');
+            };
             health.alt = '体力';
             item.append(health);
             position += '点体力'.length;
             continue;
           }
-          const ref = battle.logPlayers?.[index]?.find(entry => entry.start === position);
+          if (!quoted && event[position] === '牌' && /(?:摸了?|获得(?:了)?)\s*(?:\d+|[一二三四五六七八九十]+)\s*张$/.test(event.slice(0, position))) {
+            const cardBack = el('span', 'duel-pile draw duel-log-card-back');
+            cardBack.setAttribute('role', 'img');
+            cardBack.setAttribute('aria-label', '牌');
+            item.append(cardBack);
+            position++;
+            continue;
+          }
+          const ref = players.find(entry => entry.start === position);
           if (ref) {
             const seat = seatsById.get(ref.playerId);
             const player = el('span', 'duel-log-player', seat ? (logShowHero ? seat.hero : seat.nickname) : event.slice(position, position + ref.length));

@@ -161,6 +161,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
     case 'heal': {
       if (target!.eliminated) break;
       const gain = Math.min(Math.max(0, event.amount), target!.maxHp - target!.hp);
+      if (frame.skillLogGroup && gain !== event.amount) (battle.interruptedSkillLogs ??= {})[frame.skillLogGroup] = true;
       target!.hp += gain;
       if (event.label && !frame.skillCause) { const card = findPublicCard(battle, event.originMaterialIds); logPlayers(battle, [{ playerId: target!.id }, ` 使用${card ? describeCard(card, registry, event.label) : `「${event.label}」`}，回复 ${gain} 点体力。`]); }
       recordSkillResult(battle, frame, { kind: 'health-gained', playerId: target!.id, amount: gain }, registry);
@@ -170,6 +171,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
     case 'draw': {
       if (target!.eliminated) break;
       const ids = draw(battle, target!.id, event.amount);
+      if (frame.skillLogGroup && ids.length !== event.amount) (battle.interruptedSkillLogs ??= {})[frame.skillLogGroup] = true;
       if (event.label && !frame.skillCause) { const card = findPublicCard(battle, event.originMaterialIds); logPlayers(battle, [{ playerId: target!.id }, ` 使用${card ? describeCard(card, registry, event.label) : `「${event.label}」`}，摸 ${ids.length} 张牌。`]); }
       recordSkillResult(battle, frame, { kind: 'cards-drawn', playerId: target!.id, amount: ids.length }, registry);
       record(battle, { type: 'drew', eventId: id, ids: [target!.id], amount: ids.length, cardIds: ids, visibleTo: target!.id });
@@ -389,8 +391,13 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
     case 'use-skill': {
       const skill = registry.skills.get(event.owner.instance.id)!;
       const cause = { ownerId: event.owner.ownerId, skillId: event.owner.instance.id, source: { ...event.owner.instance.source } };
+      frame.skillLogGroup = id;
       record(battle, { type: 'skill-used', eventId: id, ids: [event.owner.ownerId, ...event.targetIds] });
-      if (event.owner.instance.source.kind !== 'equipment') logPlayers(battle, [{ playerId: event.owner.ownerId }, ` 发动「${skill.label}」。`]);
+      if (event.owner.instance.source.kind !== 'equipment') {
+        (battle.skillLogStarts ??= {})[id] = battle.log.length;
+        (battle.skillLogEntries ??= {})[battle.log.length] = id;
+        logPlayers(battle, [{ playerId: event.owner.ownerId }, ` 发动「${skill.label}」。`]);
+      }
       if (event.asCard) {
         enqueueEvents(battle, [{
           type: 'use-card', sourceId: event.owner.ownerId, targetIds: event.targetIds,

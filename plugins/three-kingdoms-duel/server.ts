@@ -62,6 +62,17 @@ const rules: GameRules = {
       const variant = battle.logVariants?.[index];
       return variant?.viewers.includes(playerId) ? variant.players : battle.logPlayers?.[index] ?? [];
     });
+    const activeLogGroups = new Set(battle.frames.flatMap(frame => frame.kind === 'event' && frame.skillLogGroup ? [frame.skillLogGroup] : []));
+    const logGroups = battle.log.map((_, index) => {
+      const group = battle.skillLogEntries?.[index];
+      return group && !battle.interruptedSkillLogs?.[group] && !activeLogGroups.has(group) ? group : '';
+    });
+    for (const group of new Set(logGroups.filter(Boolean))) {
+      const indices = logGroups.flatMap((value, index) => value === group ? [index] : []);
+      if (indices.length < 2 || battle.skillLogStarts?.[group] !== indices[0] || indices.at(-1)! - indices[0] + 1 !== indices.length) {
+        for (const index of indices) logGroups[index] = '';
+      }
+    }
     const result: BattleView = {
       heroSelection: battle.heroSelection ? {
         playerId: battle.heroSelection.pendingIds[0],
@@ -73,7 +84,7 @@ const rules: GameRules = {
       }, strike.usage),
       winnerId: battle.result?.winnerIds[0] ?? null, result: battle.result,
       impact: battle.impact, impactSeq: battle.impactSeq, optionalDiscard: mode.discard.kind === 'optional-one',
-      deckCount: battle.deck.length, discardCount: battle.discard.length, discardCards: battle.discard.map(publicCard), discardTop: battle.discard.length ? publicCard(battle.discard[battle.discard.length - 1]) : null, log: logs, logTimes: battle.logTimes ?? [], logEpochs: battle.logEpochs ?? [], logIdentities: battle.logIdentities ?? {}, logPlayers,
+      deckCount: battle.deck.length, discardCount: battle.discard.length, discardCards: battle.discard.map(publicCard), discardTop: battle.discard.length ? publicCard(battle.discard[battle.discard.length - 1]) : null, log: logs, logTimes: battle.logTimes ?? [], logEpochs: battle.logEpochs ?? [], logIdentities: battle.logIdentities ?? {}, logPlayers, logGroups,
       logCatalog: { cards: [...new Set([...registry.cards.values()].map(card => card.label))], skills: [...new Set([...registry.skills.values()].map(skill => skill.label))] },
       processingCards: battle.processing.filter(card => !sharedIds.has(card.id)).map(publicCard),
       ...(ownChoice?.kind === 'zone-card' && resume?.kind === 'zone-card' ? {

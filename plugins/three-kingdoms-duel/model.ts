@@ -215,6 +215,7 @@ export type EventFrame = {
   step: 'before' | 'counter' | 'resolve' | 'after' | 'finish';
   cancelled: boolean;
   skillCause?: SkillCause;
+  skillLogGroup?: string;
   sharedCardIds?: string[];
 };
 export type RescueFrame = { kind: 'rescue'; eventId: string; targetId: string; responders: string[]; sourceId?: string };
@@ -274,6 +275,9 @@ export type Battle = {
   logIdentities?: Record<string, string>;
   logPlayers?: { start: number; length: number; playerId: string }[][];
   logVariants?: Record<string, { viewers: string[]; message: string; players: { start: number; length: number; playerId: string }[] }>;
+  skillLogEntries?: Record<string, string>;
+  skillLogStarts?: Record<string, number>;
+  interruptedSkillLogs?: Record<string, true>;
   history: HistoryEntry[];
   frames: Frame[];
   nextId: number;
@@ -295,7 +299,7 @@ export type BattleView = {
     kind: Choice['kind'] | 'waiting';
     own: (Pick<Choice, 'id' | 'text' | 'cardIds' | 'canPass' | 'options' | 'count'> & { targetId?: string }) | null;
   } | null;
-  deckCount: number; discardCount: number; log: string[]; logTimes?: string[]; logEpochs?: (number | null)[]; logIdentities?: Record<string, string>; logPlayers?: { start: number; length: number; playerId: string }[][]; logCatalog?: { cards: string[]; skills: string[] };
+  deckCount: number; discardCount: number; log: string[]; logTimes?: string[]; logEpochs?: (number | null)[]; logIdentities?: Record<string, string>; logPlayers?: { start: number; length: number; playerId: string }[][]; logGroups?: string[]; logCatalog?: { cards: string[]; skills: string[] };
   discardTop?: NonNullable<BattleView['processingCards']>[number] | null;
   discardCards?: NonNullable<BattleView['processingCards']>;
   revealedCards?: { label: string; suit?: string; rank?: number }[];

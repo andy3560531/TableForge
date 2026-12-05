@@ -82,6 +82,7 @@ article.at-table { padding: 0; border: 0; border-radius: 0; background: transpar
 .duel-log-card, .duel-log-skill { color: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .duel-log-suit.red { color: #b62323; } .duel-log-suit.black { color: #1c1917; }
 .duel-log-health { display: inline-block; width: 1.1em; height: 1.1em; object-fit: contain; vertical-align: -.2em; }
+.duel-log-list .duel-pile.duel-log-card-back { display: inline-block; width: .8em; height: 1.1em; min-width: 0; margin-inline: .1em; border-radius: .12em; box-shadow: none; vertical-align: -.2em; }
 .duel-hint { grid-column: 1 / -1; min-height: 18px; color: #d6cfb3; font-size: .82rem; }
 button.quiet { background: #293b31; color: #ead9ae; border: 1px solid #597060; }
 .duel-menu { position: relative; margin: 0; padding: 0; justify-self: end; }

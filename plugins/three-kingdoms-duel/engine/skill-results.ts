@@ -33,6 +33,13 @@ export function recordSkillAdjustment(battle: Battle, frame: EventFrame, cause: 
 
 /** Log resolved effects by operation and visibility, independently of the skill ID. */
 export function recordSkillResult(battle: Battle, frame: EventFrame, result: SkillResult, registry: Registry) {
+  const before = battle.log.length;
+  writeSkillResult(battle, frame, result, registry);
+  if (frame.skillLogGroup && battle.log.length === before + 1) (battle.skillLogEntries ??= {})[before] = frame.skillLogGroup;
+  else if (frame.skillLogGroup && battle.log.length !== before + 1) (battle.interruptedSkillLogs ??= {})[frame.skillLogGroup] = true;
+}
+
+function writeSkillResult(battle: Battle, frame: EventFrame, result: SkillResult, registry: Registry) {
   const cause = frame.skillCause;
   if (!cause) return;
   if (result.kind === 'skill-added' || result.kind === 'skill-removed') {
