@@ -154,7 +154,7 @@ button.quiet { background: #293b31; color: #ead9ae; border: 1px solid #597060; }
 }
 .duel-flight { position: absolute; z-index: 5; left: 0; top: 0; pointer-events: none; }
 .duel-damage { position: absolute; z-index: 4; right: 12%; top: 30%; color: #ffd0a4; font: 700 2rem TableForgeUI, sans-serif; text-shadow: 0 2px 8px #410d04; pointer-events: none; }
-.duel-hand { display: flex; padding: 8px 4px 4px; gap: clamp(5px,1vw,12px); overflow-x: auto; min-height: 192px; scrollbar-width: thin; }
+.duel-hand { display: flex; padding: 8px 4px 4px; gap: clamp(5px,1vw,5px); overflow-x: auto; min-height: 192px; scrollbar-width: thin; }
 .duel-empty { margin: auto 0; color: #c6bfa9; }
 @keyframes rally { from { opacity: .38; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 @media (max-width: 620px) {

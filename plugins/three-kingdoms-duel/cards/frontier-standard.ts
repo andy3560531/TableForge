@@ -33,7 +33,7 @@ export const scouting = {
 } satisfies CardDefinition;
 
 export const frontierBlade = {
-  id: 'frontier-blade', label: '边锻刀', source, category: 'equipment', slot: 'weapon',
+  id: 'frontier-blade', label: '边锻刀', source, category: 'equipment', slot: 'weapon', attackRange: 1,
   skillIds: ['frontier-blade-bonus'],
   description: '装入武器槽。你用攻击牌造成的待结算伤害增加 1 点。',
 } satisfies CardDefinition;

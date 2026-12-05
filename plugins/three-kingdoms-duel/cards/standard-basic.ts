@@ -24,12 +24,12 @@ export const tao: CardDefinition = {
 
 export const fangtian: CardDefinition = {
   id: 'standard-fangtian', label: '方天画戟', description: '攻击范围 4；使用最后的手牌杀时，可额外指定至多两个目标。', source,
-  category: 'equipment', slot: 'weapon', skillIds: ['standard-fangtian'],
+  category: 'equipment', slot: 'weapon', attackRange: 4, skillIds: ['standard-fangtian'],
 };
 
 export const zhuge: CardDefinition = {
   id: 'standard-zhuge', label: '诸葛连弩', description: '攻击范围 1；出牌阶段使用杀无次数限制。', source,
-  category: 'equipment', slot: 'weapon', skillIds: ['standard-zhuge'],
+  category: 'equipment', slot: 'weapon', attackRange: 1, skillIds: ['standard-zhuge'],
 };
 
 export const standardBasicCards = [sha, shan, tao, fangtian, zhuge] as const;

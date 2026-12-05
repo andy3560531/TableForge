@@ -125,11 +125,11 @@ function equipmentPanel(seat: Seat, className: string, props: GameRoomProps) {
     if (className === 'duel-own-equipment' && card) {
       const face = el('span', 'duel-equipment-face', card.suit && card.rank !== undefined ? (suits[card.suit] ?? card.suit) + (ranks[card.rank] ?? card.rank) : '—');
       if (card.suit === 'heart' || card.suit === 'diamond') face.classList.add('red');
-      const name = el('span', 'duel-equipment-name', card.label);
+      const name = el('span', 'duel-equipment-name', card.label + (key === 'weapon' && card.attackRange !== undefined ? `+${card.attackRange}` : ''));
       const image = el('img', 'duel-equipment-art');
       image.alt = ''; image.src = props.asset('three-kingdoms-duel.card.' + card.definitionId + '.image.png');
       image.onerror = () => { image.hidden = true; };
-      slotNode.title = slot + ' · ' + card.label;
+      slotNode.title = slot + ' · ' + card.label + (key === 'weapon' && card.attackRange !== undefined ? ` · 攻击范围 ${card.attackRange}` : '');
       slotNode.append(face, name, image);
     } else slotNode.append(el('small', '', slot), el('span', '', seat.equipment[key] ?? '空'));
     equipment.append(slotNode);

@@ -70,7 +70,7 @@ export type CardDefinition = CardInfo & (
       onUse?(source: ReadonlySeat, card: ReadonlyData<VirtualCard>, state: ReadonlyBattle, context: { eventId: string; targetIds: readonly string[] }): readonly Effect[];
       play?(source: ReadonlySeat, target: ReadonlySeat, card: ReadonlyData<VirtualCard>, context: { useCardEventId: string | null }): readonly Effect[] }
   | { category: 'response'; window: ResponseWindow; amount: number; negateAttack?: boolean }
-  | { category: 'equipment'; slot: keyof Equipment; skillIds?: readonly string[] }
+  | { category: 'equipment'; slot: keyof Equipment; skillIds?: readonly string[]; attackRange?: number }
 );
 
 export type SkillSource = { kind: 'hero' | 'equipment' | 'effect' | 'mode'; id: string };
@@ -300,7 +300,7 @@ export type BattleView = {
       targets: { ids: string[]; min: number; max: number; all?: boolean } | null;
     }[];
     equipment: { weapon: string | null; armor: string | null; accessory1: string | null; accessory2: string | null };
-    equipmentCards?: Record<'weapon' | 'armor' | 'accessory1' | 'accessory2', NonNullable<BattleView['processingCards']>[number] | null>;
+    equipmentCards?: Record<'weapon' | 'armor' | 'accessory1' | 'accessory2', (NonNullable<BattleView['processingCards']>[number] & { attackRange?: number }) | null>;
   }[];
   skills: { id: string; label: string; materialCount: number; materialIds: string[]; targets: { ids: string[]; min: number; max: number } }[];
 };

@@ -37,7 +37,7 @@ const rules: GameRules = {
     const sharedOptions = ownChoice?.kind === 'shared-card' && resume?.kind === 'zone-card' ? resume.cards : {};
     const publicCard = (card: Card) => {
       const definition = getCard(card.definition, registry.cards);
-      return { id: card.id, label: definition.label, definitionId: definition.id, description: definition.description, category: definition.category, suit: card.suit, rank: card.rank };
+      return { id: card.id, label: definition.label, definitionId: definition.id, description: definition.description, category: definition.category, suit: card.suit, rank: card.rank, ...(definition.category === 'equipment' && definition.attackRange !== undefined ? { attackRange: definition.attackRange } : {}) };
     };
     const responseTarget = resume && (resume.kind === 'rescue' || resume.kind === 'counter' || resume.kind === 'duel' || resume.kind === 'force-attack') ? resume.targetId
       : resume && (resume.kind === 'attack' || resume.kind === 'respond-or-damage') ? resume.damage.targetId

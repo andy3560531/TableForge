@@ -7,7 +7,7 @@ export const bagua: CardDefinition = {
 };
 export const qinggang: CardDefinition = {
   id: 'standard-qinggang', label: '青釭剑', description: '攻击范围 2；你使用杀时，目标防具无效。',
-  source, category: 'equipment', slot: 'weapon', skillIds: ['standard-qinggang'],
+  source, category: 'equipment', slot: 'weapon', attackRange: 2, skillIds: ['standard-qinggang'],
 };
 export const baguaJudgment: JudgmentRule = {
   id: 'standard-bagua', resolve: (card, targetId) => card.suit === 'heart' || card.suit === 'diamond'
