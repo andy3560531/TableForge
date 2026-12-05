@@ -18,6 +18,8 @@ test('the full game log and server timestamps remain available to players', () =
   for (const playerId of ['a', 'b']) {
     const view = rules.view(state, playerId) as unknown as BattleView;
     assert.ok(view.log.length > 8);
+    assert.ok(view.logCatalog?.cards.includes('杀'));
+    assert.ok(view.logCatalog?.skills.includes('苦肉'));
     assert.match(view.log[0], /获得先手/);
     assert.equal(view.logTimes?.length, view.log.length);
     assert.ok(view.logTimes?.every(time => /^\d{2}:\d{2}:\d{2}$/.test(time)));

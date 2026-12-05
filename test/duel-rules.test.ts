@@ -64,10 +64,29 @@ test('changing skill ownership leaves the hero unchanged and participates in the
   action(battle, training, rules, a.id, { type: 'play-card', cardId: aCard.id, targetId: b.id });
   assert.equal(b.hp, 4);
   assert.ok(battle.history.some(entry => entry.type === 'skill-triggered' && entry.ids?.includes(guard.id)));
+  assert.ok(battle.log.includes('b 将 b 的伤害由 1 调整为 0。'));
+  const adjustment = battle.history.find(entry => entry.type === 'skill-adjustment' && entry.skillCause?.skillId === guard.id);
+  assert.deepEqual(adjustment?.skillAdjustment, { eventType: 'damage', targetId: 'b', amountBefore: 1, amountAfter: 0 });
   action(battle, training, rules, a.id, { type: 'end-turn' });
   const bCard = give(battle, b.id, 'strike');
   action(battle, training, rules, b.id, { type: 'play-card', cardId: bCard.id, targetId: a.id });
   assert.equal(a.hp, 3);
+});
+
+test('a skill adjustment does not turn the modified card effect into a skill-created effect', () => {
+  const amplify: SkillDefinition = { id: 'amplify', label: '增伤', hooks: [
+    { on: 'attack', timing: 'before', scope: 'source', run: () => ({ amountDelta: 1 }) },
+  ] };
+  const rules = { ...registry, skills: new Map([...registry.skills, [amplify.id, amplify]]) };
+  const battle = createBattle(training, rules, players.slice(0, 2), { cardCounts: { strike: 6 } }, 0);
+  const actor = battle.seats.find(seat => seat.id === battle.activeId)!;
+  const target = battle.seats.find(seat => seat.id !== actor.id)!;
+  actor.skills.push({ id: amplify.id, source: { kind: 'effect', id: 'test' } });
+  const card = give(battle, actor.id, 'strike');
+  action(battle, training, rules, actor.id, { type: 'play-card', cardId: card.id, targetId: target.id });
+  assert.equal(target.hp, 2);
+  assert.equal(battle.history.find(entry => entry.type === 'skill-adjustment')?.skillCause?.skillId, amplify.id);
+  assert.equal(battle.history.find(entry => entry.type === 'hp-lost' && entry.ids?.includes(target.id))?.skillCause, undefined);
 });
 
 test('multiple targets use one material, resolve in seat order, and retain independent serialized choices', () => {

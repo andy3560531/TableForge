@@ -1,9 +1,10 @@
 import { getCard } from '../cards/index.ts';
 import { log, logPlayers } from '../model.ts';
-import type { Battle, EventFrame, Frame, HookRef, ModeDefinition, Registry, ResponseContinuation, Result, Selection, Timing } from '../model.ts';
+import type { Battle, EventFrame, Frame, HookRef, ModeDefinition, Registry, ResponseContinuation, Result, Selection, SkillCause, Timing } from '../model.ts';
 import { resolveEvent } from './effects.ts';
 import { ask, clearMaterials, describeCard, enqueueEvents, findPublicCard, record } from './frames.ts';
 import { responseCards } from './queries.ts';
+import { recordSkillAdjustment } from './skill-results.ts';
 import { applicableHook, collectHooks, seatOrder, skillsInPlay } from './skills.ts';
 import { moveCard, seatOf } from './zones.ts';
 
@@ -25,6 +26,8 @@ function useHook(battle: Battle, registry: Registry, frame: EventFrame, ref: Hoo
   const hook = applicableHook(battle, registry, frame.event, ref);
   if (!hook || frame.cancelled) return;
   const outcome = hook.run(frame.event, ref, battle);
+  const amountBefore = 'amount' in frame.event ? frame.event.amount : undefined;
+  const armorWasIgnored = frame.event.type === 'attack' && frame.event.ignoreArmor === true;
   if (hook.timing === 'before') {
     if (outcome.cancel) frame.cancelled = true;
     if (outcome.ignoreArmor && frame.event.type === 'attack') frame.event.ignoreArmor = true;
@@ -35,12 +38,23 @@ function useHook(battle: Battle, registry: Registry, frame: EventFrame, ref: Hoo
     }
   }
   record(battle, { type: 'skill-triggered', eventId: frame.id, ids: [ref.ownerId, ref.instance.id] });
-  if (outcome.effects) enqueueEvents(battle, outcome.effects, frame.id);
+  if (ref.instance.source.kind !== 'equipment') logPlayers(battle, [{ playerId: ref.ownerId }, ` 发动「${registry.skills.get(ref.instance.id)!.label}」。`]);
+  const cause = { ownerId: ref.ownerId, skillId: ref.instance.id, source: { ...ref.instance.source } };
+  const amountAfter = 'amount' in frame.event ? frame.event.amount : undefined;
+  recordSkillAdjustment(battle, frame, cause, {
+    eventType: frame.event.type,
+    ...('targetId' in frame.event ? { targetId: frame.event.targetId } : {}),
+    ...(hook.timing === 'before' && amountBefore !== undefined && amountAfter !== amountBefore ? { amountBefore, amountAfter } : {}),
+    ...(hook.timing === 'before' && outcome.cancel ? { cancelled: true } : {}),
+    ...(hook.timing === 'before' && frame.event.type === 'attack' && !armorWasIgnored && frame.event.ignoreArmor ? { armorIgnored: true } : {}),
+  });
+  if (outcome.effects) enqueueEvents(battle, outcome.effects, frame.id, cause);
 }
 
 function settleChoice(battle: Battle, registry: Registry, frame: Extract<Frame, { kind: 'choice' }>) {
   const { choice, selection } = frame;
   let { resume } = frame;
+  let responseCause: SkillCause | undefined;
   if (!selection) throw new Error('缺少选择结果');
   const selected = selection.kind === 'card' ? selection.cardId : null;
   const { eventId } = choice;
@@ -48,7 +62,9 @@ function settleChoice(battle: Battle, registry: Registry, frame: Extract<Frame, 
   if (resume.kind === 'ask-assist') {
     if (selection.kind === 'accept') {
       record(battle, { type: 'skill-triggered', eventId, ids: [resume.owner.ownerId, resume.owner.instance.id] });
-      battle.frames.push({ kind: 'assist', eventId, playerIds: resume.playerIds, skillId: resume.owner.instance.id, original: resume.original });
+      if (resume.owner.instance.source.kind !== 'equipment') logPlayers(battle, [{ playerId: resume.owner.ownerId }, ` 发动「${registry.skills.get(resume.owner.instance.id)!.label}」。`]);
+      battle.frames.push({ kind: 'assist', eventId, playerIds: resume.playerIds, skillId: resume.owner.instance.id,
+        skillCause: { ownerId: resume.owner.ownerId, skillId: resume.owner.instance.id, source: { ...resume.owner.instance.source } }, original: resume.original });
     } else continueResponse(battle, resume.original, 0, eventId);
     return;
   }
@@ -56,6 +72,8 @@ function settleChoice(battle: Battle, registry: Registry, frame: Extract<Frame, 
     if (!selected) return;
     const index = battle.frames.findLastIndex(item => item.kind === 'assist' && item.eventId === eventId);
     if (index < 0) throw new Error('响应已失效');
+    const assist = battle.frames[index];
+    if (assist.kind === 'assist') responseCause = assist.skillCause;
     battle.frames.splice(index, 1);
     resume = resume.original;
   }
@@ -72,7 +90,8 @@ function settleChoice(battle: Battle, registry: Registry, frame: Extract<Frame, 
     if (!cardId) throw new Error('所选牌已失效');
     enqueueEvents(battle, [{ type: 'move', cardId,
       to: resume.destination === 'hand' ? { kind: 'hand', playerId: resume.sourceId } : { kind: 'discard' },
-      ...(resume.destination === 'discard' ? { reason: 'discard' as const } : {}),
+      ...(choice.kind === 'zone-card' && resume.targetId ? { reason: 'zone-selection' as const, zoneAction: { actorId: resume.sourceId, targetId: resume.targetId } }
+        : resume.destination === 'discard' ? { reason: 'discard' as const } : choice.kind === 'shared-card' ? { reason: 'shared-gain' as const } : {}),
     }], eventId);
   } else if (resume.kind === 'debug-card') {
     if (selected) {
@@ -112,7 +131,7 @@ function settleChoice(battle: Battle, registry: Registry, frame: Extract<Frame, 
         ? resume.damage.amount : responseEffect.amount,
       negatesAttack: resume.kind === 'attack' && definition.category === 'response' && definition.negateAttack === true,
       continuation: resume,
-    }], eventId);
+    }], eventId, responseCause);
   } else {
     const event = parentEvent(battle, eventId)?.event;
     const eligible = resume.kind === 'attack' || (resume.kind === 'respond-or-damage' && event?.type === 'respond-or-damage' && event.window === 'attack');
@@ -257,7 +276,8 @@ function stepEvent(battle: Battle, mode: ModeDefinition, registry: Registry, fra
       if (event.type === 'use-card') clearMaterials(battle, [...event.card.materialIds, ...(frame.sharedCardIds ?? [])], frame.id);
       if (event.type === 'use-skill') clearMaterials(battle, event.materialIds, frame.id);
       if (event.type === 'respond') clearMaterials(battle, [event.cardId], frame.id);
-      record(battle, { type: frame.cancelled ? event.type + '-cancelled' : event.type, eventId: frame.id, parentId: frame.parentId });
+      record(battle, { type: frame.cancelled ? event.type + '-cancelled' : event.type, eventId: frame.id, parentId: frame.parentId,
+        ...(frame.skillCause ? { skillCause: frame.skillCause } : {}) });
       if (event.type === 'respond') {
         continueResponse(battle, event.continuation, frame.cancelled ? 0 : event.amount, frame.id, !frame.cancelled && event.negatesAttack);
       }

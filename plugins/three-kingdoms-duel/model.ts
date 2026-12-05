@@ -134,7 +134,7 @@ export type Effect =
   | (Omit<Damage, 'type'> & { type: 'respond-or-damage'; window: 'sha' | 'attack' })
   | { type: 'duel'; sourceId: string; targetId: string; originMaterialIds?: readonly string[] }
   | { type: 'heal' | 'draw' | 'lose-hp'; targetId: string; amount: number; label?: string; originMaterialIds?: readonly string[] }
-  | { type: 'move'; cardId: string; to: CardZone; reason?: 'discard' | 'equipment-spent' }
+  | { type: 'move'; cardId: string; to: CardZone; reason?: 'discard' | 'equipment-spent' | 'shared-gain' | 'zone-selection'; zoneAction?: { actorId: string; targetId: string } }
   | { type: 'choose-zone-card'; sourceId: string; targetId: string; destination: 'discard' | 'hand' }
   | { type: 'reveal-shared'; useCardEventId: string; amount: number }
   | { type: 'choose-shared'; useCardEventId: string; targetId: string }
@@ -205,6 +205,8 @@ export type Choice = {
 };
 export type Selection = { kind: 'card'; cardId: string } | { kind: 'cards'; cardIds: string[] } | { kind: 'accept' } | { kind: 'pass' };
 export type HookRef = SkillRef & { hookIndex: number };
+/** Serializable provenance shared by effects produced by any skill. */
+export type SkillCause = { ownerId: string; skillId: string; source: SkillSource };
 export type EventFrame = {
   kind: 'event';
   id: string;
@@ -212,6 +214,7 @@ export type EventFrame = {
   event: RuleEvent;
   step: 'before' | 'counter' | 'resolve' | 'after' | 'finish';
   cancelled: boolean;
+  skillCause?: SkillCause;
   sharedCardIds?: string[];
 };
 export type RescueFrame = { kind: 'rescue'; eventId: string; targetId: string; responders: string[]; sourceId?: string };
@@ -220,7 +223,7 @@ export type Frame =
   | { kind: 'turn'; nextPhase: number }
   | { kind: 'play'; playerId: string }
   | { kind: 'hooks'; eventId: string; remaining: HookRef[] }
-  | { kind: 'assist'; eventId: string; playerIds: string[]; skillId: string; original: Extract<ResponseContinuation, { kind: 'attack' | 'respond-or-damage' }> }
+  | { kind: 'assist'; eventId: string; playerIds: string[]; skillId: string; skillCause?: SkillCause; original: Extract<ResponseContinuation, { kind: 'attack' | 'respond-or-damage' }> }
   | { kind: 'counter'; eventId: string; targetId: string; order: string[]; cursor: number; passes: number; negated: boolean; lastResponseId: string | null }
   | { kind: 'duel'; eventId: string; currentId: string; opponentId: string; originMaterialIds?: readonly string[] }
   | RescueFrame
@@ -228,7 +231,7 @@ export type Frame =
       | { kind: 'ask-assist'; owner: SkillRef; playerIds: string[]; original: Extract<ResponseContinuation, { kind: 'attack' | 'respond-or-damage' }> }
       | { kind: 'assist-response'; original: Extract<ResponseContinuation, { kind: 'attack' | 'respond-or-damage' }> }
       | { kind: 'discard'; targetId: string }
-      | { kind: 'zone-card'; sourceId: string; destination: 'discard' | 'hand'; cards: Record<string, string> }
+      | { kind: 'zone-card'; sourceId: string; targetId?: string; destination: 'discard' | 'hand'; cards: Record<string, string> }
       | { kind: 'debug-card'; playerId: string }
       | { kind: 'force-target'; sourceId: string; actorId: string; players: Record<string, string> }
       | { kind: 'force-attack'; sourceId: string; actorId: string; targetId: string }
@@ -244,6 +247,10 @@ export type HistoryEntry = {
   amount?: number;
   cardIds?: string[];
   visibleTo?: string;
+  skillCause?: SkillCause;
+  cardMove?: { card: Card; from: CardZone; to: CardZone; cardViewers: 'public' | string[] };
+  phase?: Phase;
+  skillAdjustment?: { eventType: RuleEvent['type']; targetId?: string; amountBefore?: number; amountAfter?: number; cancelled?: boolean; armorIgnored?: boolean };
 };
 export type Battle = {
   modeId: string;
@@ -266,6 +273,7 @@ export type Battle = {
   logEpochs?: (number | null)[];
   logIdentities?: Record<string, string>;
   logPlayers?: { start: number; length: number; playerId: string }[][];
+  logVariants?: Record<string, { viewers: string[]; message: string; players: { start: number; length: number; playerId: string }[] }>;
   history: HistoryEntry[];
   frames: Frame[];
   nextId: number;
@@ -287,7 +295,7 @@ export type BattleView = {
     kind: Choice['kind'] | 'waiting';
     own: (Pick<Choice, 'id' | 'text' | 'cardIds' | 'canPass' | 'options' | 'count'> & { targetId?: string }) | null;
   } | null;
-  deckCount: number; discardCount: number; log: string[]; logTimes?: string[]; logEpochs?: (number | null)[]; logIdentities?: Record<string, string>; logPlayers?: { start: number; length: number; playerId: string }[][];
+  deckCount: number; discardCount: number; log: string[]; logTimes?: string[]; logEpochs?: (number | null)[]; logIdentities?: Record<string, string>; logPlayers?: { start: number; length: number; playerId: string }[][]; logCatalog?: { cards: string[]; skills: string[] };
   discardTop?: NonNullable<BattleView['processingCards']>[number] | null;
   discardCards?: NonNullable<BattleView['processingCards']>;
   revealedCards?: { label: string; suit?: string; rank?: number }[];
@@ -319,7 +327,7 @@ export function log(battle: Battle, message: string) {
   while (entries.length < battle.log.length) entries.push([]);
 }
 
-export function logPlayers(battle: Battle, parts: (string | { playerId: string })[]) {
+function formatLogPlayers(battle: Battle, parts: (string | { playerId: string })[]) {
   let message = '';
   const refs: { start: number; length: number; playerId: string }[] = [];
   for (const part of parts) {
@@ -329,8 +337,19 @@ export function logPlayers(battle: Battle, parts: (string | { playerId: string }
     refs.push({ start: message.length, length: seat.nickname.length, playerId: seat.id });
     message += seat.nickname;
   }
+  return { message, players: refs };
+}
+
+export function logPlayers(battle: Battle, parts: (string | { playerId: string })[]) {
+  const { message, players } = formatLogPlayers(battle, parts);
   battle.log.push(message);
   const entries = battle.logPlayers ??= [];
   while (entries.length < battle.log.length - 1) entries.push([]);
-  entries.push(refs);
+  entries.push(players);
+}
+
+export function logPrivatePlayers(battle: Battle, publicParts: (string | { playerId: string })[], privateParts: (string | { playerId: string })[], viewers: string[]) {
+  const index = battle.log.length;
+  logPlayers(battle, publicParts);
+  (battle.logVariants ??= {})[index] = { ...formatLogPlayers(battle, privateParts), viewers: [...new Set(viewers)] };
 }

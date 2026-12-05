@@ -121,6 +121,45 @@ test('steal uses choice-scoped opaque identifiers and moves the selected hidden 
   assert.ok(battle.seats[0].hand.some(card => card.id === hidden.id));
 });
 
+test('zone selection logs reveal stolen hand cards only to the two involved players', () => {
+  for (const [kind, zone] of [['steal', 'hand'], ['steal', 'equipment'], ['steal', 'judgment'], ['discard', 'hand']] as const) {
+    const trickId = kind === 'steal' ? 'standard-shunshou' : 'standard-guohe';
+    const cardId = zone === 'equipment' ? 'standard-zhuge' : zone === 'judgment' ? 'standard-lebu' : 'standard-sha';
+    const mode = { ...duel, openingHand: 0, firstTurnDraw: 0, firstPlayer: () => 'a',
+      pool: { ...standardPool, entries: [
+        { id: trickId, defaultCount: 1 }, { id: cardId, suit: 'spade' as const, rank: 2, defaultCount: 1 },
+      ] },
+      setup(players: Parameters<typeof duel.setup>[0], rules: typeof registry) {
+        return players.map(player => createSeat(player, rules.heroes.get('frontier-captain')!, player.id));
+      }, result: () => null,
+    };
+    const battle = createBattle(mode, registry, ['a', 'b', 'c'].map(id => ({ id, nickname: id })),
+      { cardCounts: { [trickId]: 1, [cardId]: 1 } }, 0);
+    const trick = moveCard(battle, battle.deck.find(card => card.definition === trickId)!.id, { kind: 'hand', playerId: 'a' });
+    const target = battle.deck.find(card => card.definition === cardId)!;
+    moveCard(battle, target.id, zone === 'hand' ? { kind: 'hand', playerId: 'b' }
+      : zone === 'equipment' ? { kind: 'equipment', playerId: 'b', slot: 'weapon' }
+      : { kind: 'judgment', playerId: 'b', ruleId: 'standard-lebu' });
+    applyAction(battle, mode, registry, 'a', { type: 'play-card', turn: 1, cardId: trick.id, targetId: 'b' });
+    const choice = waitingChoice(battle)!.choice;
+    applyAction(battle, mode, registry, 'a', { type: 'choose', turn: 1, choiceId: choice.id, selection: 'card', cardId: choice.options![0].id });
+    const restored = JSON.parse(JSON.stringify(battle)) as Json;
+    const views = ['a', 'b', 'c'].map(id => rules.view(restored, id) as unknown as BattleView);
+    const selectedLog = (view: BattleView) => view.log.find(line => line.includes(kind === 'steal' ? '获得了' : '弃置了'))!;
+    assert.ok(selectedLog(views[0]).includes('「♠2」'));
+    assert.ok(selectedLog(views[1]).includes('「♠2」'));
+    if (kind === 'steal' && zone === 'hand') {
+      assert.match(selectedLog(views[2]), /一张手牌/);
+      assert.ok(!JSON.stringify(views[2]).includes('「♠2」'));
+      assert.ok(!JSON.stringify(views[2]).includes(target.id));
+    } else assert.ok(selectedLog(views[2]).includes('「♠2」'));
+    for (const view of views) {
+      const index = view.log.findIndex(line => line === selectedLog(view));
+      assert.deepEqual(view.logPlayers?.[index].map(ref => ref.playerId), ['a', 'b']);
+    }
+  }
+});
+
 test('duel alternates sha responses and damages the first player unable to respond', () => {
   const mode = { ...duel, openingHand: 0, firstTurnDraw: 0, firstPlayer: () => 'a',
     pool: { ...standardPool, entries: [{ id: 'standard-sha', defaultCount: 1 }, { id: 'standard-juedou', defaultCount: 1 }] },
@@ -142,7 +181,7 @@ test('duel alternates sha responses and damages the first player unable to respo
 test('harvest reveal is serialized, honors a countered target and discards the unclaimed card', () => {
   const mode = { ...duel, openingHand: 0, firstTurnDraw: 0, firstPlayer: () => 'a',
     pool: { ...standardPool, entries: [
-      { id: 'standard-sha', defaultCount: 3 }, { id: 'standard-wugu', defaultCount: 1 }, { id: 'standard-wuxie', defaultCount: 1 },
+      { id: 'standard-sha', suit: 'spade' as const, rank: 2, defaultCount: 3 }, { id: 'standard-wugu', suit: 'heart' as const, rank: 4, defaultCount: 1 }, { id: 'standard-wuxie', suit: 'club' as const, rank: 12, defaultCount: 1 },
     ] },
     setup(players: Parameters<typeof duel.setup>[0], rules: typeof registry) {
       return players.map(player => createSeat(player, rules.heroes.get('frontier-captain')!, player.id));
@@ -160,16 +199,19 @@ test('harvest reveal is serialized, honors a countered target and discards the u
   applyAction(battle, mode, registry, 'a', { type: 'play-card', turn: 1, cardId: wugu.id, targetIds: ['a', 'b', 'c'] });
   assert.equal(waitingChoice(battle)!.choice.playerId, 'b');
   choose('b', counter.id);
+  assert.ok(battle.log.includes('b 打出「♣Q」无懈可击，解除 a 的「♥4」五谷丰登效果。'));
   battle = JSON.parse(JSON.stringify(battle));
   const first = waitingChoice(battle)!.choice;
   assert.equal(first.kind, 'shared-card');
   assert.equal(first.playerId, 'b');
   assert.equal(first.options?.length, 3);
   choose('b', first.options![0].id);
+  assert.ok(battle.log.includes('b 选择并获取了「♠2」杀。'));
   const second = waitingChoice(battle)!.choice;
   assert.equal(second.playerId, 'c');
   assert.equal(second.options?.length, 2);
   choose('c', second.options![0].id);
+  assert.ok(battle.log.includes('c 选择并获取了「♠2」杀。'));
   assert.equal(battle.seats.find(seat => seat.id === 'a')!.hand.length, 0);
   assert.equal(battle.seats.find(seat => seat.id === 'b')!.hand.length, 1);
   assert.equal(battle.seats.find(seat => seat.id === 'c')!.hand.length, 1);

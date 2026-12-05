@@ -40,8 +40,12 @@ test('counter chains negate by parity, retain independent card materials and sur
     applyAction(battle, mode, rules, actor.id, { turn: battle.turn, type: 'play-card', cardId: played.id, targetId: target.id });
     if (double) choose(battle); // actor passes first opportunity
     choose(battle, first.id);
+    assert.ok(battle.log.includes(`${target.nickname} 打出无懈，解除 ${target.nickname} 的锦囊效果。`));
     battle = JSON.parse(JSON.stringify(battle));
-    if (double) choose(battle, second!.id);
+    if (double) {
+      choose(battle, second!.id);
+      assert.ok(battle.log.includes(`${actor.nickname} 打出无懈，解除 ${target.nickname} 的无懈效果。`));
+    }
     assert.equal(waitingChoice(battle), null);
     assert.equal(battle.seats.find(seat => seat.id === target.id)!.hp, double ? 3 : 4);
     assert.equal(battle.discard.filter(card => card.definition === counter.id).length, double ? 2 : 1);

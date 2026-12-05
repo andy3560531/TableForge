@@ -32,6 +32,22 @@ function takeFrom(pile: Card[], id: string): Card | undefined {
   if (index >= 0) return pile.splice(index, 1)[0];
 }
 
+/** Locate a card before a move so the resolved event can retain its original zone. */
+export function cardZoneOf(battle: Battle, id: string): CardZone | null {
+  for (const kind of ['deck', 'discard', 'processing'] as const) {
+    if (battle[kind].some(card => card.id === id)) return { kind };
+  }
+  for (const seat of battle.seats) {
+    if (seat.hand.some(card => card.id === id)) return { kind: 'hand', playerId: seat.id };
+    for (const slot of Object.keys(seat.equipment) as (keyof Seat['equipment'])[]) {
+      if (seat.equipment[slot]?.id === id) return { kind: 'equipment', playerId: seat.id, slot };
+    }
+    const judgment = seat.judgments.find(entry => entry.card.id === id);
+    if (judgment) return { kind: 'judgment', playerId: seat.id, ruleId: judgment.ruleId };
+  }
+  return null;
+}
+
 export function moveCard(battle: Battle, id: string, to: CardZone): Card {
   const owner = 'playerId' in to ? seatOf(battle, to.playerId) : null;
   if (to.kind === 'equipment' && owner!.equipment[to.slot]) throw new Error('装备槽已占用');

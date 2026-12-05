@@ -78,6 +78,10 @@ test('standard Huang Gai can use kurou repeatedly and Zhang Fei can use more att
   const battle = createBattle(training, registry, players.slice(0, 2), { cardCounts: { strike: 8 } }, 7);
   const huang = battle.seats[0];
   for (let i = 0; i < 2; i++) applyAction(battle, training, registry, huang.id, { type: 'use-skill', turn: 1, skillId: 'standard-kurou', targetIds: [], materialIds: [] });
+  assert.equal(battle.log.filter(line => line === 'a 发动「苦肉」。').length, 2);
+  assert.equal(battle.log.filter(line => line === 'a 失去 1 点体力。').length, 2);
+  assert.equal(battle.log.filter(line => line === 'a 摸了 2 张牌。').length, 2);
+  assert.equal(battle.history.filter(entry => entry.type === 'drew' && entry.skillCause?.skillId === 'standard-kurou').length, 2);
   assert.equal(huang.hp, 2);
   assert.equal(huang.hand.length, 4);
   const zhang = battle.seats[1];
@@ -93,6 +97,8 @@ test('jianxiong optionally gains the damage card only while it is in processing'
   function attack() {
     const battle = createBattle(mode, registry, players.slice(0, 2), { cardCounts: { strike: 8 } }, 0);
     const card = battle.deck[0];
+    card.suit = 'heart';
+    card.rank = 9;
     moveCard(battle, card.id, { kind: 'hand', playerId: 'a' });
     applyAction(battle, mode, registry, 'a', { type: 'play-card', turn: 1, cardId: card.id, targetId: 'b' });
     assert.equal(waitingChoice(battle)?.choice.kind, 'trigger');
@@ -103,6 +109,20 @@ test('jianxiong optionally gains the damage card only while it is in processing'
     const choice = waitingChoice(battle)!.choice;
     if (scenario === 'moved') moveCard(battle, card.id, { kind: 'discard' });
     applyAction(battle, mode, registry, 'b', { type: 'choose', turn: 1, choiceId: choice.id, selection: scenario === 'pass' ? 'pass' : 'accept' });
+    assert.equal(battle.log.includes('b 发动「奸雄」。'), scenario === 'accept');
+    assert.equal(battle.log.includes('b 获得了「♥9」杀。'), scenario === 'accept');
+    const movement = battle.history.find(entry => entry.type === 'card-moved' && entry.cardIds?.includes(card.id));
+    assert.equal(!!movement, scenario === 'accept');
+    if (movement) {
+      assert.equal(movement.skillCause?.skillId, 'standard-jianxiong');
+      assert.equal(movement.skillCause?.ownerId, 'b');
+      assert.deepEqual(movement.cardMove?.from, { kind: 'processing' });
+      assert.deepEqual(movement.cardMove?.to, { kind: 'hand', playerId: 'b' });
+      assert.equal(movement.cardMove?.cardViewers, 'public');
+      assert.notEqual(movement.cardMove?.card, card);
+      assert.equal(movement.cardMove?.card.rank, 9);
+      assert.ok(battle.history.some(entry => entry.type === 'damage' && entry.eventId === movement.parentId));
+    }
     assert.equal(battle.seats[1].hand.some(c => c.id === card.id), scenario === 'accept');
     assert.equal(battle.discard.some(c => c.id === card.id), scenario !== 'accept');
   }
@@ -133,11 +153,15 @@ test('hujia asks living Wei characters in seat order after the lord elects to re
   answer('pass');
   assert.equal(waitingChoice(battle)!.choice.kind, 'trigger');
   answer('accept');
+  assert.ok(battle.log.includes('b 发动「护驾」。'));
   assert.equal(waitingChoice(battle)!.choice.playerId, 'd');
   answer('pass');
   const help = waitingChoice(battle)!.choice;
   assert.equal(help.playerId, 'e');
   answer('card', help.cardIds[0]);
+  const assisted = battle.history.find(entry => entry.type === 'responded' && entry.ids?.[0] === 'e');
+  assert.equal(assisted?.skillCause?.skillId, 'standard-hujia');
+  assert.equal(assisted?.skillCause?.ownerId, 'b');
   assert.equal(battle.seats[1].hp, 4);
   assert.equal(waitingChoice(battle), null);
 });

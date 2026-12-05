@@ -1,5 +1,5 @@
 import { getCard } from '../cards/index.ts';
-import type { Battle, Card, Choice, Frame, HistoryEntry, Registry, RuleEvent } from '../model.ts';
+import type { Battle, Card, Choice, Frame, HistoryEntry, Registry, RuleEvent, SkillCause } from '../model.ts';
 import { moveCard } from './zones.ts';
 
 export function describeCard(card: Card, registry: Registry, label = getCard(card.definition, registry.cards).label) {
@@ -16,12 +16,16 @@ export function findPublicCard(battle: Battle, ids: readonly string[] | undefine
   ])].find(card => ids.includes(card.id));
 }
 
-export function enqueueEvents(battle: Battle, events: readonly RuleEvent[], parentId: string | null = null) {
+export function enqueueEvents(battle: Battle, events: readonly RuleEvent[], parentId: string | null = null, cause?: SkillCause) {
+  const parent = parentId ? battle.frames.findLast(frame => frame.kind === 'event' && frame.id === parentId) : undefined;
+  // Some continuations enqueue children after their parent frame has finished.
+  const inherited = cause ?? (parent?.kind === 'event' ? parent.skillCause
+    : parentId ? battle.history.findLast(entry => entry.eventId === parentId)?.skillCause : undefined);
   // The rightmost entry runs first, so sibling effects are pushed in reverse.
   for (let index = events.length - 1; index >= 0; index--) {
     battle.frames.push({
       kind: 'event', id: 'event-' + battle.nextId++, parentId, event: events[index],
-      step: 'before', cancelled: false,
+      step: 'before', cancelled: false, ...(inherited ? { skillCause: inherited } : {}),
     });
   }
 }
@@ -33,7 +37,9 @@ export function ask(
 }
 
 export function record(battle: Battle, entry: Omit<HistoryEntry, 'turn'>) {
-  battle.history.push({ turn: battle.turn, ...entry });
+  const frame = battle.frames.findLast(item => item.kind === 'event' && item.id === entry.eventId);
+  const cause = entry.skillCause ?? (frame?.kind === 'event' ? frame.skillCause : undefined);
+  battle.history.push({ turn: battle.turn, ...entry, ...(cause ? { skillCause: cause } : {}) });
 }
 
 export function clearMaterials(battle: Battle, cardIds: string[], eventId: string) {

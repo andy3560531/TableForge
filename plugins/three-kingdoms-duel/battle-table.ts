@@ -688,6 +688,8 @@ export function createBattleTable() {
       logHeading.append(el('strong', '', '结算记录'), logControls);
       const list = el('ol', 'duel-log-list');
       const names = [...new Set(battle.seats.map(seat => seat.nickname).filter(Boolean))].sort((a, b) => b.length - a.length);
+      const cardLabels = [...(battle.logCatalog?.cards ?? [])].filter(Boolean).sort((a, b) => b.length - a.length);
+      const skillLabels = [...(battle.logCatalog?.skills ?? [])].filter(Boolean).sort((a, b) => b.length - a.length);
       const seatsById = new Map(battle.seats.map(seat => [seat.id, seat]));
       heroToggle.onchange = () => {
         logShowHero = heroToggle.checked;
@@ -738,6 +740,17 @@ export function createBattleTable() {
             position += ref.length;
             continue;
           }
+          const preceding = event.slice(0, position);
+          const isSkill = /(?:发动|获得技能|失去技能)「$/.test(preceding);
+          const isCard = /(?:「|」|使用|打出|弃置|装备|获取了|判定|的)$/.test(preceding);
+          const label = (isSkill ? skillLabels : isCard ? cardLabels : []).find(value => event.startsWith(value, position));
+          if (label) {
+            const entity = el('span', isSkill ? 'duel-log-skill' : 'duel-log-card', label);
+            entity.title = (isSkill ? '技能：' : '牌：') + label;
+            item.append(entity);
+            position += label.length;
+            continue;
+          }
           const char = event[position];
           if (char === '「' || char === '【') quoted = true;
           const name = !quoted && !battle.logPlayers?.[index] ? names.find(value => event.startsWith(value, position)) : undefined;
@@ -770,9 +783,15 @@ export function createBattleTable() {
         const maxHeight = Math.max(1, window.innerHeight - 16);
         logRect.width = Math.min(logRect.width, maxWidth);
         logRect.height = Math.min(logRect.height, maxHeight);
-        logRect.x = Math.max(0, Math.min(logRect.x, window.innerWidth - logRect.width));
-        logRect.y = Math.max(0, Math.min(logRect.y, window.innerHeight - logRect.height));
-        Object.assign(logDialog.style, { left: `${logRect.x}px`, top: `${logRect.y}px`, width: `${logRect.width}px`, height: `${logRect.height}px`, right: 'auto' });
+        // Keep a usable part of the heading visible, even after the viewport shrinks.
+        const visible = Math.min(120, logRect.width / 2, window.innerWidth / 2);
+        logRect.x = Math.max(visible - logRect.width, Math.min(logRect.x, window.innerWidth - visible));
+        logRect.y = Math.max(-16, Math.min(logRect.y, window.innerHeight - 32));
+        Object.assign(logDialog.style, {
+          left: `clamp(calc(${visible}px - min(${logRect.width}px, 100vw - 16px)), ${logRect.x}px, calc(100vw - ${visible}px))`,
+          top: `clamp(-16px, ${logRect.y}px, calc(100dvh - 32px))`,
+          width: `${logRect.width}px`, height: `${logRect.height}px`, right: 'auto',
+        });
       };
       const startDrag = (event: PointerEvent, resizing: boolean) => {
         if (event.button !== 0 || (event.target as Element).closest('button, input, label')) return;

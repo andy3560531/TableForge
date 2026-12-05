@@ -54,6 +54,14 @@ const rules: GameRules = {
       : resume && (resume.kind === 'attack' || resume.kind === 'respond-or-damage') ? resume.damage.targetId
       : resume && (resume.kind === 'assist-response' || resume.kind === 'ask-assist') ? resume.original.damage.targetId : undefined;
     const canPlay = playWindow(battle, playerId);
+    const logs = battle.log.map((message, index) => {
+      const variant = battle.logVariants?.[index];
+      return variant?.viewers.includes(playerId) ? variant.message : message;
+    });
+    const logPlayers = battle.log.map((_, index) => {
+      const variant = battle.logVariants?.[index];
+      return variant?.viewers.includes(playerId) ? variant.players : battle.logPlayers?.[index] ?? [];
+    });
     const result: BattleView = {
       heroSelection: battle.heroSelection ? {
         playerId: battle.heroSelection.pendingIds[0],
@@ -65,7 +73,8 @@ const rules: GameRules = {
       }, strike.usage),
       winnerId: battle.result?.winnerIds[0] ?? null, result: battle.result,
       impact: battle.impact, impactSeq: battle.impactSeq, optionalDiscard: mode.discard.kind === 'optional-one',
-      deckCount: battle.deck.length, discardCount: battle.discard.length, discardCards: battle.discard.map(publicCard), discardTop: battle.discard.length ? publicCard(battle.discard[battle.discard.length - 1]) : null, log: battle.log, logTimes: battle.logTimes ?? [], logEpochs: battle.logEpochs ?? [], logIdentities: battle.logIdentities ?? {}, logPlayers: battle.logPlayers ?? [],
+      deckCount: battle.deck.length, discardCount: battle.discard.length, discardCards: battle.discard.map(publicCard), discardTop: battle.discard.length ? publicCard(battle.discard[battle.discard.length - 1]) : null, log: logs, logTimes: battle.logTimes ?? [], logEpochs: battle.logEpochs ?? [], logIdentities: battle.logIdentities ?? {}, logPlayers,
+      logCatalog: { cards: [...new Set([...registry.cards.values()].map(card => card.label))], skills: [...new Set([...registry.skills.values()].map(skill => skill.label))] },
       processingCards: battle.processing.filter(card => !sharedIds.has(card.id)).map(publicCard),
       ...(ownChoice?.kind === 'zone-card' && resume?.kind === 'zone-card' ? {
         zoneCards: (ownChoice.options ?? []).flatMap<NonNullable<BattleView['zoneCards']>[number]>(option => {
