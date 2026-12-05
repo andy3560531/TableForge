@@ -1,0 +1,7 @@
+/* Default judgment display when no asset pack supplies ui.css. */
+.duel-own-equipment.duel-own-equipment { position: relative; overflow: visible; }
+.duel-judgments { position: absolute; z-index: 7; display: flex; gap: 3px; pointer-events: none; }
+.duel-judgments.own { left: 4px; right: 4px; top: 0; transform: translateY(-50%); flex-wrap: wrap; }
+.duel-judgments.rival { right: 0; top: 15%; transform: translateX(50%); flex-direction: column; }
+.duel-judgment-card { display: grid; place-items: stretch; width: clamp(28px, 3vw, 38px); aspect-ratio: 1; box-sizing: border-box; overflow: hidden; border: 1px solid #d1aa6c; border-radius: 4px; background: #e8d2a2; color: #40271a; font-size: .65rem; line-height: 1; text-align: center; box-shadow: 0 2px 5px #0009; }
+.duel-judgment-card img { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: cover; object-view-box: inset(35px 0 0 20px); }

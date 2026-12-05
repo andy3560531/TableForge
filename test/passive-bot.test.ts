@@ -9,6 +9,20 @@ import { moveCard } from '../plugins/three-kingdoms-duel/engine/zones.ts';
 import { duel } from '../plugins/three-kingdoms-duel/modes/duel.ts';
 import { registry } from '../plugins/three-kingdoms-duel/registry.ts';
 
+test('judgment cards are visible to every player and disappear when removed', () => {
+  const battle = createBattle(duel, registry, [{ id: 'a', nickname: 'a' }, { id: 'b', nickname: 'b' }],
+    { cardCounts: { strike: 8 } }, 0);
+  const card = battle.deck[0];
+  moveCard(battle, card.id, { kind: 'judgment', playerId: 'b', ruleId: 'test' });
+  for (const viewer of ['a', 'b']) {
+    const view = rules.view(battle as unknown as Json, viewer) as unknown as BattleView;
+    assert.equal(view.seats.find(seat => seat.id === 'b')?.judgmentCards?.[0].id, card.id);
+  }
+  moveCard(battle, card.id, { kind: 'discard' });
+  const view = rules.view(battle as unknown as Json, 'a') as unknown as BattleView;
+  assert.deepEqual(view.seats.find(seat => seat.id === 'b')?.judgmentCards, []);
+});
+
 test('response views identify the other player being rescued or affected by a counter', () => {
   const battle = createBattle(duel, registry, [{ id: 'a', nickname: 'a' }, { id: 'b', nickname: 'b' }],
     { cardCounts: { strike: 8 } }, 0);

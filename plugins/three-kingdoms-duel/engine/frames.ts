@@ -1,5 +1,13 @@
-import type { Battle, Choice, Frame, HistoryEntry, RuleEvent } from '../model.ts';
+import { getCard } from '../cards/index.ts';
+import type { Battle, Card, Choice, Frame, HistoryEntry, Registry, RuleEvent } from '../model.ts';
 import { moveCard } from './zones.ts';
+
+export function describeCard(card: Card, registry: Registry) {
+  const suits: Record<string, string> = { heart: '♥', diamond: '♦', spade: '♠', club: '♣' };
+  const ranks: Record<number, string> = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' };
+  const face = card.suit && card.rank !== undefined ? `「${suits[card.suit] ?? card.suit}${ranks[card.rank] ?? card.rank}」` : '';
+  return face + getCard(card.definition, registry.cards).label;
+}
 
 export function enqueueEvents(battle: Battle, events: readonly RuleEvent[], parentId: string | null = null) {
   // The rightmost entry runs first, so sibling effects are pushed in reverse.

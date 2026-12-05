@@ -22,6 +22,24 @@ function control(text: string, click: () => void, disabled = false, className = 
   return node;
 }
 
+function judgmentCards(seat: Seat, props: GameRoomProps, own: boolean) {
+  if (!seat.judgmentCards?.length) return null;
+  const zone = el('div', `duel-judgments ${own ? 'own' : 'rival'}`);
+  zone.setAttribute('aria-label', '判定区');
+  for (const card of seat.judgmentCards) {
+    const icon = el('span', 'duel-judgment-card');
+    icon.title = card.label;
+    icon.setAttribute('aria-label', card.label);
+    const image = el('img');
+    image.alt = card.label;
+    image.src = props.asset(`three-kingdoms-duel.card.${card.definitionId}.image.png`);
+    image.onerror = () => { image.remove(); icon.textContent = card.label; };
+    icon.append(image);
+    zone.append(icon);
+  }
+  return zone;
+}
+
 function renderCardFace(tile: HTMLElement, card: NonNullable<BattleView['processingCards']>[number] | Seat['hand'][number], props: GameRoomProps) {
   tile.dataset.cardType = card.category === 'equipment' ? 'equipment'
     : card.category === 'tactic' && card.definitionId !== 'standard-tao' ? 'trick'
@@ -108,6 +126,8 @@ function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: Ba
     count.setAttribute('role', 'img');
     count.setAttribute('aria-label', `对手手牌 ${seat.handCount} 张`);
     card.append(equipmentPanel(seat, 'duel-equipment', props), count);
+    const judgments = judgmentCards(seat, props, false);
+    if (judgments) card.append(judgments);
   }
   card.append(health);
   return card;
@@ -462,6 +482,8 @@ export function createBattleTable() {
       targets.set(self.id, ownTarget);
       own.append(ownTarget);
       const equipment = equipmentPanel(self, 'duel-own-equipment', props);
+      const ownJudgments = judgmentCards(self, props, true);
+      if (ownJudgments) equipment.append(ownJudgments);
 
       const toolbar = el('div', 'duel-toolbar');
       const hint = el('span', 'duel-hint');

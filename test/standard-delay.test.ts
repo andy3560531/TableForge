@@ -8,7 +8,7 @@ import type { Battle, ModeDefinition } from '../plugins/three-kingdoms-duel/mode
 
 const entries = [
   { id: 'lebu', definitionId: 'standard-lebu', defaultCount: 2 },
-  { id: 'lightning', definitionId: 'standard-shandian', defaultCount: 1 },
+  { id: 'lightning', definitionId: 'standard-shandian', suit: 'heart', rank: 4, defaultCount: 1 },
   { id: 'heart', definitionId: 'standard-sha', suit: 'heart', rank: 3, defaultCount: 1 },
   { id: 'spade', definitionId: 'standard-sha', suit: 'spade', rank: 5, defaultCount: 1 },
   { id: 'spade10', definitionId: 'standard-sha', suit: 'spade', rank: 10, defaultCount: 1 },
@@ -44,6 +44,7 @@ test('lebu prohibits duplicate judgments and only skips play on a non-heart judg
     top(battle, suit);
     end(battle);
     assert.equal(next.judgments.length, 0);
+    assert.ok(battle.log.some(line => line.includes(`乐不思蜀${skipped ? '生效' : '未生效'}。`)));
     assert.equal(battle.history.some(entry => entry.type === 'phase-skipped' && entry.ids?.includes(next.id) && entry.ids.includes('play')), skipped);
   }
 });
@@ -56,6 +57,9 @@ test('lightning deals sourceless damage on spade 2–9 and otherwise passes to t
     applyAction(battle, mode, registry, actor.id, { type: 'play-card', turn: battle.turn, cardId: lightning.id, targetId: actor.id });
     top(battle, suit);
     while (battle.activeId !== actor.id || battle.turn === 1) end(battle);
+    assert.ok(battle.log.includes(`${actor.nickname} 正在进行「♥4」闪电判定。`));
+    assert.ok(battle.log.includes(`判定「♥4」闪电判定翻出「♠${suit === 'spade' ? 5 : 10}」杀。`));
+    assert.ok(battle.log.includes(`「♥4」闪电${strikes ? '生效' : '未生效'}。`));
     assert.equal(actor.hp, strikes ? 1 : 4);
     if (strikes) assert.equal(battle.impact?.sourceId, null);
     else assert.ok(battle.seats.some(seat => seat.id !== actor.id && seat.judgments.some(entry => entry.card.id === lightning.id)));

@@ -70,7 +70,11 @@ test('countering a delayed judgment prevents the judgment and disposes or transf
     applyAction(battle, mode, localRules, current, { turn: battle.turn, type: 'end-turn' });
     const choice = waitingChoice(battle)!.choice;
     assert.equal(choice.playerId, current);
+    assert.ok(battle.log.includes(`${next.nickname} 正在进行锦囊判定。`));
     applyAction(battle, mode, localRules, current, { turn: battle.turn, type: 'choose', choiceId: choice.id, selection: 'card', cardId: answer.id });
+    assert.ok(battle.log.includes(`${current} 使用无懈可击，跳过锦囊判定。`));
+    assert.ok(battle.log.includes('锦囊未生效。'));
+    assert.ok(!battle.log.some(line => line.includes('判定翻出')));
     assert.equal(triggered, false);
     assert.equal(next.judgments.length, 0);
     assert.equal(transfer ? battle.seats[0].hand.some(card => card.id === delayed.id)

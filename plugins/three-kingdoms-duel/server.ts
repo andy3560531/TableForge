@@ -115,6 +115,7 @@ const rules: GameRules = {
           accessory1: seat.equipment.accessory1 ? publicCard(seat.equipment.accessory1) : null,
           accessory2: seat.equipment.accessory2 ? publicCard(seat.equipment.accessory2) : null,
         },
+        judgmentCards: seat.judgments.map(entry => publicCard(entry.card)),
       })),
       skills: canPlay ? [...availableSkills(battle, registry, seatOf(battle, playerId)).map(({ owner, materialCount, materialIds, targets }) => ({
         id: owner.instance.id, label: registry.skills.get(owner.instance.id)!.label,

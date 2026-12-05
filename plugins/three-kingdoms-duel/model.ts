@@ -161,6 +161,7 @@ export type RuleEvent = Effect
 
 export type JudgmentRule = {
   id: string;
+  isEffective?(card: Readonly<Card>): boolean;
   resolve(card: Readonly<Card>, targetId: string, state: ReadonlyBattle, delayedCardId?: string): readonly Effect[];
   onCounter?(targetId: string, delayedCardId: string, state: ReadonlyBattle): readonly Effect[];
 };
@@ -300,6 +301,7 @@ export type BattleView = {
       targets: { ids: string[]; min: number; max: number; all?: boolean } | null;
     }[];
     equipment: { weapon: string | null; armor: string | null; accessory1: string | null; accessory2: string | null };
+    judgmentCards?: NonNullable<BattleView['processingCards']>;
     equipmentCards?: Record<'weapon' | 'armor' | 'accessory1' | 'accessory2', (NonNullable<BattleView['processingCards']>[number] & { attackRange?: number }) | null>;
   }[];
   skills: { id: string; label: string; materialCount: number; materialIds: string[]; targets: { ids: string[]; min: number; max: number } }[];

@@ -2,7 +2,7 @@ import { getCard } from '../cards/index.ts';
 import { log } from '../model.ts';
 import type { Battle, EventFrame, Frame, HookRef, ModeDefinition, Registry, ResponseContinuation, Result, Selection, Timing } from '../model.ts';
 import { resolveEvent } from './effects.ts';
-import { ask, clearMaterials, enqueueEvents, record } from './frames.ts';
+import { ask, clearMaterials, describeCard, enqueueEvents, record } from './frames.ts';
 import { responseCards } from './queries.ts';
 import { applicableHook, collectHooks, seatOrder, skillsInPlay } from './skills.ts';
 import { moveCard, seatOf } from './zones.ts';
@@ -211,6 +211,12 @@ function stepEvent(battle: Battle, mode: ModeDefinition, registry: Registry, fra
   switch (frame.step) {
     case 'before':
       frame.step = 'counter';
+      if (frame.event.type === 'judge' && frame.event.delayedCardId) {
+        const event = frame.event;
+        const target = seatOf(battle, event.targetId);
+        const delayed = target.judgments.find(item => item.card.id === event.delayedCardId)?.card;
+        if (delayed) log(battle, `${target.nickname} 正在进行${describeCard(delayed, registry)}判定。`);
+      }
       if (frame.event.type === 'phase' && frame.event.skipped) {
         frame.step = 'after';
         record(battle, { type: 'phase-skipped', eventId: frame.id, ids: [frame.event.playerId, frame.event.phase] });
@@ -366,6 +372,10 @@ export function drain(battle: Battle, mode: ModeDefinition, registry: Registry) 
             const event = targetEvent.event;
             if (event.type === 'judge' && event.delayedCardId &&
                 seatOf(battle, event.targetId).judgments.some(item => item.card.id === event.delayedCardId)) {
+              const delayed = seatOf(battle, event.targetId).judgments.find(item => item.card.id === event.delayedCardId)!.card;
+              const responder = battle.history.findLast(entry => entry.type === 'responded' && entry.eventId === frame.lastResponseId)?.ids?.[0];
+              if (responder) log(battle, `${seatOf(battle, responder).nickname} 使用无懈可击，跳过${describeCard(delayed, registry)}判定。`);
+              log(battle, `${describeCard(delayed, registry)}未生效。`);
               const effects = registry.judgments.get(event.ruleId)?.onCounter?.(event.targetId, event.delayedCardId, battle)
                 ?? [{ type: 'move' as const, cardId: event.delayedCardId, to: { kind: 'discard' as const } }];
               enqueueEvents(battle, effects, targetEvent.id);

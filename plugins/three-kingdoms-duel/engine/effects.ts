@@ -1,7 +1,7 @@
 import { getCard } from '../cards/index.ts';
 import { log } from '../model.ts';
 import type { Battle, Effect, EventFrame, ModeDefinition, Registry } from '../model.ts';
-import { ask, enqueueEvents, record } from './frames.ts';
+import { ask, describeCard, enqueueEvents, record } from './frames.ts';
 import { responseCards, targetOptions } from './queries.ts';
 import { sameSkill, seatOrder, skillsInPlay } from './skills.ts';
 import { draw, moveCard, refillDeck, seatOf, shuffle } from './zones.ts';
@@ -301,6 +301,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       const rule = registry.judgments.get(event.ruleId);
       if (!rule) throw new Error('未注册的判定规则：' + event.ruleId);
       const cards: string[] = [];
+      const delayed = event.delayedCardId ? target!.judgments.find(entry => entry.card.id === event.delayedCardId)?.card : undefined;
       if (event.delayedCardId) {
         if (!target!.judgments.some(entry => entry.card.id === event.delayedCardId)) break;
         moveCard(battle, event.delayedCardId, { kind: 'processing' });
@@ -311,7 +312,8 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       if (revealed) {
         moveCard(battle, revealed.id, { kind: 'processing' });
         cards.push(revealed.id);
-        log(battle, `${target!.nickname} 的判定翻出「${getCard(revealed.definition, registry.cards).label}」。`);
+        log(battle, delayed ? `判定${describeCard(delayed, registry)}判定翻出${describeCard(revealed, registry)}。`
+          : `${target!.nickname} 的判定翻出${describeCard(revealed, registry)}。`);
         record(battle, { type: 'judgment-revealed', eventId: id, ids: [target!.id], cardIds: [revealed.id] });
       }
       battle.frames.push({ kind: 'cleanup', cardIds: cards, eventId: id });
@@ -320,6 +322,8 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
     }
     case 'judged': {
       const rule = registry.judgments.get(event.ruleId)!;
+      const delayed = event.delayedCardId && battle.processing.find(card => card.id === event.delayedCardId);
+      if (delayed && rule.isEffective) log(battle, `${describeCard(delayed, registry)}${rule.isEffective(event.card) ? '生效' : '未生效'}。`);
       const effects = rule.resolve(event.card, event.targetId, battle, event.delayedCardId);
       enqueueEvents(battle, event.delayedCardId ? withCardOrigin(effects, [event.delayedCardId]) : effects, id);
       break;

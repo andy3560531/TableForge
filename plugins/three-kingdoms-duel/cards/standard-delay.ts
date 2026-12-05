@@ -33,10 +33,14 @@ export const shandian: CardDefinition = {
     ? [{ type: 'move', cardId: card.materialIds[0], to: { kind: 'judgment', playerId: target.id, ruleId: lightningId } }] : [],
 };
 
+const lebuEffective = (card: { suit?: string }) => card.suit !== 'heart';
+const lightningEffective = (card: { suit?: string; rank?: number }) => card.suit === 'spade' && card.rank !== undefined && card.rank >= 2 && card.rank <= 9;
+
 export const standardJudgments: JudgmentRule[] = [
-  { id: lebuId, resolve: (card, targetId) => card.suit === 'heart' ? [] : [{ type: 'skip-phase', targetId, phase: 'play' }] },
+  { id: lebuId, isEffective: lebuEffective, resolve: (card, targetId) => lebuEffective(card) ? [{ type: 'skip-phase', targetId, phase: 'play' }] : [] },
   { id: lightningId,
-    resolve: (card, targetId, battle, delayedCardId) => card.suit === 'spade' && card.rank !== undefined && card.rank >= 2 && card.rank <= 9
+    isEffective: lightningEffective,
+    resolve: (card, targetId, battle, delayedCardId) => lightningEffective(card)
       ? [{ type: 'damage', targetId, amount: 3, label: '闪电' }]
       : delayedCardId ? passLightning(targetId, delayedCardId, battle) : [],
     onCounter: (targetId, cardId, battle) => passLightning(targetId, cardId, battle),
