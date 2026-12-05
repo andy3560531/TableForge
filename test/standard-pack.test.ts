@@ -36,7 +36,7 @@ test('crossbow removes attack count restriction only for its owner', () => {
 test('area tactic requires all targets and resolves each response independently', () => {
   const mode = { ...duel, openingHand: 0, firstTurnDraw: 0, firstPlayer: () => 'a',
     pool: { ...standardPool, entries: [
-      { id: 'standard-sha', defaultCount: 4 }, { id: 'standard-nanman', defaultCount: 1 },
+      { id: 'standard-sha', suit: 'spade' as const, rank: 2, defaultCount: 4 }, { id: 'standard-nanman', suit: 'club' as const, rank: 7, defaultCount: 1 },
     ] },
     setup(players: Parameters<typeof duel.setup>[0], rules: typeof registry) {
       return players.map(player => createSeat(player, rules.heroes.get('frontier-captain')!, player.id));
@@ -58,6 +58,10 @@ test('area tactic requires all targets and resolves each response independently'
   act('b', { type: 'choose', choiceId: choice.id, selection: 'card', cardId: sha.id });
   assert.equal(battle.seats.find(seat => seat.id === 'b')!.hp, 4);
   assert.equal(battle.seats.find(seat => seat.id === 'c')!.hp, 3);
+  assert.ok(battle.log.includes('a 使用「♣7」南蛮入侵。'));
+  assert.ok(!battle.log.find(line => line.includes('使用「♣7」南蛮入侵'))?.includes('目标为'));
+  assert.ok(battle.log.includes('b 打出「♠2」杀。'));
+  assert.ok(battle.log.includes('「♣7」南蛮入侵结算，c 失去 1 点体力。'));
 });
 
 test('standard dodge cancels an attack even when damage was increased', () => {
@@ -75,6 +79,7 @@ test('standard dodge cancels an attack even when damage was increased', () => {
   const sha = take('standard-sha', 'a');
   const shan = take('standard-shan', 'b');
   applyAction(battle, mode, registry, 'a', { type: 'play-card', turn: 1, cardId: sha.id, targetId: 'b' });
+  assert.ok(battle.log.some(line => line.includes('使用杀，目标为 b。')));
   const choice = waitingChoice(battle)!.choice;
   applyAction(battle, mode, registry, 'b', { type: 'choose', turn: 1, choiceId: choice.id, selection: 'card', cardId: shan.id });
   assert.equal(battle.seats[1].hp, 4);
@@ -85,7 +90,7 @@ test('steal uses choice-scoped opaque identifiers and moves the selected hidden 
   const mode = { ...duel, openingHand: 0, firstTurnDraw: 0, firstPlayer: () => 'a',
     pool: { ...standardPool, entries: [{ id: 'standard-sha', defaultCount: 1 }, { id: 'standard-shunshou', defaultCount: 1 }] },
   };
-  const battle = createBattle(mode, registry, [{ id: 'a', nickname: 'a' }, { id: 'b', nickname: 'b' }],
+  const battle = createBattle(mode, registry, [{ id: 'a', nickname: '同名' }, { id: 'b', nickname: '同名' }],
     { cardCounts: { 'standard-sha': 1, 'standard-shunshou': 1 } }, 0);
   const take = (def: string, playerId: string) => moveCard(battle, battle.deck.find(card => card.definition === def)!.id, { kind: 'hand', playerId });
   const trick = take('standard-shunshou', 'a');
@@ -93,6 +98,9 @@ test('steal uses choice-scoped opaque identifiers and moves the selected hidden 
   battle.seats[1].equipment.weapon = { id: 'public-weapon', definition: 'standard-zhuge', packId: 'standard' };
   battle.seats[1].judgments.push({ card: { id: 'public-judgment', definition: 'standard-lebu', packId: 'standard' }, ruleId: 'standard-lebu' });
   applyAction(battle, mode, registry, 'a', { type: 'play-card', turn: 1, cardId: trick.id, targetId: 'b' });
+  const logIndex = battle.log.findIndex(line => line.includes('顺手牵羊'));
+  assert.ok(battle.log[logIndex].includes('目标为 同名'));
+  assert.deepEqual(battle.logPlayers?.[logIndex].map(ref => ref.playerId), ['a', 'b']);
   const choice = waitingChoice(battle)!.choice;
   assert.equal(choice.kind, 'zone-card');
   const own = rules.view(battle as unknown as Json, 'a') as BattleView;

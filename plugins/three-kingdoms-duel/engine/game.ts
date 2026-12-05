@@ -1,4 +1,5 @@
 import { getCard } from '../cards/index.ts';
+import { logPlayers } from '../model.ts';
 import type { Json, Player } from '../../../packages/protocol/index.ts';
 import { createDeck } from '../cards/pool.ts';
 import type {
@@ -39,7 +40,14 @@ export function createBattle(
   const starter = mode.firstPlayer ? seatOf(battle, mode.firstPlayer(battle)) : seats[randomIndex(battle, seats.length)];
   if (starter.eliminated) throw new Error('模式指定的先手已退场');
   battle.activeId = starter.id;
-  battle.log.push(starter.nickname + ' 获得先手。');
+  logPlayers(battle, [{ playerId: starter.id }, ' 获得先手。']);
+  for (const seat of battle.seats) {
+    if (seat.identity && battle.seats.every(viewer => mode.identityVisible?.(seat, viewer.id, battle) ?? true)) {
+      const index = battle.log.length;
+      logPlayers(battle, [{ playerId: seat.id }, ` 身份是${seat.identity}。`]);
+      (battle.logIdentities ??= {})[index] = seat.identity;
+    }
+  }
   shuffle(battle, battle.deck);
   if (mode.chooseHeroes) {
     battle.heroSelection = { pendingIds: seatOrder(battle).map(seat => seat.id), chosenIds: [] };

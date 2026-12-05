@@ -35,7 +35,7 @@ article.at-table { padding: 0; border: 0; border-radius: 0; background: transpar
 }
 .at-table .duel-table { block-size: 100dvh; border: 0; border-radius: 0; overflow-y: auto; }
 .duel-topbar {
-  margin: 0; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 3px 12px;
+  margin: 0; display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 3px 12px;
   align-content: start; padding: 9px var(--table-space) 6px; border-bottom: 1px solid #826e49;
   background: #222723; z-index: 6;
 }
@@ -65,6 +65,22 @@ article.at-table { padding: 0; border: 0; border-radius: 0; background: transpar
 @media (max-width: 480px) { .duel-shared-cards .duel-shared-card { width: 84px; } }
 .duel-hero-picker strong { flex-basis: 100%; text-align: center; }
 .duel-menu summary { min-height: 36px; white-space: nowrap; padding: 6px 9px; font-size: .84rem; }
+.duel-log-button { min-height: 36px; padding: 6px 9px; font-size: .84rem; white-space: nowrap; }
+.duel-log-dialog { position: fixed; z-index: 20; top: 12%; right: 5%; width: min(90vw, 680px); height: min(65dvh, 500px); max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; border: 1px solid #987244; border-radius: 8px; color: #352419; background: #e6d5ad var(--equipment-background) center / 100% 100% no-repeat; box-shadow: 0 12px 40px #000b; }
+.duel-log-dialog[hidden] { display: none; }
+.duel-log-heading { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; color: #492d1e; background: transparent; border-bottom: 1px solid #98724480; cursor: move; touch-action: none; user-select: none; }
+.duel-log-controls { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.duel-log-hero-toggle { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font-size: .8rem; white-space: nowrap; }
+.duel-log-content { flex: 1; min-height: 0; overflow: auto; padding: 0 20px 16px; }
+.duel-log-resize { position: absolute; right: 0; bottom: 0; width: 20px; height: 20px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 50%, #795936 51%, #795936 57%, transparent 58%, transparent 68%, #795936 69%, #795936 75%, transparent 76%); }
+.duel-log-list { padding-inline-start: 2.5em; margin: 12px 0 0; line-height: 1.6; overflow-wrap: anywhere; }
+.duel-log-list li { padding: 3px 0; border-bottom: 1px solid #805d3833; }
+.duel-log-time { position: relative; display: inline-block; margin-right: .7em; color: #70553c; font-variant-numeric: tabular-nums; }
+.duel-log-elapsed { position: absolute; right: 100%; top: -.7em; color: #99502c; font: 700 .65em/1 system-ui, sans-serif; white-space: nowrap; pointer-events: none; }
+.duel-log-identity { display: inline-block; width: 1.6em; height: 1.6em; object-fit: contain; vertical-align: -.45em; margin-inline: .15em; }
+.duel-log-player { color: #7b3022; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font-weight: 700; }
+.duel-log-suit.red { color: #b62323; } .duel-log-suit.black { color: #1c1917; }
+.duel-log-health { display: inline-block; width: 1.1em; height: 1.1em; object-fit: contain; vertical-align: -.2em; }
 .duel-hint { grid-column: 1 / -1; min-height: 18px; color: #d6cfb3; font-size: .82rem; }
 button.quiet { background: #293b31; color: #ead9ae; border: 1px solid #597060; }
 .duel-menu { position: relative; margin: 0; padding: 0; justify-self: end; }
@@ -158,7 +174,7 @@ button.quiet { background: #293b31; color: #ead9ae; border: 1px solid #597060; }
 .duel-empty { margin: auto 0; color: #c6bfa9; }
 @keyframes rally { from { opacity: .38; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 @media (max-width: 620px) {
-  .duel-topbar { grid-template-columns: minmax(0,1fr) auto; column-gap: 4px; }
+  .duel-topbar { grid-template-columns: minmax(0,1fr) auto auto; column-gap: 4px; }
   .duel-top-info { gap: 2px 8px; }
   .duel-toolbar { gap: 3px; }
   .duel-menu summary { font-size: .74rem; padding: 4px 6px; min-height: 38px; }

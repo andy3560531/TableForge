@@ -8,6 +8,15 @@ test('identity mode exposes only the current player’s hero options and begins 
   const players = ['a', 'b', 'c', 'd'].map(id => ({ id, nickname: id }));
   let state = rules.create(players, 'identity', rules.configureRoom!('identity'));
   const view = (id: string) => rules.view(state, id) as BattleView;
+  for (const player of players) {
+    const current = view(player.id);
+    const lord = current.seats.find(seat => seat.identity === '主公')!;
+    assert.ok(current.log.includes(`${lord.nickname} 身份是主公。`));
+    assert.deepEqual(Object.values(current.logIdentities ?? {}), ['主公']);
+    assert.equal(current.logEpochs?.length, current.log.length);
+    assert.ok(current.logEpochs?.every(value => typeof value === 'number'));
+    assert.ok(!current.log.some(line => /身份是(忠臣|反贼|内奸)/.test(line)));
+  }
   for (let index = 0; index < players.length; index++) {
     const chooser = view('a').heroSelection!.playerId;
     for (const player of players) {

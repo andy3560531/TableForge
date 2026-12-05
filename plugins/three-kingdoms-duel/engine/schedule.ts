@@ -1,8 +1,8 @@
 import { getCard } from '../cards/index.ts';
-import { log } from '../model.ts';
+import { log, logPlayers } from '../model.ts';
 import type { Battle, EventFrame, Frame, HookRef, ModeDefinition, Registry, ResponseContinuation, Result, Selection, Timing } from '../model.ts';
 import { resolveEvent } from './effects.ts';
-import { ask, clearMaterials, describeCard, enqueueEvents, record } from './frames.ts';
+import { ask, clearMaterials, describeCard, enqueueEvents, findPublicCard, record } from './frames.ts';
 import { responseCards } from './queries.ts';
 import { applicableHook, collectHooks, seatOrder, skillsInPlay } from './skills.ts';
 import { moveCard, seatOf } from './zones.ts';
@@ -180,8 +180,11 @@ function finishBattle(battle: Battle, result: Result, eventId: string) {
   clearMaterials(battle, battle.processing.map(card => card.id), eventId);
   battle.frames = [];
   record(battle, { type: 'match-ended', eventId, ids: result.winnerIds });
-  log(battle, result.winnerIds.length
-    ? result.winnerIds.map(id => seatOf(battle, id).nickname).join('、') + ' 获胜。' : '本局平局。');
+  if (result.winnerIds.length) {
+    const parts: (string | { playerId: string })[] = [];
+    result.winnerIds.forEach((playerId, index) => { if (index) parts.push('、'); parts.push({ playerId }); });
+    logPlayers(battle, [...parts, ' 获胜。']);
+  } else log(battle, '本局平局。');
 }
 
 function advanceTurn(battle: Battle, mode: ModeDefinition) {
@@ -203,7 +206,7 @@ function advanceTurn(battle: Battle, mode: ModeDefinition) {
   for (const seat of battle.seats) {
     seat.skills = seat.skills.filter(skill => (skill.expiresAfterTurn ?? Infinity) >= battle.turn);
   }
-  log(battle, player.nickname + ' 开始回合。');
+  logPlayers(battle, [{ playerId: player.id }, ' 开始回合。']);
   battle.frames.push({ kind: 'turn', nextPhase: -1 });
 }
 
@@ -215,7 +218,7 @@ function stepEvent(battle: Battle, mode: ModeDefinition, registry: Registry, fra
         const event = frame.event;
         const target = seatOf(battle, event.targetId);
         const delayed = target.judgments.find(item => item.card.id === event.delayedCardId)?.card;
-        if (delayed) log(battle, `${target.nickname} 正在进行${describeCard(delayed, registry)}判定。`);
+        if (delayed) logPlayers(battle, [{ playerId: target.id }, ` 正在进行${describeCard(delayed, registry)}判定。`]);
       }
       if (frame.event.type === 'phase' && frame.event.skipped) {
         frame.step = 'after';
@@ -373,8 +376,10 @@ export function drain(battle: Battle, mode: ModeDefinition, registry: Registry) 
             if (event.type === 'judge' && event.delayedCardId &&
                 seatOf(battle, event.targetId).judgments.some(item => item.card.id === event.delayedCardId)) {
               const delayed = seatOf(battle, event.targetId).judgments.find(item => item.card.id === event.delayedCardId)!.card;
-              const responder = battle.history.findLast(entry => entry.type === 'responded' && entry.eventId === frame.lastResponseId)?.ids?.[0];
-              if (responder) log(battle, `${seatOf(battle, responder).nickname} 使用无懈可击，跳过${describeCard(delayed, registry)}判定。`);
+              const response = battle.history.findLast(entry => entry.type === 'responded' && entry.eventId === frame.lastResponseId);
+              const responder = response?.ids?.[0];
+              const counterCard = findPublicCard(battle, response?.cardIds);
+              if (responder) logPlayers(battle, [{ playerId: responder }, ` 使用${counterCard ? describeCard(counterCard, registry, '无懈可击') : '无懈可击'}，跳过${describeCard(delayed, registry)}判定。`]);
               log(battle, `${describeCard(delayed, registry)}未生效。`);
               const effects = registry.judgments.get(event.ruleId)?.onCounter?.(event.targetId, event.delayedCardId, battle)
                 ?? [{ type: 'move' as const, cardId: event.delayedCardId, to: { kind: 'discard' as const } }];

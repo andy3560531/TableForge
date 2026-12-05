@@ -1,6 +1,7 @@
 import type { GameRoomProps, Json } from '../../packages/protocol/index.ts';
 import type { BattleView, Impact } from './model.ts';
 import { arrangeOpponents } from './seat-layout.ts';
+import { elapsedLabel } from './log-time.ts';
 import { healthImage } from './health-display.ts';
 
 type Seat = BattleView['seats'][number];
@@ -210,6 +211,11 @@ function animateImpact(table: HTMLElement, impact: Impact, panels: ReadonlyMap<s
 export function createBattleTable() {
   let menuOpen = false;
   let discardOpen = false;
+  let logOpen = false;
+  let logScroll = 0;
+  let logCount = 0;
+  let logShowHero = false;
+  let logRect: { x: number; y: number; width: number; height: number } | null = null;
   let matchId: string | null = null;
   let turn = 0;
   let animatedImpact: number | null = null;
@@ -237,6 +243,10 @@ export function createBattleTable() {
 
   return {
     reset() {
+      logOpen = false;
+      logScroll = 0;
+      logCount = 0;
+      logRect = null;
       matchId = null;
       turn = 0;
       animatedImpact = null;
@@ -469,7 +479,6 @@ export function createBattleTable() {
         center.append(revealed);
       } else if (response) center.append(el('div', 'duel-last-card', response.label),
         el('span', '', `待结算伤害 ${response.damage}`));
-      else if (impact) center.append(el('div', 'duel-last-card', impact.label), el('span', '', `伤害 ${impact.amount}`));
       else center.append(el('span', 'duel-center-mark', '烽'), el('span', '', '交锋区'));
       field.append(pile('牌堆', battle.deckCount, 'draw'), center, pile('弃牌', battle.discardCount, 'discard'));
       stage.append(field);
@@ -656,19 +665,141 @@ export function createBattleTable() {
       menu.open = menuOpen;
       menu.ontoggle = () => { menuOpen = menu.open; };
       const menuPanel = el('div', 'duel-menu-panel');
-      menuPanel.append(el('strong', '', '结算记录'));
-      const list = el('ol');
-      for (const event of battle.log) list.append(el('li', '', event));
-      menuPanel.append(list);
       if (!finished && props.room.hostId === self.id) {
         menuPanel.append(control('结束本局', props.controls.finish, paused, 'quiet'));
       }
       menuPanel.append(control(props.room.hostId === self.id ? '解散房间' : '退出房间',
         props.controls.leave, !props.connected, 'quiet'));
       menu.append(menuPanel);
-      banner.append(menu, hint);
+      const logDialog = el('section', 'duel-log-dialog');
+      const newLogEntries = nextMatch || battle.log.length > logCount;
+      logCount = battle.log.length;
+      logDialog.setAttribute('role', 'dialog');
+      logDialog.setAttribute('aria-label', '结算记录');
+      logDialog.hidden = !logOpen;
+      const logHeading = el('div', 'duel-log-heading');
+      const logControls = el('div', 'duel-log-controls');
+      const heroLabel = el('label', 'duel-log-hero-toggle');
+      const heroToggle = el('input');
+      heroToggle.type = 'checkbox';
+      heroToggle.checked = logShowHero;
+      heroLabel.append(heroToggle, document.createTextNode('显示武将名称'));
+      logControls.append(heroLabel, control('关闭', () => { logOpen = false; logDialog.hidden = true; }, false, 'quiet'));
+      logHeading.append(el('strong', '', '结算记录'), logControls);
+      const list = el('ol', 'duel-log-list');
+      const names = [...new Set(battle.seats.map(seat => seat.nickname).filter(Boolean))].sort((a, b) => b.length - a.length);
+      const seatsById = new Map(battle.seats.map(seat => [seat.id, seat]));
+      heroToggle.onchange = () => {
+        logShowHero = heroToggle.checked;
+        for (const player of list.querySelectorAll<HTMLElement>('.duel-log-player[data-player-id]')) {
+          const seat = seatsById.get(player.dataset.playerId!);
+          if (seat) player.textContent = logShowHero ? seat.hero : seat.nickname;
+        }
+      };
+      for (const [index, event] of battle.log.entries()) {
+        const item = el('li');
+        const time = el('time', 'duel-log-time', battle.logTimes?.[index] ?? '--:--:--');
+        const elapsed = elapsedLabel(battle.logEpochs?.[index - 1], battle.logEpochs?.[index]);
+        if (elapsed) time.append(el('span', 'duel-log-elapsed', elapsed));
+        item.append(time);
+        let position = 0;
+        let quoted = false;
+        while (position < event.length) {
+          const identity = battle.logIdentities?.[String(index)];
+          const identityImages: Record<string, string> = { '主公': 'identity_zhu.jpg', '忠臣': 'identity_zhong.jpg', '内奸': 'identity_nei.jpg', '反贼': 'identity_fan.jpg' };
+          if (identity && event.startsWith('身份是' + identity, position) && identityImages[identity]) {
+            item.append(document.createTextNode('身份是'));
+            const image = el('img', 'duel-log-identity');
+            image.alt = identity;
+            image.title = identity;
+            image.src = props.asset(identityImages[identity]);
+            image.onerror = () => { image.replaceWith(document.createTextNode(identity)); };
+            item.append(image);
+            position += '身份是'.length + identity.length;
+            continue;
+          }
+          if (event.startsWith('点体力', position) && /失去\s*\d+\s*$/.test(event.slice(0, position))) {
+            item.append(document.createTextNode('点'));
+            const health = el('img', 'duel-log-health');
+            health.src = props.asset('h1.png');
+            health.onerror = () => { health.onerror = null; health.src = props.asset('three-kingdoms-duel.ui.health.full.png'); };
+            health.alt = '体力';
+            item.append(health);
+            position += '点体力'.length;
+            continue;
+          }
+          const ref = battle.logPlayers?.[index]?.find(entry => entry.start === position);
+          if (ref) {
+            const seat = seatsById.get(ref.playerId);
+            const player = el('span', 'duel-log-player', seat ? (logShowHero ? seat.hero : seat.nickname) : event.slice(position, position + ref.length));
+            player.dataset.playerId = ref.playerId;
+            player.title = seat ? '玩家：' + seat.nickname : '玩家';
+            item.append(player);
+            position += ref.length;
+            continue;
+          }
+          const char = event[position];
+          if (char === '「' || char === '【') quoted = true;
+          const name = !quoted && !battle.logPlayers?.[index] ? names.find(value => event.startsWith(value, position)) : undefined;
+          if (name) {
+            const matches = battle.seats.filter(seat => seat.nickname === name);
+            const seat = matches.length === 1 ? matches[0] : undefined;
+            const player = el('span', 'duel-log-player', logShowHero && seat ? seat.hero : name);
+            if (seat) player.dataset.playerId = seat.id;
+            player.title = '玩家：' + name;
+            item.append(player);
+            position += name.length;
+          } else {
+            if ('♥♦♠♣'.includes(char)) item.append(el('span', 'duel-log-suit ' + ('♥♦'.includes(char) ? 'red' : 'black'), char));
+            else item.append(document.createTextNode(char));
+            if (char === '」' || char === '】') quoted = false;
+            position++;
+          }
+        }
+        list.append(item);
+      }
+      const content = el('div', 'duel-log-content');
+      content.append(list);
+      content.onscroll = () => { logScroll = content.scrollTop; };
+      const resize = el('div', 'duel-log-resize');
+      resize.setAttribute('aria-hidden', 'true');
+      logDialog.append(logHeading, content, resize);
+      const applyRect = () => {
+        if (!logRect) return;
+        const maxWidth = Math.max(1, window.innerWidth - 16);
+        const maxHeight = Math.max(1, window.innerHeight - 16);
+        logRect.width = Math.min(logRect.width, maxWidth);
+        logRect.height = Math.min(logRect.height, maxHeight);
+        logRect.x = Math.max(0, Math.min(logRect.x, window.innerWidth - logRect.width));
+        logRect.y = Math.max(0, Math.min(logRect.y, window.innerHeight - logRect.height));
+        Object.assign(logDialog.style, { left: `${logRect.x}px`, top: `${logRect.y}px`, width: `${logRect.width}px`, height: `${logRect.height}px`, right: 'auto' });
+      };
+      const startDrag = (event: PointerEvent, resizing: boolean) => {
+        if (event.button !== 0 || (event.target as Element).closest('button, input, label')) return;
+        event.preventDefault();
+        const box = logDialog.getBoundingClientRect();
+        const initial = { x: box.left, y: box.top, width: box.width, height: box.height };
+        const startX = event.clientX, startY = event.clientY;
+        const handle = event.currentTarget as HTMLElement;
+        handle.setPointerCapture(event.pointerId);
+        handle.onpointermove = move => {
+          const dx = move.clientX - startX, dy = move.clientY - startY;
+          logRect = resizing
+            ? { ...initial, width: Math.max(240, initial.width + dx), height: Math.max(150, initial.height + dy) }
+            : { ...initial, x: initial.x + dx, y: initial.y + dy };
+          applyRect();
+        };
+        handle.onpointerup = handle.onpointercancel = () => { handle.onpointermove = null; };
+      };
+      logHeading.onpointerdown = event => startDrag(event, false);
+      resize.onpointerdown = event => startDrag(event, true);
+      applyRect();
+      table.append(logDialog);
+      if (logOpen) afterMount(content, () => { content.scrollTop = newLogEntries ? content.scrollHeight : logScroll; logScroll = content.scrollTop; });
+      const logButton = control('结算记录', () => { logOpen = !logOpen; logDialog.hidden = !logOpen; if (logOpen) { content.scrollTop = content.scrollHeight; logScroll = content.scrollTop; } }, false, 'duel-log-button');
+      banner.append(logButton, menu, hint);
       table.onkeydown = event => {
-        if (event.key === 'Escape' && !discardOpen && !cancel.disabled) {
+        if (event.key === 'Escape' && !discardOpen && !logOpen && !cancel.disabled) {
           cancel.click();
           event.stopPropagation();
         }

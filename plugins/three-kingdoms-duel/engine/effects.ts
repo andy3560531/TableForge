@@ -1,13 +1,13 @@
 import { getCard } from '../cards/index.ts';
-import { log } from '../model.ts';
+import { log, logPlayers } from '../model.ts';
 import type { Battle, Effect, EventFrame, ModeDefinition, Registry } from '../model.ts';
-import { ask, describeCard, enqueueEvents, record } from './frames.ts';
+import { ask, describeCard, enqueueEvents, findPublicCard, record } from './frames.ts';
 import { responseCards, targetOptions } from './queries.ts';
 import { sameSkill, seatOrder, skillsInPlay } from './skills.ts';
 import { draw, moveCard, refillDeck, seatOf, shuffle } from './zones.ts';
 
 function withCardOrigin(effects: readonly Effect[], materialIds: readonly string[]): Effect[] {
-  return effects.map(effect => effect.type === 'attack' || effect.type === 'damage' || effect.type === 'respond-or-damage'
+  return effects.map(effect => effect.type === 'attack' || effect.type === 'damage' || effect.type === 'respond-or-damage' || effect.type === 'heal' || effect.type === 'draw' || effect.type === 'lose-hp'
     ? { ...effect, originMaterialIds: [...materialIds] } : effect);
 }
 
@@ -38,7 +38,16 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
     case 'use-card': {
       const source = seatOf(battle, event.sourceId);
       const definition = getCard(event.card.definitionId, registry.cards);
-      log(battle, `${source.nickname} 使用「${definition.label}」。`);
+      const material = findPublicCard(battle, event.card.materialIds);
+      const targetIds = definition.category !== 'response' && definition.category !== 'equipment' && !definition.targets.all
+        ? event.targetIds : [];
+      const parts: (string | { playerId: string })[] = [{ playerId: source.id }, ` 使用${material ? describeCard(material, registry, definition.label) : `「${definition.label}」`}`];
+      if (targetIds.length) {
+        parts.push('，目标为 ');
+        targetIds.forEach((targetId, index) => { if (index) parts.push('、'); parts.push({ playerId: targetId }); });
+      }
+      parts.push('。');
+      logPlayers(battle, parts);
       record(battle, { type: 'played', eventId: id, ids: [source.id, ...event.targetIds], cardIds: event.card.materialIds });
       const first = definition.category === 'attack' || definition.category === 'tactic'
         ? definition.onUse?.(source, event.card, battle, { eventId: id, targetIds: event.targetIds }) ?? [] : [];
@@ -105,7 +114,8 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
     }
     case 'respond': {
       const label = getCard(event.definitionId, registry.cards).label;
-      log(battle, `${seatOf(battle, event.playerId).nickname} 打出「${label}」。`);
+      const card = findPublicCard(battle, [event.cardId]);
+      logPlayers(battle, [{ playerId: event.playerId }, ` 打出${card ? describeCard(card, registry, label) : `「${label}」`}。`]);
       record(battle, { type: 'responded', eventId: id, ids: [event.playerId], cardIds: [event.cardId] });
       break;
     }
@@ -119,7 +129,8 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
           turn: battle.turn, sourceId: event.sourceId ?? null, targetId: event.targetId, label: event.label, amount: lost,
         };
         battle.impactSeq = battle.nextId++;
-        log(battle, `「${event.label}」结算，${target!.nickname} 失去 ${lost} 点体力。`);
+        const card = findPublicCard(battle, event.originMaterialIds);
+        logPlayers(battle, [`${card ? describeCard(card, registry, event.label) : `「${event.label}」`}结算，`, { playerId: target!.id }, ` 失去 ${lost} 点体力。`]);
       }
       record(battle, { type: 'hp-lost', eventId: id, ids: [target!.id], amount: lost });
       if (lost && target!.hp <= 0) enqueueEvents(battle, [{ type: 'dying', targetId: target!.id, ...(event.type === 'damage' ? { sourceId: event.sourceId } : {}) }], id);
@@ -129,14 +140,14 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       if (target!.eliminated) break;
       const gain = Math.min(Math.max(0, event.amount), target!.maxHp - target!.hp);
       target!.hp += gain;
-      if (event.label) log(battle, `${target!.nickname} 使用「${event.label}」，回复 ${gain} 点体力。`);
+      if (event.label) { const card = findPublicCard(battle, event.originMaterialIds); logPlayers(battle, [{ playerId: target!.id }, ` 使用${card ? describeCard(card, registry, event.label) : `「${event.label}」`}，回复 ${gain} 点体力。`]); }
       record(battle, { type: 'hp-gained', eventId: id, ids: [target!.id], amount: gain });
       break;
     }
     case 'draw': {
       if (target!.eliminated) break;
       const ids = draw(battle, target!.id, event.amount);
-      if (event.label) log(battle, `${target!.nickname} 使用「${event.label}」，摸 ${ids.length} 张牌。`);
+      if (event.label) { const card = findPublicCard(battle, event.originMaterialIds); logPlayers(battle, [{ playerId: target!.id }, ` 使用${card ? describeCard(card, registry, event.label) : `「${event.label}」`}，摸 ${ids.length} 张牌。`]); }
       record(battle, { type: 'drew', eventId: id, ids: [target!.id], amount: ids.length, cardIds: ids, visibleTo: target!.id });
       break;
     }
@@ -235,9 +246,8 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
     case 'move': {
       if (event.to.kind === 'judgment' && !registry.judgments.has(event.to.ruleId)) throw new Error('未注册的判定规则');
       const card = moveCard(battle, event.cardId, event.to);
-      const label = getCard(card.definition, registry.cards).label;
-      if (event.reason === 'discard') log(battle, `弃置「${label}」。`);
-      if (event.reason === 'equipment-spent') log(battle, `「${label}」抵挡伤害后弃置。`);
+      if (event.reason === 'discard') log(battle, `弃置${describeCard(card, registry)}。`);
+      if (event.reason === 'equipment-spent') log(battle, `${describeCard(card, registry)}抵挡伤害后弃置。`);
       if (event.to.kind === 'hand') {
         record(battle, { type: 'moved-to-hand', eventId: id, cardIds: [card.id], visibleTo: event.to.playerId });
       }
@@ -251,7 +261,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       const previous = target!.equipment[definition.slot];
       if (previous) moveCard(battle, previous.id, { kind: 'discard' });
       moveCard(battle, card.id, { kind: 'equipment', playerId: target!.id, slot: definition.slot });
-      log(battle, `${target!.nickname} 装备「${definition.label}」。`);
+      logPlayers(battle, [{ playerId: target!.id }, ` 装备${describeCard(card, registry)}。`]);
       record(battle, { type: 'equipped', eventId: id, ids: [target!.id], cardIds: [card.id, ...(previous ? [previous.id] : [])] });
       break;
     }
@@ -276,7 +286,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
     case 'death': {
       if (target!.hp > 0 || target!.eliminated) break;
       target!.eliminated = true;
-      log(battle, `${target!.nickname} 退场。`);
+      logPlayers(battle, [{ playerId: target!.id }, ' 退场。']);
       const discarded = [
         ...target!.hand, ...Object.values(target!.equipment).filter(card => card !== null),
         ...target!.judgments.map(entry => entry.card),
@@ -312,8 +322,8 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       if (revealed) {
         moveCard(battle, revealed.id, { kind: 'processing' });
         cards.push(revealed.id);
-        log(battle, delayed ? `判定${describeCard(delayed, registry)}判定翻出${describeCard(revealed, registry)}。`
-          : `${target!.nickname} 的判定翻出${describeCard(revealed, registry)}。`);
+        if (delayed) log(battle, `判定${describeCard(delayed, registry)}判定翻出${describeCard(revealed, registry)}。`);
+        else logPlayers(battle, [{ playerId: target!.id }, ` 的判定翻出${describeCard(revealed, registry)}。`]);
         record(battle, { type: 'judgment-revealed', eventId: id, ids: [target!.id], cardIds: [revealed.id] });
       }
       battle.frames.push({ kind: 'cleanup', cardIds: cards, eventId: id });

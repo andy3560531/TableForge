@@ -12,16 +12,27 @@ import { getMode } from './modes/index.ts';
 import { registry } from './registry.ts';
 import { passiveAction } from './bot/passive.ts';
 
+function timestampLogs(battle: Battle) {
+  const times = battle.logTimes ??= [];
+  const epochs = battle.logEpochs ??= Array(times.length).fill(null);
+  const now = new Date();
+  const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map(value => String(value).padStart(2, '0')).join(':');
+  while (times.length < battle.log.length) { times.push(time); epochs.push(now.getTime()); }
+}
+
 const rules: GameRules = {
   botAction: passiveAction,
   configureRoom: (modeId, options) => validatePool(getMode(modeId).pool, registry, options),
   create(players, modeId, options) {
     const mode = getMode(modeId);
-    return createBattle(mode, registry, players, validatePool(mode.pool, registry, options)) as unknown as Json;
+    const battle = createBattle(mode, registry, players, validatePool(mode.pool, registry, options));
+    timestampLogs(battle);
+    return battle as unknown as Json;
   },
   apply(state, playerId, action) {
     const battle = state as unknown as Battle;
     applyAction(battle, getMode(battle.modeId), registry, playerId, action);
+    timestampLogs(battle);
     return { state, finished: battle.result !== null };
   },
   view(state, playerId) {
@@ -54,7 +65,7 @@ const rules: GameRules = {
       }, strike.usage),
       winnerId: battle.result?.winnerIds[0] ?? null, result: battle.result,
       impact: battle.impact, impactSeq: battle.impactSeq, optionalDiscard: mode.discard.kind === 'optional-one',
-      deckCount: battle.deck.length, discardCount: battle.discard.length, discardCards: battle.discard.map(publicCard), discardTop: battle.discard.length ? publicCard(battle.discard[battle.discard.length - 1]) : null, log: battle.log,
+      deckCount: battle.deck.length, discardCount: battle.discard.length, discardCards: battle.discard.map(publicCard), discardTop: battle.discard.length ? publicCard(battle.discard[battle.discard.length - 1]) : null, log: battle.log, logTimes: battle.logTimes ?? [], logEpochs: battle.logEpochs ?? [], logIdentities: battle.logIdentities ?? {}, logPlayers: battle.logPlayers ?? [],
       processingCards: battle.processing.filter(card => !sharedIds.has(card.id)).map(publicCard),
       ...(ownChoice?.kind === 'zone-card' && resume?.kind === 'zone-card' ? {
         zoneCards: (ownChoice.options ?? []).flatMap<NonNullable<BattleView['zoneCards']>[number]>(option => {

@@ -133,7 +133,7 @@ export type Effect =
   | { type: 'cancel-attack'; targetId: string }
   | (Omit<Damage, 'type'> & { type: 'respond-or-damage'; window: 'sha' | 'attack' })
   | { type: 'duel'; sourceId: string; targetId: string; originMaterialIds?: readonly string[] }
-  | { type: 'heal' | 'draw' | 'lose-hp'; targetId: string; amount: number; label?: string }
+  | { type: 'heal' | 'draw' | 'lose-hp'; targetId: string; amount: number; label?: string; originMaterialIds?: readonly string[] }
   | { type: 'move'; cardId: string; to: CardZone; reason?: 'discard' | 'equipment-spent' }
   | { type: 'choose-zone-card'; sourceId: string; targetId: string; destination: 'discard' | 'hand' }
   | { type: 'reveal-shared'; useCardEventId: string; amount: number }
@@ -262,6 +262,10 @@ export type Battle = {
   impactSeq: number | null;
   result: Result | null;
   log: string[];
+  logTimes?: string[];
+  logEpochs?: (number | null)[];
+  logIdentities?: Record<string, string>;
+  logPlayers?: { start: number; length: number; playerId: string }[][];
   history: HistoryEntry[];
   frames: Frame[];
   nextId: number;
@@ -283,7 +287,7 @@ export type BattleView = {
     kind: Choice['kind'] | 'waiting';
     own: (Pick<Choice, 'id' | 'text' | 'cardIds' | 'canPass' | 'options' | 'count'> & { targetId?: string }) | null;
   } | null;
-  deckCount: number; discardCount: number; log: string[];
+  deckCount: number; discardCount: number; log: string[]; logTimes?: string[]; logEpochs?: (number | null)[]; logIdentities?: Record<string, string>; logPlayers?: { start: number; length: number; playerId: string }[][];
   discardTop?: NonNullable<BattleView['processingCards']>[number] | null;
   discardCards?: NonNullable<BattleView['processingCards']>;
   revealedCards?: { label: string; suit?: string; rank?: number }[];
@@ -310,5 +314,23 @@ export type BattleView = {
 export type ActionInput = Record<string, Json>;
 
 export function log(battle: Battle, message: string) {
-  battle.log = [...battle.log.slice(-7), message];
+  battle.log.push(message);
+  const entries = battle.logPlayers ??= [];
+  while (entries.length < battle.log.length) entries.push([]);
+}
+
+export function logPlayers(battle: Battle, parts: (string | { playerId: string })[]) {
+  let message = '';
+  const refs: { start: number; length: number; playerId: string }[] = [];
+  for (const part of parts) {
+    if (typeof part === 'string') { message += part; continue; }
+    const seat = battle.seats.find(player => player.id === part.playerId);
+    if (!seat) throw new Error('记录中的玩家不存在');
+    refs.push({ start: message.length, length: seat.nickname.length, playerId: seat.id });
+    message += seat.nickname;
+  }
+  battle.log.push(message);
+  const entries = battle.logPlayers ??= [];
+  while (entries.length < battle.log.length - 1) entries.push([]);
+  entries.push(refs);
 }

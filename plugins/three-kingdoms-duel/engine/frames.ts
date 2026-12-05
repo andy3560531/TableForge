@@ -2,11 +2,18 @@ import { getCard } from '../cards/index.ts';
 import type { Battle, Card, Choice, Frame, HistoryEntry, Registry, RuleEvent } from '../model.ts';
 import { moveCard } from './zones.ts';
 
-export function describeCard(card: Card, registry: Registry) {
+export function describeCard(card: Card, registry: Registry, label = getCard(card.definition, registry.cards).label) {
   const suits: Record<string, string> = { heart: '♥', diamond: '♦', spade: '♠', club: '♣' };
   const ranks: Record<number, string> = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' };
   const face = card.suit && card.rank !== undefined ? `「${suits[card.suit] ?? card.suit}${ranks[card.rank] ?? card.rank}」` : '';
-  return face + getCard(card.definition, registry.cards).label;
+  return face + label;
+}
+
+export function findPublicCard(battle: Battle, ids: readonly string[] | undefined) {
+  if (!ids?.length) return undefined;
+  return [...battle.processing, ...battle.discard, ...battle.seats.flatMap(seat => [
+    ...seat.judgments.map(entry => entry.card), ...Object.values(seat.equipment).filter((card): card is Card => !!card),
+  ])].find(card => ids.includes(card.id));
 }
 
 export function enqueueEvents(battle: Battle, events: readonly RuleEvent[], parentId: string | null = null) {

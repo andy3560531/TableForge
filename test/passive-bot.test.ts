@@ -9,6 +9,21 @@ import { moveCard } from '../plugins/three-kingdoms-duel/engine/zones.ts';
 import { duel } from '../plugins/three-kingdoms-duel/modes/duel.ts';
 import { registry } from '../plugins/three-kingdoms-duel/registry.ts';
 
+test('the full game log and server timestamps remain available to players', () => {
+  let state = rules.create([{ id: 'a', nickname: 'a' }, { id: 'b', nickname: 'b' }], 'duel', rules.configureRoom!('duel'));
+  for (let i = 0; i < 12; i++) {
+    const view = rules.view(state, 'a') as unknown as BattleView;
+    state = rules.apply(state, view.activeId, { type: 'end-turn', turn: view.turn }).state;
+  }
+  for (const playerId of ['a', 'b']) {
+    const view = rules.view(state, playerId) as unknown as BattleView;
+    assert.ok(view.log.length > 8);
+    assert.match(view.log[0], /获得先手/);
+    assert.equal(view.logTimes?.length, view.log.length);
+    assert.ok(view.logTimes?.every(time => /^\d{2}:\d{2}:\d{2}$/.test(time)));
+  }
+});
+
 test('judgment cards are visible to every player and disappear when removed', () => {
   const battle = createBattle(duel, registry, [{ id: 'a', nickname: 'a' }, { id: 'b', nickname: 'b' }],
     { cardCounts: { strike: 8 } }, 0);
