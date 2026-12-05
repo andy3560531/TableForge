@@ -15,7 +15,7 @@
     "package:hello-world": "node scripts/package-plugin.mjs release hello-world --zip",
     "package:duel": "node scripts/package-plugin.mjs release three-kingdoms-duel --zip",
     "start": "node apps/server/src/index.ts",
-    "test": "npm run build && node scripts/package-plugin.mjs release three-kingdoms-demo && npm run package:hello-world && npm run package:duel && node --test test/*.test.ts"
+    "test": "npm run build && npm run package:duel && node --test test/*.test.ts"
   },
   "devDependencies": {
     "@types/node": "^24",

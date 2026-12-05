@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -11,6 +11,7 @@ import { ZipFile } from 'yazl';
 import type { Socket } from 'socket.io-client';
 import type { Reply, Session, Snapshot } from '@tableforge/protocol';
 import { readPluginArchive } from '../apps/server/src/plugin-archive.ts';
+import { createFixtureGame, fixtureSecondArchive } from './fixtures/plugins.ts';
 
 function reply<T>(socket: Socket, event: string, value: unknown = null): Promise<Reply<T>> {
   return socket.timeout(2000).emitWithAck(event, value);
@@ -25,7 +26,7 @@ async function command<T = undefined>(socket: Socket, event: string, value: unkn
 test('room lifecycle, authorized plugin installation and persistence across restart', { timeout: 20000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), 'tableforge-test-'));
   const pluginRoot = join(directory, 'plugins');
-  await cp('release/three-kingdoms-demo@0.1.0', join(pluginRoot, 'three-kingdoms-demo@0.1.0'), { recursive: true });
+  await createFixtureGame(join(pluginRoot, 'fixture-game@0.1.0'));
   const children = new Set<ReturnType<typeof spawn>>();
   const sockets = new Set<Socket>();
   t.after(async () => {
@@ -84,10 +85,10 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   const lobby = await a.until(s => s.games.length === 1);
   assert.match(await (await fetch(url)).text(), /TableForge/);
   assert.equal((await fetch(url + lobby.games[0].clientUrl)).status, 200);
-  assert.equal((await fetch(url + lobby.games[0].assetBase + 'three-kingdoms-demo.background.table.svg')).status, 200);
+  assert.equal((await fetch(url + lobby.games[0].assetBase + 'fixture-game.background.table.svg')).status, 200);
   assert.equal((await fetch(url + lobby.games[0].clientUrl.replace('client.mjs', 'server.mjs'))).status, 404);
 
-  await command(a.socket, 'room:create', { name: '测试房', gameId: lobby.games[0].id, modeId: 'duel-demo', password: 'room-secret' });
+  await command(a.socket, 'room:create', { name: '测试房', gameId: lobby.games[0].id, modeId: 'duel', password: 'room-secret' });
   const listed = await b.until(s => s.rooms.length === 1);
   const id = listed.rooms[0].id;
   assert.equal(listed.rooms[0].locked, true);
@@ -96,7 +97,7 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   await command(b.socket, 'room:join', { id, password: 'room-secret' });
   await command(a.socket, 'room:ready', true);
   assert.equal((await reply(a.socket, 'match:start')).ok, false);
-  await command(a.socket, 'room:configure', { name: '新房名', modeId: 'duel-demo' });
+  await command(a.socket, 'room:configure', { name: '新房名', modeId: 'duel' });
   await a.until(s => s.room?.name === '新房名' && s.room.members.every(m => !m.ready));
   await command(a.socket, 'room:ready', true);
   await command(b.socket, 'room:ready', true);
@@ -133,7 +134,7 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   await rejoining.until(s => s.room?.phase === 'paused');
   await rejoining.until(s => s.room === null && !s.rooms.length);
 
-  const bundle = await readFile('release/hello-world@0.1.0.zip');
+  const bundle = await fixtureSecondArchive();
   async function upload(zip: Buffer, credential?: string, confirm = false) {
     return fetch(url + '/api/maintenance/plugins', {
       method: 'POST',
@@ -175,8 +176,8 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   damaged[serverEntry] ^= 1;
   assert.match((await (await upload(damaged, credential)).json()).error, /完整性/);
   assert.equal((await upload(bundle, credential)).status, 201);
-  const updated = await rejoining.until(s => s.games.some(game => game.id === 'hello-world'));
-  const hello = updated.games.find(game => game.id === 'hello-world')!;
+  const updated = await rejoining.until(s => s.games.some(game => game.id === 'fixture-second'));
+  const hello = updated.games.find(game => game.id === 'fixture-second')!;
   assert.equal((await fetch(url + hello.clientUrl)).status, 200);
   assert.equal((await upload(bundle, credential)).status, 400);
   await command(rejoining.socket, 'room:create', { name: 'Hello', gameId: hello.id, modeId: 'greeting' });
@@ -194,7 +195,7 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   const recovered = await guest({ kind: 'recover', id: a.auth.id, password: 'guest-password' });
   assert.equal(recovered.auth.id, a.auth.id);
   assert.notEqual(recovered.auth.token, a.auth.token);
-  await recovered.until(s => s.room === null && !s.rooms.length && s.games.some(game => game.id === 'hello-world'));
+  await recovered.until(s => s.room === null && !s.rooms.length && s.games.some(game => game.id === 'fixture-second'));
   const duelManifest = JSON.parse(await readFile('plugins/three-kingdoms-duel/manifest.json', 'utf8'));
   const installedVersion: string = duelManifest.version;
   const [major, minor, patch] = installedVersion.split('.').map(Number);
@@ -219,7 +220,7 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   const configuration = { name: '边烽', modeId: 'duel', gameOptions: { cardCounts: { strike: 16 } } };
   const options = { cardCounts: {
     strike: 16, brace: 0, 'field-dressing': 0, scouting: 0, 'frontier-blade': 0, 'riveted-shield': 0,
-  } };
+  }, debugMode: true };
   assert.equal((await reply(rival.socket, 'room:configure', configuration)).ok, false);
   for (const cardCounts of [{ strike: 0 }, { strike: 121 }, { strike: 8.5 }, { brace: 10 }, { unknown: 20 }]) {
     assert.equal((await reply(recovered.socket, 'room:configure', { ...configuration, gameOptions: { cardCounts } })).ok, false);
@@ -326,7 +327,7 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   })).room!.view as View;
   assert.equal(continued.seats.find(seat => seat.id === rival.auth.id)!.hp, 3);
   const other = await guest({ kind: 'register', nickname: '其他游戏玩家' });
-  await command(other.socket, 'room:create', { name: '其他游戏', gameId: 'hello-world', modeId: 'greeting' });
+  await command(other.socket, 'room:create', { name: '其他游戏', gameId: 'fixture-second', modeId: 'greeting' });
   await command(other.socket, 'room:ready', true);
   await command(other.socket, 'match:start');
   const otherMatch = (await other.until(s => s.room?.phase === 'playing')).room!.matchId;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -9,11 +9,12 @@ import test from 'node:test';
 import { io } from 'socket.io-client';
 import { ZipFile } from 'yazl';
 import type { Reply, Snapshot } from '@tableforge/protocol';
+import { createFixtureGame } from './fixtures/plugins.ts';
 
 async function fixture() {
   const zip = new ZipFile();
-  zip.addBuffer(Buffer.from(JSON.stringify({ id: 'sample', name: '样例', version: '1.0.0', gameId: 'three-kingdoms-demo' })), 'manifest.json');
-  zip.addBuffer(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'), 'assets/three-kingdoms-demo.background.table.png');
+  zip.addBuffer(Buffer.from(JSON.stringify({ id: 'sample', name: '样例', version: '1.0.0', gameId: 'fixture-game' })), 'manifest.json');
+  zip.addBuffer(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'), 'assets/fixture-game.background.table.png');
   zip.end(); const chunks: Buffer[] = [];
   for await (const chunk of zip.outputStream as AsyncIterable<Buffer>) chunks.push(chunk);
   return Buffer.concat(chunks);
@@ -21,8 +22,7 @@ async function fixture() {
 
 test('asset maintenance authentication, selection broadcast, fallback and restart persistence', { timeout: 20000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'asset-http-'));
-  await cp('installed-plugins/three-kingdoms-demo@0.1.0', join(root, 'plugins', 'three-kingdoms-demo@0.1.0'), { recursive: true });
-  await writeFile(join(root, 'plugins', 'three-kingdoms-demo@0.1.0', 'assets', 'fallback.png'), 'fallback');
+  await createFixtureGame(join(root, 'plugins', 'fixture-game@0.1.0'));
   const children = new Set<ReturnType<typeof spawn>>();
   const sockets: ReturnType<typeof io>[] = [];
   t.after(async () => {
@@ -57,14 +57,14 @@ test('asset maintenance authentication, selection broadcast, fallback and restar
   const authorization = { Authorization: 'Bearer ' + token };
   const uploaded = await fetch(base, { method: 'POST', headers: { ...authorization, 'Content-Type': 'application/zip' }, body: new Uint8Array(await fixture()) });
   assert.equal(uploaded.status, 201);
-  const asset = '/games/three-kingdoms-demo/0.1.0/assets/three-kingdoms-demo.background.table.svg';
+  const asset = '/games/fixture-game/0.1.0/assets/fixture-game.background.table.svg';
   assert.match((await fetch(url + asset)).headers.get('content-type')!, /svg/);
-  const select = await fetch(base + '/selection', { method: 'PUT', headers: { ...authorization, 'Content-Type': 'application/json' }, body: JSON.stringify({ gameId: 'three-kingdoms-demo', id: 'sample' }) });
+  const select = await fetch(base + '/selection', { method: 'PUT', headers: { ...authorization, 'Content-Type': 'application/json' }, body: JSON.stringify({ gameId: 'fixture-game', id: 'sample' }) });
   assert.equal(select.status, 200);
   for (let i = 0; i < 200 && snapshot.games[0].assetRevision === oldRevision; i++) await delay(10);
   assert.notEqual(snapshot.games[0].assetRevision, oldRevision);
   assert.match((await fetch(url + asset)).headers.get('content-type')!, /png/);
-  assert.equal(await (await fetch(url + '/games/three-kingdoms-demo/0.1.0/assets/fallback.png')).text(), 'fallback');
+  assert.equal(await (await fetch(url + '/games/fixture-game/0.1.0/assets/fallback.png')).text(), 'fallback');
   child.kill(); await once(child, 'exit');
   ({ child, url } = await start());
   assert.match((await fetch(url + asset)).headers.get('content-type')!, /png/);
