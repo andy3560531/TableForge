@@ -6,6 +6,7 @@ import { moveCard, createSeat } from '../plugins/three-kingdoms-duel/engine/zone
 import { duel } from '../plugins/three-kingdoms-duel/modes/duel.ts';
 import { registry } from '../plugins/three-kingdoms-duel/registry.ts';
 import type { Battle, CardDefinition, ModeDefinition, Registry } from '../plugins/three-kingdoms-duel/model.ts';
+import { waitingView } from '../plugins/three-kingdoms-duel/waiting-view.ts';
 
 const source = { packId: 'test', packName: 'test' };
 const trick: CardDefinition = { id: 'counter-test-trick', label: '锦囊', description: '', source,
@@ -38,11 +39,19 @@ test('counter chains negate by parity, retain independent card materials and sur
     const first = give(battle, target.id, counter.id);
     const second = double ? give(battle, actor.id, counter.id) : null;
     applyAction(battle, mode, rules, actor.id, { turn: battle.turn, type: 'play-card', cardId: played.id, targetId: target.id });
+    const current = waitingChoice(battle)!.choice;
+    const observer = battle.seats.find(seat => seat.id !== current.playerId)!;
+    const context = `${actor.nickname} 使用的锦囊（目标：${target.nickname}）`;
+    assert.deepEqual(waitingView(current, observer.id, battle.seats), { title: `等待对 ${context} 的响应`, own: false });
+    assert.deepEqual(waitingView(current, current.playerId, battle.seats), { title: '请决定是否使用无懈可击', detail: `是否使用无懈可击，响应 ${context}？`, own: true });
     if (double) choose(battle); // actor passes first opportunity
     choose(battle, first.id);
     assert.ok(battle.log.includes(`${target.nickname} 打出无懈，解除 ${target.nickname} 的锦囊效果。`));
     battle = JSON.parse(JSON.stringify(battle));
     if (double) {
+      const next = waitingChoice(battle)!.choice;
+      assert.match(next.text, new RegExp(`${target.nickname} 打出的无懈`));
+      assert.ok(next.text.includes(context));
       choose(battle, second!.id);
       assert.ok(battle.log.includes(`${actor.nickname} 打出无懈，解除 ${target.nickname} 的无懈效果。`));
     }
@@ -74,6 +83,7 @@ test('countering a delayed judgment prevents the judgment and disposes or transf
     applyAction(battle, mode, localRules, current, { turn: battle.turn, type: 'end-turn' });
     const choice = waitingChoice(battle)!.choice;
     assert.equal(choice.playerId, current);
+    assert.ok(choice.text.includes(`${next.nickname} 判定区的锦囊`));
     assert.ok(battle.log.includes(`${next.nickname} 正在进行锦囊判定。`));
     applyAction(battle, mode, localRules, current, { turn: battle.turn, type: 'choose', choiceId: choice.id, selection: 'card', cardId: answer.id });
     assert.ok(battle.log.includes(`${current} 使用无懈可击，跳过锦囊判定。`));

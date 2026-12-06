@@ -176,6 +176,11 @@ button.quiet { background: #293b31; color: #ead9ae; border: 1px solid #597060; }
 .duel-pile.draw { background: repeating-linear-gradient(135deg,#364f41 0 5px,#2b4237 5px 10px); box-shadow: 2px 2px #ad9569, 4px 4px #2d3e36; }
 .duel-pile.discard { background: #18292399; border-style: dashed; }
 .duel-center { display: grid; align-content: center; justify-items: center; gap: 4px; min-width: 0; min-height: 56px; color: #d3c6a1; }
+.duel-waiting { display: grid; justify-items: center; gap: 2px; max-width: min(100%, 420px); padding: 5px 12px; border: 1px solid #d4b57877; border-radius: 7px; color: #f4e7ca; background: #1d211fdc; text-align: center; font-size: clamp(.72rem, 1.4vw, .88rem); line-height: 1.35; overflow-wrap: anywhere; }
+.duel-waiting.own { color: #ffe59e; border-color: #f2c76a; background: #443016ed; animation: duel-wait-pulse 1.8s ease-in-out infinite; }
+.duel-waiting span { color: #e0d3b6; font-size: .9em; }
+@keyframes duel-wait-pulse { 50% { border-color: #fff0ad; background-color: #795017f2; box-shadow: 0 0 14px #ffd466a6; } }
+@media (prefers-reduced-motion: reduce) { .duel-waiting { animation: none; } }
 .duel-revealed { display: flex; justify-content: safe center; gap: 4px; width: 100%; max-width: 100%; overflow-x: auto; }
 .duel-pile.discard { cursor: pointer; }
 .duel-pile.discard:focus-visible { outline: 3px solid #fff1a6; outline-offset: 3px; }

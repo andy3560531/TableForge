@@ -223,6 +223,7 @@ test('a standard peach can be played for healing and used to rescue another play
   const heal = give(battle, source.id, 'standard-tao');
   action(battle, mode, registry, source.id, { type: 'play-card', cardId: heal.id, targetId: source.id });
   assert.equal(source.hp, 4);
+  assert.deepEqual(battle.recoverySounds, [{ seq: 1 }]);
   const rescue = give(battle, source.id, 'standard-tao');
   const attack = give(battle, source.id, 'standard-sha');
   target.hp = 1;
@@ -233,6 +234,7 @@ test('a standard peach can be played for healing and used to rescue another play
   pick(battle, mode, registry, rescue.id);
   assert.equal(target.hp, 1);
   assert.equal(target.eliminated, false);
+  assert.deepEqual(battle.recoverySounds, [{ seq: 1 }, { seq: 2 }]);
 });
 
 test('damage can reduce health below zero and one rescuer can use several peaches', () => {

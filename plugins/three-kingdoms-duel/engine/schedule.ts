@@ -23,6 +23,27 @@ function queueHooks(battle: Battle, registry: Registry, frame: EventFrame, timin
   if (remaining.length) battle.frames.push({ kind: 'hooks', eventId: frame.id, remaining });
 }
 
+function counterContext(battle: Battle, registry: Registry, frame: Extract<Frame, { kind: 'counter' }>) {
+  const target = seatOf(battle, frame.targetId).nickname;
+  const origin = parentEvent(battle, frame.eventId)?.event;
+  let description = `对 ${target} 的锦囊效果`;
+  if (origin?.type === 'card-target') {
+    const label = getCard(origin.card.definitionId, registry.cards).label;
+    const card = findPublicCard(battle, origin.card.materialIds);
+    description = `${seatOf(battle, origin.sourceId).nickname} 使用的${card ? describeCard(card, registry, label) : `「${label}」`}（目标：${target}）`;
+  } else if (origin?.type === 'judge' && origin.delayedCardId) {
+    const card = seatOf(battle, origin.targetId).judgments.find(entry => entry.card.id === origin.delayedCardId)?.card;
+    if (card) description = `${target} 判定区的${describeCard(card, registry)}`;
+  }
+  const previous = frame.lastResponseId && battle.history.findLast(entry => entry.type === 'responded' && entry.eventId === frame.lastResponseId);
+  if (previous && previous.ids?.[0]) {
+    const card = findPublicCard(battle, previous.cardIds);
+    const name = card ? describeCard(card, registry) : '「无懈可击」';
+    return `${seatOf(battle, previous.ids[0]).nickname} 打出的${name}（针对${description}）`;
+  }
+  return description;
+}
+
 function useHook(battle: Battle, registry: Registry, frame: EventFrame, ref: HookRef) {
   const hook = applicableHook(battle, registry, frame.event, ref);
   if (!hook || frame.cancelled) return;
@@ -378,7 +399,8 @@ export function drain(battle: Battle, mode: ModeDefinition, registry: Registry) 
           return assist?.cardAllowed?.(card.definition) ?? true;
         });
         if (cards.length) ask(battle, { eventId: frame.eventId, playerId: helper, kind: 'respond',
-          text: '是否打出闪，代其他角色响应？', cardIds: cards, canPass: true },
+          text: '是否打出闪，代其他角色响应？', cardIds: cards, canPass: true,
+          wait: { action: '其他玩家响应', ownTitle: '请决定是否代为响应' } },
         { kind: 'assist-response', original: frame.original });
         break;
       }
@@ -396,7 +418,8 @@ export function drain(battle: Battle, mode: ModeDefinition, registry: Registry) 
           break;
         }
         ask(battle, { eventId: frame.eventId, playerId: actor.id, kind: 'respond',
-          text: '请打出杀，或受到 1 点伤害', cardIds: cards, canPass: true },
+          text: '请打出杀，或受到 1 点伤害', cardIds: cards, canPass: true,
+          wait: { action: '响应「决斗」', showPlayer: true, ownTitle: '请响应「决斗」' } },
         { kind: 'duel', targetId: actor.id, duelId: frame.eventId });
         break;
       }
@@ -428,8 +451,10 @@ export function drain(battle: Battle, mode: ModeDefinition, registry: Registry) 
         if (actor.eliminated) break;
         const cards = responseCards(registry, actor, 'counter');
         if (!cards.length) break;
+        const context = counterContext(battle, registry, frame);
         ask(battle, { eventId: frame.lastResponseId ?? frame.eventId, playerId, kind: 'respond',
-          text: '使用无懈可击，或放弃响应', cardIds: cards, canPass: true },
+          text: `是否使用无懈可击，响应 ${context}？`, cardIds: cards, canPass: true,
+          wait: { action: `对 ${context} 的响应`, ownTitle: '请决定是否使用无懈可击' } },
         { kind: 'counter', targetId: frame.targetId, counterId: frame.eventId });
         break;
       }
@@ -450,6 +475,7 @@ export function drain(battle: Battle, mode: ModeDefinition, registry: Registry) 
           ask(battle, {
             eventId: frame.eventId, playerId: actor.id, kind: 'rescue',
             text: `救援 ${target.nickname}，或放弃响应`, cardIds: responseCards(registry, actor, 'rescue'), canPass: true,
+            wait: { action: `决定是否救援 ${target.nickname}`, showPlayer: true, ownTitle: `请决定是否救援 ${target.nickname}` },
           }, { kind: 'rescue', targetId: target.id });
         }
         break;

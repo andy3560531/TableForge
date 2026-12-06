@@ -210,6 +210,16 @@ export const mountRoom: GameRoom = target => {
       void sound.play().catch(cleanup);
     }
   });
+  const recoverySounds = createVoiceTracker<NonNullable<BattleView['recoverySounds']>[number]>(() => {
+    if (!voiceAsset) return;
+    const sound = new Audio(voiceAsset('three-kingdoms-duel.effect.recover.mp3'));
+    sound.volume = audioSettings.get().effects / 100;
+    voiceAudio.add(sound);
+    const cleanup = () => voiceAudio.delete(sound);
+    sound.onended = cleanup;
+    sound.onerror = cleanup;
+    void sound.play().catch(cleanup);
+  });
   return {
     update(props) {
       const { room, game, player, connected, controls, message } = props;
@@ -253,16 +263,19 @@ export const mountRoom: GameRoom = target => {
         voices.update(voiceMatch, (room.view as BattleView).cardVoices ?? []);
         skills.update(voiceMatch, (room.view as BattleView).skillVoices ?? []);
         damageSounds.update(voiceMatch, (room.view as BattleView).damageSounds ?? []);
+        recoverySounds.update(voiceMatch, (room.view as BattleView).recoverySounds ?? []);
       } else if (voiceMatch) {
         if (room.lastResult) {
           voices.update(voiceMatch, (room.lastResult as BattleView).cardVoices ?? []);
           skills.update(voiceMatch, (room.lastResult as BattleView).skillVoices ?? []);
           damageSounds.update(voiceMatch, (room.lastResult as BattleView).damageSounds ?? []);
+          recoverySounds.update(voiceMatch, (room.lastResult as BattleView).recoverySounds ?? []);
         }
         voiceMatch = null;
         voices.reset();
         skills.reset();
         damageSounds.reset();
+        recoverySounds.reset();
       }
       body.classList.toggle('at-table', playing);
       if (playing) {
@@ -290,6 +303,6 @@ export const mountRoom: GameRoom = target => {
       body.replaceChildren(header, content);
       last = key;
     },
-    dispose() { music.dispose(); for (const sound of voiceAudio) sound.pause(); voiceAudio.clear(); voices.reset(); skills.reset(); damageSounds.reset(); if (cardFont) document.fonts.delete(cardFont); if (uiFont) document.fonts.delete(uiFont); drafts.clear(); table.reset(); root.replaceChildren(); },
+    dispose() { music.dispose(); for (const sound of voiceAudio) sound.pause(); voiceAudio.clear(); voices.reset(); skills.reset(); damageSounds.reset(); recoverySounds.reset(); if (cardFont) document.fonts.delete(cardFont); if (uiFont) document.fonts.delete(uiFont); drafts.clear(); table.reset(); root.replaceChildren(); },
   };
 };

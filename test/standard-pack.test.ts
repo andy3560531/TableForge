@@ -81,7 +81,12 @@ test('standard dodge cancels an attack even when damage was increased', () => {
   applyAction(battle, mode, registry, 'a', { type: 'play-card', turn: 1, cardId: sha.id, targetId: 'b' });
   assert.ok(battle.log.some(line => line.includes('使用杀，目标为 b。')));
   const choice = waitingChoice(battle)!.choice;
+  const attacker = rules.view(battle as unknown as Json, 'a') as unknown as BattleView;
+  const defender = rules.view(battle as unknown as Json, 'b') as unknown as BattleView;
+  assert.deepEqual(attacker.waiting, { title: '等待 b 响应「杀」', own: false });
+  assert.deepEqual(defender.waiting, { title: '请响应「杀」', detail: '请响应攻击，或放弃响应', own: true });
   applyAction(battle, mode, registry, 'b', { type: 'choose', turn: 1, choiceId: choice.id, selection: 'card', cardId: shan.id });
+  assert.equal((rules.view(battle as unknown as Json, 'a') as unknown as BattleView).waiting, null);
   assert.equal(battle.seats[1].hp, 4);
   assert.equal(battle.history.some(entry => entry.type === 'damage'), false);
 });
@@ -180,6 +185,29 @@ test('zone selection logs reveal stolen hand cards only to the two involved play
   }
 });
 
+test('counter prompt exposes the public trick context without revealing the responder to observers', () => {
+  const mode = { ...duel, openingHand: 0, firstTurnDraw: 0, firstPlayer: () => 'a', result: () => null,
+    pool: { ...standardPool, entries: [
+      { id: 'standard-guohe', suit: 'heart' as const, rank: 3, defaultCount: 1 },
+      { id: 'standard-wuxie', defaultCount: 1 }, { id: 'standard-sha', defaultCount: 1 },
+    ] },
+    setup(players: Parameters<typeof duel.setup>[0], definitions: typeof registry) {
+      return players.map(player => createSeat(player, definitions.heroes.get('frontier-captain')!, ''));
+    } };
+  const players = [{ id: 'a', nickname: '出牌者' }, { id: 'b', nickname: '响应者' }, { id: 'c', nickname: '目标' }];
+  const battle = createBattle(mode, registry, players, { cardCounts: { 'standard-guohe': 1, 'standard-wuxie': 1, 'standard-sha': 1 } }, 0);
+  const give = (definition: string, playerId: string) => moveCard(battle, battle.deck.find(card => card.definition === definition)!.id, { kind: 'hand', playerId });
+  const trick = give('standard-guohe', 'a');
+  give('standard-wuxie', 'b');
+  give('standard-sha', 'c');
+  applyAction(battle, mode, registry, 'a', { type: 'play-card', turn: 1, cardId: trick.id, targetId: 'c' });
+  const responder = rules.view(battle as unknown as Json, 'b') as unknown as BattleView;
+  const observer = rules.view(battle as unknown as Json, 'c') as unknown as BattleView;
+  assert.equal(responder.waiting?.detail, '是否使用无懈可击，响应 出牌者 使用的「♥3」过河拆桥（目标：目标）？');
+  assert.equal(observer.waiting?.title, '等待对 出牌者 使用的「♥3」过河拆桥（目标：目标） 的响应');
+  assert.ok(!JSON.stringify(observer.waiting).includes('响应者'));
+});
+
 test('duel alternates sha responses and damages the first player unable to respond', () => {
   const mode = { ...duel, openingHand: 0, firstTurnDraw: 0, firstPlayer: () => 'a',
     pool: { ...standardPool, entries: [{ id: 'standard-sha', defaultCount: 1 }, { id: 'standard-juedou', defaultCount: 1 }] },
@@ -218,6 +246,11 @@ test('harvest reveal is serialized, honors a countered target and discards the u
   };
   applyAction(battle, mode, registry, 'a', { type: 'play-card', turn: 1, cardId: wugu.id, targetIds: ['a', 'b', 'c'] });
   assert.equal(waitingChoice(battle)!.choice.playerId, 'b');
+  const waitingObserver = rules.view(battle as unknown as Json, 'a') as unknown as BattleView;
+  const waitingResponder = rules.view(battle as unknown as Json, 'b') as unknown as BattleView;
+  assert.equal(waitingObserver.sharedCards?.length, 3);
+  assert.deepEqual(waitingObserver.waiting, { title: '等待对 a 使用的「♥4」五谷丰登（目标：a） 的响应', own: false });
+  assert.deepEqual(waitingResponder.waiting, { title: '请决定是否使用无懈可击', detail: '是否使用无懈可击，响应 a 使用的「♥4」五谷丰登（目标：a）？', own: true });
   choose('b', counter.id);
   assert.ok(battle.log.includes('b 打出「♣Q」无懈可击，解除 a 的「♥4」五谷丰登效果。'));
   battle = JSON.parse(JSON.stringify(battle));

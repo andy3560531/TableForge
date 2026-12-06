@@ -98,5 +98,6 @@
   "three-kingdoms-duel.effect.damage": "audio/effect/three-kingdoms-duel.effect.damage.mp3",
   "three-kingdoms-duel.effect.damage-heavy": "audio/effect/three-kingdoms-duel.effect.damage-heavy.mp3",
   "three-kingdoms-duel.effect.damage-male": "audio/effect/three-kingdoms-duel.effect.damage-male.mp3",
-  "three-kingdoms-duel.effect.damage-female": "audio/effect/three-kingdoms-duel.effect.damage-female.mp3"
+  "three-kingdoms-duel.effect.damage-female": "audio/effect/three-kingdoms-duel.effect.damage-female.mp3",
+  "three-kingdoms-duel.effect.recover": "audio/effect/three-kingdoms-duel.effect.recover.mp3"
 }

@@ -105,6 +105,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       ask(battle, {
         eventId: id, playerId: target!.id, kind: 'respond',
         text: `请打出${window === 'sha' ? '杀' : '闪'}，或受到伤害`, cardIds: cards, canPass: true,
+        wait: { action: `响应「${label}」`, showPlayer: true, ownTitle: `请响应「${label}」` },
       }, { kind: 'respond-or-damage', damage });
       break;
     }
@@ -118,6 +119,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       ask(battle, {
         eventId: id, playerId: target!.id, kind: 'respond', text: '请响应攻击，或放弃响应',
         cardIds: responseCards(registry, target!, 'attack'), canPass: true, attack: damage,
+        wait: { action: `响应「${event.label}」`, showPlayer: true, ownTitle: `请响应「${event.label}」` },
       }, { kind: 'attack', damage });
       break;
     }
@@ -181,6 +183,11 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
     case 'heal': {
       if (target!.eliminated) break;
       const gain = Math.min(Math.max(0, event.amount), target!.maxHp - target!.hp);
+      if (gain > 0) {
+        const sounds = battle.recoverySounds ??= [];
+        sounds.push({ seq: battle.recoverySoundSeq = (battle.recoverySoundSeq ?? 0) + 1 });
+        if (sounds.length > 64) sounds.splice(0, sounds.length - 64);
+      }
       if (frame.skillLogGroup && gain !== event.amount) (battle.interruptedSkillLogs ??= {})[frame.skillLogGroup] = true;
       target!.hp += gain;
       if (event.label && !frame.skillCause) { const card = findPublicCard(battle, event.originMaterialIds); logPlayers(battle, [{ playerId: target!.id }, ` 使用${card ? describeCard(card, registry, event.label) : `「${event.label}」`}，回复 ${gain} 点体力。`]); }
@@ -225,7 +232,8 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
         return { id: optionId, label: `${suits[card.suit ?? ''] ?? ''}${card.rank ?? ''} ${getCard(card.definition, registry.cards).label}`.trim() };
       });
       ask(battle, { eventId: id, playerId: target!.id, kind: 'shared-card', text: '请选择一张展示的牌获得',
-        cardIds: options.map(option => option.id), options, canPass: false },
+        cardIds: options.map(option => option.id), options, canPass: false,
+        wait: { action: '选择展示的牌', showPlayer: true, ownTitle: '请选择展示的牌' } },
       { kind: 'zone-card', sourceId: target!.id, destination: 'hand', cards });
       break;
     }
@@ -243,7 +251,8 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
         return { id: optionId, label: seatOf(battle, playerId).nickname };
       });
       ask(battle, { eventId: id, playerId: source.id, kind: 'select-player', text: '选择被杀的角色',
-        cardIds: options.map(option => option.id), options, canPass: false },
+        cardIds: options.map(option => option.id), options, canPass: false,
+        wait: { action: '选择目标', showPlayer: true, ownTitle: '请选择目标' } },
       { kind: 'force-target', sourceId: source.id, actorId: actor.id, players });
       break;
     }
@@ -263,7 +272,8 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
         break;
       }
       ask(battle, { eventId: id, playerId: actor.id, kind: 'forced-attack',
-        text: `对 ${target!.nickname} 使用杀，或交出武器`, cardIds: cards, canPass: true },
+        text: `对 ${target!.nickname} 使用杀，或交出武器`, cardIds: cards, canPass: true,
+        wait: { action: '响应借刀杀人', showPlayer: true, ownTitle: '请响应借刀杀人' } },
       { kind: 'force-attack', sourceId: source.id, actorId: actor.id, targetId: target!.id });
       break;
     }
@@ -286,6 +296,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       ask(battle, { eventId: id, playerId: event.sourceId, kind: 'zone-card',
         text: event.destination === 'discard' ? '请选择一张牌弃置' : '请选择一张牌获得',
         cardIds: options.map(option => option.id), options, canPass: false,
+        wait: { action: '选择一张牌', showPlayer: true, ownTitle: '请选择一张牌' },
       }, { kind: 'zone-card', sourceId: event.sourceId, targetId: event.targetId, destination: event.destination, cards });
       break;
     }
@@ -335,6 +346,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
         ask(battle, {
           eventId: id, playerId: target!.id, kind: 'discard', text: `请选择 ${count} 张手牌弃置`, count,
           cardIds: target!.hand.map(card => card.id), canPass: false,
+          wait: { action: `弃置 ${count} 张牌`, showPlayer: true, ownTitle: `请弃置 ${count} 张牌` },
         }, { kind: 'discard', targetId: target!.id });
       }
       break;

@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { waitingView } from '../plugins/three-kingdoms-duel/waiting-view.ts';
+import type { Battle, Choice } from '../plugins/three-kingdoms-duel/model.ts';
+
+const seats = [{ id: 'a', nickname: '甲' }, { id: 'b', nickname: '乙' }] as Battle['seats'];
+const base: Choice = { id: 'choice-1', eventId: 'event-1', playerId: 'a', kind: 'trigger', text: '秘密技能？', cardIds: ['private-card'], canPass: true };
+
+test('waiting descriptions default to private and may explicitly reveal a public actor', () => {
+  assert.deepEqual(waitingView(base, 'b', seats), { title: '等待玩家完成操作', own: false });
+  assert.deepEqual(waitingView(base, 'a', seats), { title: '请完成当前操作', detail: '秘密技能？', own: true });
+  const rescue = { ...base, text: '救援 乙，或放弃响应', wait: { action: '决定是否救援 乙', showPlayer: true, ownTitle: '请决定是否救援 乙' } };
+  assert.deepEqual(waitingView(rescue, 'b', seats), { title: '等待 甲 决定是否救援 乙', own: false });
+  assert.equal(waitingView(undefined, 'a', seats), null);
+});

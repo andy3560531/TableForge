@@ -276,6 +276,16 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       const paused = !props.connected || props.room.phase === 'paused';
       const response = battle.pendingAttack;
       const choice = battle.choice;
+      const waitingInfo = paused ? { title: '对局暂停，等待玩家重连', own: false }
+        : finished ? null : battle.waiting;
+      const renderWaiting = () => {
+        if (!waitingInfo) return null;
+        const waiting = el('div', 'duel-waiting' + (waitingInfo.own ? ' own' : ''));
+        waiting.setAttribute('role', 'status');
+        waiting.append(el('strong', '', waitingInfo.title));
+        if ('detail' in waitingInfo && waitingInfo.detail && waitingInfo.detail !== waitingInfo.title) waiting.append(el('span', '', waitingInfo.detail));
+        return waiting;
+      };
       const ownChoice = !finished && !paused ? choice?.own ?? null : null;
       const isMyTurn = !finished && !paused && !choice && !battle.heroSelection && battle.phase === 'play' && active.id === self.id;
       const nextChoiceId = ownChoice?.id ?? null;
@@ -414,6 +424,8 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           cards.append(tile);
         }
         picker.append(cards);
+        const waiting = renderWaiting();
+        if (waiting) picker.append(waiting);
         table.append(picker);
       }
 
@@ -488,6 +500,10 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       } else if (response) center.append(el('div', 'duel-last-card', response.label),
         el('span', '', `待结算伤害 ${response.damage}`));
       else center.append(el('span', 'duel-center-mark', '烽'), el('span', '', '交锋区'));
+      if (!battle.sharedCards?.length) {
+        const waiting = renderWaiting();
+        if (waiting) center.append(waiting);
+      }
       field.append(pile('牌堆', battle.deckCount, 'draw'), center, pile('弃牌', battle.discardCount, 'discard'));
       stage.append(field);
       table.append(stage);

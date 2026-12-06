@@ -204,6 +204,8 @@ export type Choice = {
   options?: { id: string; label: string }[];
   canPass: boolean;
   attack?: Damage;
+  /** Public wording is independent of the private choice and may hide the actor. */
+  wait?: { action: string; showPlayer?: boolean; ownTitle?: string };
 };
 export type Selection = { kind: 'card'; cardId: string } | { kind: 'cards'; cardIds: string[] } | { kind: 'accept' } | { kind: 'pass' };
 export type HookRef = SkillRef & { hookIndex: number };
@@ -287,6 +289,8 @@ export type Battle = {
   skillVoiceSeq?: number;
   damageSounds?: { seq: number; amount: number; gender: 'male' | 'female' }[];
   damageSoundSeq?: number;
+  recoverySounds?: { seq: number }[];
+  recoverySoundSeq?: number;
   shaUseTurn?: number;
   shaUseCount?: number;
   history: HistoryEntry[];
@@ -310,10 +314,12 @@ export type BattleView = {
     kind: Choice['kind'] | 'waiting';
     own: (Pick<Choice, 'id' | 'text' | 'cardIds' | 'canPass' | 'options' | 'count'> & { targetId?: string }) | null;
   } | null;
+  waiting?: { title: string; detail?: string; own: boolean } | null;
   deckCount: number; discardCount: number; log: string[]; logTimes?: string[]; logEpochs?: (number | null)[]; logIdentities?: Record<string, string>; logPlayers?: { start: number; length: number; playerId: string }[][]; logGroups?: string[]; logCatalog?: { cards: string[]; skills: string[] };
   cardVoices?: { seq: number; definitionId: string; gender: 'male' | 'female' }[];
   skillVoices?: { seq: number; skillId: string; variants: number }[];
   damageSounds?: { seq: number; amount: number; gender: 'male' | 'female' }[];
+  recoverySounds?: { seq: number }[];
   discardTop?: NonNullable<BattleView['processingCards']>[number] | null;
   discardCards?: NonNullable<BattleView['processingCards']>;
   revealedCards?: { label: string; suit?: string; rank?: number }[];

@@ -11,6 +11,7 @@ import type { Battle, BattleView, Card } from './model.ts';
 import { getMode } from './modes/index.ts';
 import { registry } from './registry.ts';
 import { passiveAction } from './bot/passive.ts';
+import { waitingView } from './waiting-view.ts';
 
 function timestampLogs(battle: Battle) {
   const times = battle.logTimes ??= [];
@@ -88,6 +89,7 @@ const rules: GameRules = {
       cardVoices: battle.cardVoices ?? [],
       skillVoices: battle.skillVoices ?? [],
       damageSounds: battle.damageSounds ?? [],
+      recoverySounds: battle.recoverySounds ?? [],
       logCatalog: { cards: [...new Set([...registry.cards.values()].map(card => card.label))], skills: [...new Set([...registry.skills.values()].map(skill => skill.label))] },
       processingCards: battle.processing.filter(card => !sharedIds.has(card.id)).map(publicCard),
       ...(ownChoice?.kind === 'zone-card' && resume?.kind === 'zone-card' ? {
@@ -123,6 +125,11 @@ const rules: GameRules = {
           ...(ownChoice.options ? { options: ownChoice.options } : {}),
         } : null,
       } : null,
+      waiting: battle.heroSelection ? {
+        title: battle.heroSelection.pendingIds[0] === playerId ? '请选择武将'
+          : `等待 ${battle.seats.find(seat => seat.id === battle.heroSelection!.pendingIds[0])?.nickname ?? '玩家'} 选择武将`,
+        own: battle.heroSelection.pendingIds[0] === playerId,
+      } : waitingView(waiting, playerId, battle.seats),
       seats: battle.seats.map(seat => ({
         id: seat.id, nickname: seat.nickname, hero: registry.heroes.get(seat.heroId)!.label, heroId: seat.heroId,
         identity: (mode.identityVisible?.(seat, playerId, battle) ?? true) ? seat.identity : '未知',
