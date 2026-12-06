@@ -13,7 +13,7 @@ export const kurou: SkillDefinition = {
 
 export const paoxiao: SkillDefinition = {
   id: 'standard-paoxiao', label: '咆哮', audioVariants: 2,
-  hooks: [{ on: 'use-card', timing: 'after', scope: 'source', priority: 10, audioGroup: 'extra-sha', when: extraSha, run: () => ({}) }],
+  hooks: [{ on: 'use-card', timing: 'before', scope: 'source', priority: 10, audioGroup: 'extra-sha', when: extraSha, run: () => ({}) }],
   modifiers: {
     useLimit(value, query, owner) {
       return query.playerId === owner.ownerId && query.definitionId === 'standard-sha' ? Infinity : value;

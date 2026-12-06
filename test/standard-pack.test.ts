@@ -21,6 +21,33 @@ test('standard pool retains distinct physical card suits and ranks', () => {
   assert.equal(new Set(deck.map(card => card.id)).size, deck.length);
 });
 
+test('wuzhong emits draw flights when it resolves during the play phase', () => {
+  const mode = { ...duel, openingHand: 0, firstTurnDraw: 0, firstPlayer: () => 'a', result: () => null,
+    pool: { ...standardPool, entries: [{ id: 'standard-wuzhong', defaultCount: 1 }, { id: 'standard-sha', defaultCount: 3 }] } };
+  const battle = createBattle(mode, registry, [{ id: 'a', nickname: 'a' }, { id: 'b', nickname: 'b' }],
+    { cardCounts: { 'standard-wuzhong': 1, 'standard-sha': 3 } }, 0);
+  const trick = battle.deck.find(card => card.definition === 'standard-wuzhong')!;
+  moveCard(battle, trick.id, { kind: 'hand', playerId: 'a' });
+  const before = battle.zoneFlightSeq ?? 0;
+  applyAction(battle, mode, registry, 'a', { type: 'play-card', turn: 1, cardId: trick.id, targetId: 'a' });
+  const draws = (battle.zoneFlights ?? []).filter(flight => flight.seq > before && flight.from.kind === 'deck' && flight.to.kind === 'hand');
+  assert.equal(draws.length, 2);
+  assert.ok(draws.every(flight => flight.to.kind === 'hand' && flight.to.playerId === 'a'));
+});
+
+test('discard flights only record publicly processing cards moved to discard', () => {
+  const battle = createBattle(duel, registry, [{ id: 'a', nickname: 'a' }, { id: 'b', nickname: 'b' }], defaultPool(duel.pool), 0);
+  const hidden = battle.seats[0].hand[0];
+  moveCard(battle, hidden.id, { kind: 'discard' });
+  assert.equal(battle.discardFlights?.length ?? 0, 0);
+  const publicCard = battle.seats[0].hand[0];
+  moveCard(battle, publicCard.id, { kind: 'processing' });
+  moveCard(battle, publicCard.id, { kind: 'discard' });
+  assert.deepEqual(battle.discardFlights?.map(flight => flight.card.id), [publicCard.id]);
+  const view = rules.view(battle as unknown as Json, 'b') as unknown as BattleView;
+  assert.deepEqual(view.discardFlights?.map(flight => flight.card.id), [publicCard.id]);
+});
+
 test('crossbow removes attack count restriction only for its owner', () => {
   const mode = { ...duel, pool: standardPool };
   const battle = createBattle(mode, registry, [{ id: 'a', nickname: 'a' }, { id: 'b', nickname: 'b' }], defaultPool(standardPool), 0);
@@ -109,6 +136,11 @@ test('played and response cards emit public voice events with the acting hero ge
     { seq: 1, definitionId: 'standard-sha', gender: 'male' },
     { seq: 2, definitionId: 'standard-shan', gender: 'female' },
   ]);
+  assert.deepEqual(battle.cardFlights?.map(flight => [flight.seq, flight.playerId, flight.card.id, flight.card.definitionId]), [
+    [1, 'a', sha.id, 'standard-sha'], [2, 'b', shan.id, 'standard-shan'],
+  ]);
+  assert.ok(battle.cardFlights?.every(flight => !battle.processing.some(card => card.id === flight.card.id)));
+  assert.deepEqual(battle.discardFlights?.map(flight => [flight.seq, flight.card.id]), [[1, shan.id], [2, sha.id]]);
 });
 
 test('steal uses choice-scoped opaque identifiers and moves the selected hidden card', () => {
@@ -259,6 +291,7 @@ test('harvest reveal is serialized, honors a countered target and discards the u
   assert.equal(first.playerId, 'b');
   assert.equal(first.options?.length, 3);
   choose('b', first.options![0].id);
+  assert.ok(battle.zoneFlights?.some(flight => flight.from.kind === 'processing' && flight.to.kind === 'hand' && flight.to.playerId === 'b'));
   assert.ok(battle.log.includes('b 选择并获取了「♠2」杀。'));
   const second = waitingChoice(battle)!.choice;
   assert.equal(second.playerId, 'c');

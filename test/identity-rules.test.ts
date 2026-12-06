@@ -127,6 +127,24 @@ test('extra sha plays one skill voice, preferring paoxiao over crossbow', () => 
   }
 });
 
+test('paoxiao triggers before the second sha waits for its target to respond', () => {
+  const mode = { ...duel, openingHand: 0, firstTurnDraw: 0, firstPlayer: () => 'a', result: () => null,
+    pool: { ...standardPool, entries: [{ id: 'standard-sha', defaultCount: 2 }, { id: 'standard-shan', defaultCount: 1 }] },
+    setup(ps: typeof players, r: typeof registry) { return ps.map((p, index) => createSeat(p, r.heroes.get(index ? 'frontier-captain' : 'standard-zhangfei')!, '')); } };
+  const battle = createBattle(mode, registry, players.slice(0, 2), { cardCounts: { 'standard-sha': 2, 'standard-shan': 1 } }, 0);
+  const shan = battle.deck.find(card => card.definition === 'standard-shan')!;
+  moveCard(battle, shan.id, { kind: 'hand', playerId: 'b' });
+  for (let i = 0; i < 2; i++) {
+    const sha = battle.deck.find(card => card.definition === 'standard-sha')!;
+    moveCard(battle, sha.id, { kind: 'hand', playerId: 'a' });
+    applyAction(battle, mode, registry, 'a', { type: 'play-card', turn: 1, cardId: sha.id, targetId: 'b' });
+    const choice = waitingChoice(battle)!.choice;
+    assert.equal(choice.playerId, 'b');
+    assert.deepEqual(battle.skillVoices?.map(voice => voice.skillId) ?? [], i === 0 ? [] : ['standard-paoxiao']);
+    applyAction(battle, mode, registry, 'b', { type: 'choose', turn: 1, choiceId: choice.id, selection: 'pass' });
+  }
+});
+
 test('jianxiong optionally gains the damage card only while it is in processing', () => {
   const mode = { ...duel, pool: { ...duel.pool, entries: [...duel.pool.entries, { id: 'standard-shan', defaultCount: 2 }] }, setup(ps: typeof players, r: typeof registry) {
     return ps.map((p, index) => createSeat(p, r.heroes.get(index ? 'standard-caocao' : 'frontier-captain')!, ''));

@@ -20,6 +20,17 @@ function cardVoice(battle: Battle, registry: Registry, playerId: string, definit
   if (voices.length > 64) voices.splice(0, voices.length - 64);
 }
 
+function cardFlight(battle: Battle, registry: Registry, playerId: string, definitionId: string, materialIds: readonly string[], eventId: string) {
+  const definition = getCard(definitionId, registry.cards);
+  const material = findPublicCard(battle, materialIds);
+  const flights = battle.cardFlights ??= [];
+  flights.push({ seq: battle.cardFlightSeq = (battle.cardFlightSeq ?? 0) + 1, playerId, card: {
+    id: material?.id ?? eventId, label: definition.label, definitionId, description: definition.description, category: definition.category,
+    ...(material?.suit ? { suit: material.suit } : {}), ...(material?.rank !== undefined ? { rank: material.rank } : {}),
+  } });
+  if (flights.length > 64) flights.splice(0, flights.length - 64);
+}
+
 export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Registry, frame: EventFrame) {
   const { event, id } = frame;
   const target = 'targetId' in event ? seatOf(battle, event.targetId) : null;
@@ -58,6 +69,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       parts.push('。');
       logPlayers(battle, parts);
       cardVoice(battle, registry, source.id, event.card.definitionId);
+      cardFlight(battle, registry, source.id, event.card.definitionId, event.card.materialIds, id);
       if (event.card.definitionId === 'standard-sha' && battle.phase === 'play' && battle.activeId === source.id) {
         if (battle.shaUseTurn !== battle.turn) { battle.shaUseTurn = battle.turn; battle.shaUseCount = 0; }
         battle.shaUseCount = (battle.shaUseCount ?? 0) + 1;
@@ -153,6 +165,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
         logPlayers(battle, [{ playerId: event.playerId }, ` 打出${responseName}，解除 `, { playerId: affectedPlayer }, ` 的${affectedLabel}效果。`]);
       } else logPlayers(battle, [{ playerId: event.playerId }, ` 打出${responseName}。`]);
       cardVoice(battle, registry, event.playerId, event.definitionId);
+      cardFlight(battle, registry, event.playerId, event.definitionId, [event.cardId], id);
       record(battle, { type: 'responded', eventId: id, ids: [event.playerId], cardIds: [event.cardId] });
       break;
     }

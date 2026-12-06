@@ -51,6 +51,8 @@ export function cardZoneOf(battle: Battle, id: string): CardZone | null {
 export function moveCard(battle: Battle, id: string, to: CardZone): Card {
   const owner = 'playerId' in to ? seatOf(battle, to.playerId) : null;
   if (to.kind === 'equipment' && owner!.equipment[to.slot]) throw new Error('装备槽已占用');
+  const from = cardZoneOf(battle, id);
+  const processingCard = to.kind === 'discard' ? battle.processing.find(card => card.id === id) : undefined;
   let card = takeFrom(battle.deck, id) ?? takeFrom(battle.discard, id) ?? takeFrom(battle.processing, id);
   for (const seat of battle.seats) {
     if (card) break;
@@ -68,6 +70,18 @@ export function moveCard(battle: Battle, id: string, to: CardZone): Card {
     if (index >= 0) card = seat.judgments.splice(index, 1)[0].card;
   }
   if (!card) throw new Error('牌不在对局中');
+  if (from && ((from.kind === 'processing' && (to.kind === 'equipment' || to.kind === 'judgment' || to.kind === 'hand')) ||
+      (to.kind === 'hand' && (from.kind === 'deck' || from.kind === 'equipment' || from.kind === 'judgment' ||
+        (from.kind === 'hand' && from.playerId !== to.playerId))))) {
+    const flights = battle.zoneFlights ??= [];
+    flights.push({ seq: battle.zoneFlightSeq = (battle.zoneFlightSeq ?? 0) + 1, card: { ...card }, from: { ...from }, to: { ...to } });
+    if (flights.length > 64) flights.splice(0, flights.length - 64);
+  }
+  if (processingCard) {
+    const flights = battle.discardFlights ??= [];
+    flights.push({ seq: battle.discardFlightSeq = (battle.discardFlightSeq ?? 0) + 1, card: { ...processingCard } });
+    if (flights.length > 64) flights.splice(0, flights.length - 64);
+  }
   switch (to.kind) {
     case 'hand': owner!.hand.push(card); break;
     case 'equipment': owner!.equipment[to.slot] = card; break;

@@ -156,7 +156,10 @@ export const mountRoom: GameRoom = target => {
   const uiStyle = element('link');
   uiStyle.rel = 'stylesheet';
   const body = element('article');
-  root.replaceChildren(style, customStyle, playerStyle, lifeStyle, uiStyle, body);
+  const playLayer = element('div');
+  playLayer.className = 'duel-play-layer';
+  playLayer.setAttribute('aria-hidden', 'true');
+  root.replaceChildren(style, customStyle, playerStyle, lifeStyle, uiStyle, body, playLayer);
   let last = '';
   let savedPool = '';
   let fontUrl = '';
@@ -175,7 +178,7 @@ export const mountRoom: GameRoom = target => {
     for (const sound of voiceAudio) sound.volume = settings.effects / 100;
   });
   musicAudio.volume = audioSettings.get().bgm / 100;
-  const table = createBattleTable(audioSettings);
+  const table = createBattleTable(audioSettings, playLayer);
   const music = createBackgroundMusic(musicAudio, document);
   const voices = createCardVoices(voice => {
     if (!voiceAsset) return;

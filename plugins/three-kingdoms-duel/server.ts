@@ -87,6 +87,13 @@ const rules: GameRules = {
       impact: battle.impact, impactSeq: battle.impactSeq, optionalDiscard: mode.discard.kind === 'optional-one',
       deckCount: battle.deck.length, discardCount: battle.discard.length, discardCards: battle.discard.map(publicCard), discardTop: battle.discard.length ? publicCard(battle.discard[battle.discard.length - 1]) : null, log: logs, logTimes: battle.logTimes ?? [], logEpochs: battle.logEpochs ?? [], logIdentities: battle.logIdentities ?? {}, logPlayers, logGroups,
       cardVoices: battle.cardVoices ?? [],
+      cardFlights: battle.cardFlights ?? [],
+      discardFlights: (battle.discardFlights ?? []).map(flight => ({ seq: flight.seq, card: publicCard(flight.card) })),
+      zoneFlights: (battle.zoneFlights ?? []).map(flight => ({ seq: flight.seq, from: flight.from, to: flight.to,
+        ...((flight.from.kind === 'processing' || flight.from.kind === 'equipment' || flight.from.kind === 'judgment' ||
+          (flight.from.kind === 'hand' && flight.from.playerId === playerId) ||
+          (flight.to.kind === 'hand' && flight.to.playerId === playerId)) ? { card: publicCard(flight.card) } : {}),
+      })),
       skillVoices: battle.skillVoices ?? [],
       damageSounds: battle.damageSounds ?? [],
       recoverySounds: battle.recoverySounds ?? [],

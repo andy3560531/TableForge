@@ -10,6 +10,10 @@ export type Card = {
 };
 export type Equipment = { weapon: Card | null; armor: Card | null; accessory1: Card | null; accessory2: Card | null };
 export type JudgmentCard = { card: Card; ruleId: string };
+export type PublicCard = { id: string; label: string; definitionId: string; description: string; category: CardDefinition['category']; suit?: string; rank?: number };
+export type CardFlight = { seq: number; playerId: string; card: PublicCard };
+export type DiscardFlight = { seq: number; card: Card };
+export type ZoneFlight = { seq: number; card: Card; from: CardZone; to: CardZone };
 export type Seat = Player & {
   heroId: string;
   identity: string;
@@ -291,6 +295,12 @@ export type Battle = {
   damageSoundSeq?: number;
   recoverySounds?: { seq: number }[];
   recoverySoundSeq?: number;
+  cardFlights?: CardFlight[];
+  cardFlightSeq?: number;
+  discardFlights?: DiscardFlight[];
+  discardFlightSeq?: number;
+  zoneFlights?: ZoneFlight[];
+  zoneFlightSeq?: number;
   shaUseTurn?: number;
   shaUseCount?: number;
   history: HistoryEntry[];
@@ -320,10 +330,13 @@ export type BattleView = {
   skillVoices?: { seq: number; skillId: string; variants: number }[];
   damageSounds?: { seq: number; amount: number; gender: 'male' | 'female' }[];
   recoverySounds?: { seq: number }[];
+  cardFlights?: CardFlight[];
+  discardFlights?: { seq: number; card: PublicCard }[];
+  zoneFlights?: { seq: number; from: CardZone; to: CardZone; card?: PublicCard }[];
   discardTop?: NonNullable<BattleView['processingCards']>[number] | null;
   discardCards?: NonNullable<BattleView['processingCards']>;
   revealedCards?: { label: string; suit?: string; rank?: number }[];
-  processingCards?: { id: string; label: string; definitionId: string; description: string; category: CardDefinition['category']; suit?: string; rank?: number }[];
+  processingCards?: PublicCard[];
   sharedCards?: { id: string; label: string; definitionId: string; description: string; category: CardDefinition['category']; suit?: string; rank?: number; optionId?: string }[];
   zoneCards?: { optionId: string; zone: 'hand' | 'equipment' | 'judgment'; card?: NonNullable<BattleView['processingCards']>[number] }[];
   debugCards?: { zone: 'deck' | 'discard'; card: NonNullable<BattleView['processingCards']>[number] }[];
