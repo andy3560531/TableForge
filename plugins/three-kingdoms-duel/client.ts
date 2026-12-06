@@ -4,6 +4,9 @@ import { defaultPool, describeEntry } from './cards/pool.ts';
 import { getMode } from './modes/index.ts';
 import { createBattleTable } from './battle-table.ts';
 import { roomStyle } from './room-style.ts';
+import { createBackgroundMusic } from './background-music.ts';
+import { createCardVoices, createVoiceTracker } from './card-voices.ts';
+import { createAudioSettings } from './audio-settings.ts';
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string) {
   const node = document.createElement(tag);
@@ -161,7 +164,52 @@ export const mountRoom: GameRoom = target => {
   let uiFont: FontFace | null = null;
   let uiFontUrl = '';
   const drafts = new Map<string, CardPoolOptions>();
-  const table = createBattleTable();
+  const musicAudio = new Audio();
+  let voiceAsset: GameRoomProps['asset'] | null = null;
+  let voiceMatch: string | null = null;
+  const voiceAudio = new Set<HTMLAudioElement>();
+  let storage: Storage | null = null;
+  try { storage = localStorage; } catch { /* Settings still work for this session. */ }
+  const audioSettings = createAudioSettings(storage, settings => {
+    musicAudio.volume = settings.bgm / 100;
+    for (const sound of voiceAudio) sound.volume = settings.effects / 100;
+  });
+  musicAudio.volume = audioSettings.get().bgm / 100;
+  const table = createBattleTable(audioSettings);
+  const music = createBackgroundMusic(musicAudio, document);
+  const voices = createCardVoices(voice => {
+    if (!voiceAsset) return;
+    const sound = new Audio(voiceAsset(`three-kingdoms-duel.card.${voice.definitionId}.audio.${voice.gender}.mp3`));
+    sound.volume = audioSettings.get().effects / 100;
+    voiceAudio.add(sound);
+    const cleanup = () => voiceAudio.delete(sound);
+    sound.onended = cleanup;
+    sound.onerror = cleanup;
+    void sound.play().catch(cleanup);
+  });
+  const skills = createVoiceTracker<NonNullable<BattleView['skillVoices']>[number]>(voice => {
+    if (!voiceAsset) return;
+    const variant = (voice.seq - 1) % voice.variants + 1;
+    const sound = new Audio(voiceAsset(`three-kingdoms-duel.skill.${voice.skillId}.audio.${variant}.mp3`));
+    sound.volume = audioSettings.get().effects / 100;
+    voiceAudio.add(sound);
+    const cleanup = () => voiceAudio.delete(sound);
+    sound.onended = cleanup;
+    sound.onerror = cleanup;
+    void sound.play().catch(cleanup);
+  });
+  const damageSounds = createVoiceTracker<NonNullable<BattleView['damageSounds']>[number]>(event => {
+    if (!voiceAsset) return;
+    for (const name of [event.amount > 1 ? 'damage-heavy' : 'damage', `damage-${event.gender}`]) {
+      const sound = new Audio(voiceAsset(`three-kingdoms-duel.effect.${name}.mp3`));
+      sound.volume = audioSettings.get().effects / 100;
+      voiceAudio.add(sound);
+      const cleanup = () => voiceAudio.delete(sound);
+      sound.onended = cleanup;
+      sound.onerror = cleanup;
+      void sound.play().catch(cleanup);
+    }
+  });
   return {
     update(props) {
       const { room, game, player, connected, controls, message } = props;
@@ -198,6 +246,24 @@ export const mountRoom: GameRoom = target => {
       }
       const settingsOpen = body.querySelector<HTMLDetailsElement>('details.room-options')?.open ?? false;
       const playing = room.phase !== 'waiting';
+      music.update(playing, props.asset('three-kingdoms-duel.audio.bg.default.mp3'));
+      voiceAsset = props.asset;
+      if (playing && room.matchId) {
+        voiceMatch = room.matchId;
+        voices.update(voiceMatch, (room.view as BattleView).cardVoices ?? []);
+        skills.update(voiceMatch, (room.view as BattleView).skillVoices ?? []);
+        damageSounds.update(voiceMatch, (room.view as BattleView).damageSounds ?? []);
+      } else if (voiceMatch) {
+        if (room.lastResult) {
+          voices.update(voiceMatch, (room.lastResult as BattleView).cardVoices ?? []);
+          skills.update(voiceMatch, (room.lastResult as BattleView).skillVoices ?? []);
+          damageSounds.update(voiceMatch, (room.lastResult as BattleView).damageSounds ?? []);
+        }
+        voiceMatch = null;
+        voices.reset();
+        skills.reset();
+        damageSounds.reset();
+      }
       body.classList.toggle('at-table', playing);
       if (playing) {
         body.replaceChildren(table.render(props, room.view as BattleView));
@@ -224,6 +290,6 @@ export const mountRoom: GameRoom = target => {
       body.replaceChildren(header, content);
       last = key;
     },
-    dispose() { if (cardFont) document.fonts.delete(cardFont); if (uiFont) document.fonts.delete(uiFont); drafts.clear(); table.reset(); root.replaceChildren(); },
+    dispose() { music.dispose(); for (const sound of voiceAudio) sound.pause(); voiceAudio.clear(); voices.reset(); skills.reset(); damageSounds.reset(); if (cardFont) document.fonts.delete(cardFont); if (uiFont) document.fonts.delete(uiFont); drafts.clear(); table.reset(); root.replaceChildren(); },
   };
 };

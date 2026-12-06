@@ -202,6 +202,7 @@ function safePath(path: string) { const parts = path.split('/'); return parts.le
 function assetId(path: string, gameId?: string) {
   const file = basename(path);
   const id = file.slice(0, -extname(file).length);
+  if (/^audio\/bg\/[a-z0-9][a-z0-9.-]*\.(mp3|ogg)$/.test(path)) return `${gameId ? gameId + '.' : ''}audio.bg.${id}`;
   if (/^image\/skill\/[a-z0-9][a-z0-9.-]*\.(png|jpg|jpeg|webp)$/.test(path)) return `${gameId ? gameId + '.' : ''}skill.${id}.image`;
   if (/^txt\/skill\/[a-z0-9][a-z0-9.-]*\.txt$/.test(path)) return `${gameId ? gameId + '.' : ''}skill.${id}.faq`;
   if (gameId && /^layout\/card\/(card_bg|base_type|trick_type|equipment_type)\.png$/.test(path)) return `${gameId}.layout.card.${id}`;

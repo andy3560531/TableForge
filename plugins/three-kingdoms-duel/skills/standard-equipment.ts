@@ -1,4 +1,5 @@
 import type { SkillDefinition } from '../model.ts';
+import { extraSha } from './extra-sha.ts';
 
 export const fangtianSkill: SkillDefinition = {
   id: 'standard-fangtian', label: '方天画戟',
@@ -14,7 +15,8 @@ export const fangtianSkill: SkillDefinition = {
 };
 
 export const zhugeSkill: SkillDefinition = {
-  id: 'standard-zhuge', label: '诸葛连弩',
+  id: 'standard-zhuge', label: '诸葛连弩', audioVariants: 1,
+  hooks: [{ on: 'use-card', timing: 'after', scope: 'source', audioGroup: 'extra-sha', when: extraSha, run: () => ({}) }],
   modifiers: {
     useLimit(limit, query, owner) {
       return query.playerId === owner.ownerId && query.usageKey === 'attack' ? Number.MAX_SAFE_INTEGER : limit;

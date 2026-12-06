@@ -117,6 +117,11 @@ button.quiet { background: #293b31; color: #ead9ae; border: 1px solid #597060; }
 }
 .duel-menu-panel ol { padding-inline-start: 20px; margin: 8px 0; }
 .duel-menu-panel button { margin: 3px 6px 0 0; }
+.duel-audio-settings { margin: 0 0 10px; padding: 8px 10px 4px; border: 1px solid #806b51; border-radius: 6px; }
+.duel-audio-settings legend { color: #f1d9a8; padding: 0 4px; }
+.duel-audio-setting { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; margin: 4px 0 8px; }
+.duel-audio-setting output { font-variant-numeric: tabular-nums; color: #e7cf9b; }
+.duel-audio-setting input { grid-column: 1 / -1; width: 100%; margin: 0; padding: 0; accent-color: #d4ad69; cursor: pointer; }
 .duel-stage {
   display: grid; grid-template: auto minmax(min-content,1fr) / minmax(0,1fr);
   gap: var(--table-space); min-width: 0; align-content: stretch; padding: var(--table-space);

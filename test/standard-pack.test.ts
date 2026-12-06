@@ -86,6 +86,26 @@ test('standard dodge cancels an attack even when damage was increased', () => {
   assert.equal(battle.history.some(entry => entry.type === 'damage'), false);
 });
 
+test('played and response cards emit public voice events with the acting hero gender', () => {
+  const mode = { ...duel, openingHand: 0, firstTurnDraw: 0, firstPlayer: () => 'a',
+    pool: { ...standardPool, entries: [{ id: 'standard-sha', defaultCount: 1 }, { id: 'standard-shan', defaultCount: 1 }] } };
+  const female = { ...registry.heroes.get('frontier-captain')!, id: 'female-test', gender: 'female' as const };
+  const local = { ...registry, heroes: new Map([...registry.heroes, [female.id, female]]) };
+  const battle = createBattle(mode, local, [{ id: 'a', nickname: 'a' }, { id: 'b', nickname: 'b' }],
+    { cardCounts: { 'standard-sha': 1, 'standard-shan': 1 } }, 0);
+  battle.seats[1].heroId = female.id;
+  const take = (def: string, playerId: string) => moveCard(battle, battle.deck.find(card => card.definition === def)!.id, { kind: 'hand', playerId });
+  const sha = take('standard-sha', 'a');
+  const shan = take('standard-shan', 'b');
+  applyAction(battle, mode, local, 'a', { type: 'play-card', turn: 1, cardId: sha.id, targetId: 'b' });
+  const choice = waitingChoice(battle)!.choice;
+  applyAction(battle, mode, local, 'b', { type: 'choose', turn: 1, choiceId: choice.id, selection: 'card', cardId: shan.id });
+  assert.deepEqual(battle.cardVoices, [
+    { seq: 1, definitionId: 'standard-sha', gender: 'male' },
+    { seq: 2, definitionId: 'standard-shan', gender: 'female' },
+  ]);
+});
+
 test('steal uses choice-scoped opaque identifiers and moves the selected hidden card', () => {
   const mode = { ...duel, openingHand: 0, firstTurnDraw: 0, firstPlayer: () => 'a',
     pool: { ...standardPool, entries: [{ id: 'standard-sha', defaultCount: 1 }, { id: 'standard-shunshou', defaultCount: 1 }] },

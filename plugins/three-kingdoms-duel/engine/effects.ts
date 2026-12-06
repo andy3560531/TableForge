@@ -6,10 +6,18 @@ import { responseCards, targetOptions } from './queries.ts';
 import { recordSkillResult } from './skill-results.ts';
 import { sameSkill, seatOrder, skillsInPlay } from './skills.ts';
 import { cardZoneOf, draw, moveCard, refillDeck, seatOf, shuffle } from './zones.ts';
+import { skillVoice } from './skill-voice.ts';
 
 function withCardOrigin(effects: readonly Effect[], materialIds: readonly string[]): Effect[] {
   return effects.map(effect => effect.type === 'attack' || effect.type === 'damage' || effect.type === 'respond-or-damage' || effect.type === 'heal' || effect.type === 'draw' || effect.type === 'lose-hp'
     ? { ...effect, originMaterialIds: [...materialIds] } : effect);
+}
+
+function cardVoice(battle: Battle, registry: Registry, playerId: string, definitionId: string) {
+  const hero = registry.heroes.get(seatOf(battle, playerId).heroId);
+  const voices = battle.cardVoices ??= [];
+  voices.push({ seq: battle.cardVoiceSeq = (battle.cardVoiceSeq ?? 0) + 1, definitionId, gender: hero?.gender ?? 'male' });
+  if (voices.length > 64) voices.splice(0, voices.length - 64);
 }
 
 export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Registry, frame: EventFrame) {
@@ -49,6 +57,11 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       }
       parts.push('。');
       logPlayers(battle, parts);
+      cardVoice(battle, registry, source.id, event.card.definitionId);
+      if (event.card.definitionId === 'standard-sha' && battle.phase === 'play' && battle.activeId === source.id) {
+        if (battle.shaUseTurn !== battle.turn) { battle.shaUseTurn = battle.turn; battle.shaUseCount = 0; }
+        battle.shaUseCount = (battle.shaUseCount ?? 0) + 1;
+      }
       record(battle, { type: 'played', eventId: id, ids: [source.id, ...event.targetIds], cardIds: event.card.materialIds });
       const first = definition.category === 'attack' || definition.category === 'tactic'
         ? definition.onUse?.(source, event.card, battle, { eventId: id, targetIds: event.targetIds }) ?? [] : [];
@@ -137,6 +150,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
         const affectedPlayer = previous?.ids?.[0] ?? event.targetId;
         logPlayers(battle, [{ playerId: event.playerId }, ` 打出${responseName}，解除 `, { playerId: affectedPlayer }, ` 的${affectedLabel}效果。`]);
       } else logPlayers(battle, [{ playerId: event.playerId }, ` 打出${responseName}。`]);
+      cardVoice(battle, registry, event.playerId, event.definitionId);
       record(battle, { type: 'responded', eventId: id, ids: [event.playerId], cardIds: [event.cardId] });
       break;
     }
@@ -146,6 +160,12 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       const lost = Math.max(0, event.amount);
       target!.hp -= lost;
       if (event.type === 'damage') {
+        if (lost > 0) {
+          const sounds = battle.damageSounds ??= [];
+          sounds.push({ seq: battle.damageSoundSeq = (battle.damageSoundSeq ?? 0) + 1, amount: lost,
+            gender: registry.heroes.get(target!.heroId)?.gender ?? 'male' });
+          if (sounds.length > 64) sounds.splice(0, sounds.length - 64);
+        }
         battle.impact = {
           turn: battle.turn, sourceId: event.sourceId ?? null, targetId: event.targetId, label: event.label, amount: lost,
         };
@@ -393,6 +413,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       const cause = { ownerId: event.owner.ownerId, skillId: event.owner.instance.id, source: { ...event.owner.instance.source } };
       frame.skillLogGroup = id;
       record(battle, { type: 'skill-used', eventId: id, ids: [event.owner.ownerId, ...event.targetIds] });
+      skillVoice(battle, registry, skill.id);
       if (event.owner.instance.source.kind !== 'equipment') {
         (battle.skillLogStarts ??= {})[id] = battle.log.length;
         (battle.skillLogEntries ??= {})[battle.log.length] = id;

@@ -85,6 +85,7 @@ export type Hook = {
   scope: Scope;
   priority?: number;
   optional?: boolean;
+  audioGroup?: string;
   when?(event: ReadonlyEvent, owner: SkillRef, state: ReadonlyBattle): boolean;
   run(event: ReadonlyEvent, owner: SkillRef, state: ReadonlyBattle): SkillOutcome;
 };
@@ -101,6 +102,7 @@ export type Query = {
 export type SkillDefinition = {
   id: string;
   label: string;
+  audioVariants?: number;
   stackable?: boolean;
   responseAssist?: {
     window: ResponseWindow;
@@ -165,7 +167,7 @@ export type JudgmentRule = {
   resolve(card: Readonly<Card>, targetId: string, state: ReadonlyBattle, delayedCardId?: string): readonly Effect[];
   onCounter?(targetId: string, delayedCardId: string, state: ReadonlyBattle): readonly Effect[];
 };
-export type Hero = { id: string; label: string; maxHp: number; faction?: string; defaultSkillIds?: readonly string[] };
+export type Hero = { id: string; label: string; maxHp: number; gender?: 'male' | 'female'; faction?: string; defaultSkillIds?: readonly string[] };
 export type Registry = {
   cards: ReadonlyMap<string, CardDefinition>;
   skills: ReadonlyMap<string, SkillDefinition>;
@@ -216,6 +218,7 @@ export type EventFrame = {
   cancelled: boolean;
   skillCause?: SkillCause;
   skillLogGroup?: string;
+  audioGroups?: string[];
   sharedCardIds?: string[];
 };
 export type RescueFrame = { kind: 'rescue'; eventId: string; targetId: string; responders: string[]; sourceId?: string };
@@ -278,6 +281,14 @@ export type Battle = {
   skillLogEntries?: Record<string, string>;
   skillLogStarts?: Record<string, number>;
   interruptedSkillLogs?: Record<string, true>;
+  cardVoices?: { seq: number; definitionId: string; gender: 'male' | 'female' }[];
+  cardVoiceSeq?: number;
+  skillVoices?: { seq: number; skillId: string; variants: number }[];
+  skillVoiceSeq?: number;
+  damageSounds?: { seq: number; amount: number; gender: 'male' | 'female' }[];
+  damageSoundSeq?: number;
+  shaUseTurn?: number;
+  shaUseCount?: number;
   history: HistoryEntry[];
   frames: Frame[];
   nextId: number;
@@ -300,6 +311,9 @@ export type BattleView = {
     own: (Pick<Choice, 'id' | 'text' | 'cardIds' | 'canPass' | 'options' | 'count'> & { targetId?: string }) | null;
   } | null;
   deckCount: number; discardCount: number; log: string[]; logTimes?: string[]; logEpochs?: (number | null)[]; logIdentities?: Record<string, string>; logPlayers?: { start: number; length: number; playerId: string }[][]; logGroups?: string[]; logCatalog?: { cards: string[]; skills: string[] };
+  cardVoices?: { seq: number; definitionId: string; gender: 'male' | 'female' }[];
+  skillVoices?: { seq: number; skillId: string; variants: number }[];
+  damageSounds?: { seq: number; amount: number; gender: 'male' | 'female' }[];
   discardTop?: NonNullable<BattleView['processingCards']>[number] | null;
   discardCards?: NonNullable<BattleView['processingCards']>;
   revealedCards?: { label: string; suit?: string; rank?: number }[];

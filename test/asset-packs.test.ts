@@ -16,6 +16,18 @@ async function archive(entries: [string, string][]) {
 }
 const manifest = JSON.stringify({ id: 'test-pack', name: '测试素材', version: '1.0.0', gameId: 'game' });
 
+test('background music resolves independently of other default-named assets', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'tableforge-bg-audio-'));
+  try {
+    const packs = new AssetPacks(root, () => ['game']); await packs.load();
+    await packs.install(await archive([['manifest.json', manifest], ['audio/bg/default.mp3', 'music'], ['font/default.ttf', 'font']]));
+    await packs.select('game', 'test-pack');
+    const restored = new AssetPacks(root, () => ['game']); await restored.load();
+    assert.equal(await readFile(restored.resolve('game', 'game.audio.bg.default.mp3')!, 'utf8'), 'music');
+    assert.equal(await readFile(restored.resolve('game', 'game.font.default.ttf')!, 'utf8'), 'font');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('skill image and FAQ with the same filename resolve independently after restart', async () => {
   const root = await mkdtemp(join(tmpdir(), 'tableforge-skill-assets-'));
   try {

@@ -4,6 +4,7 @@ import { arrangeOpponents } from './seat-layout.ts';
 import { elapsedLabel } from './log-time.ts';
 import { healthImage } from './health-display.ts';
 import { displayLogs } from './log-display.ts';
+import type { AudioSetting, AudioSettings } from './audio-settings.ts';
 
 type Seat = BattleView['seats'][number];
 const phases = { prepare: '准备', judge: '判定', draw: '摸牌', play: '出牌', discard: '弃牌', end: '结束' };
@@ -209,7 +210,7 @@ function animateImpact(table: HTMLElement, impact: Impact, panels: ReadonlyMap<s
   };
 }
 
-export function createBattleTable() {
+export function createBattleTable(audio: { get(): AudioSettings; set(name: AudioSetting, value: number): void }) {
   let menuOpen = false;
   let discardOpen = false;
   let logOpen = false;
@@ -672,6 +673,21 @@ export function createBattleTable() {
       menu.open = menuOpen;
       menu.ontoggle = () => { menuOpen = menu.open; };
       const menuPanel = el('div', 'duel-menu-panel');
+      const audioSettings = el('fieldset', 'duel-audio-settings');
+      audioSettings.append(el('legend', '', '声音设置'));
+      for (const [name, label] of [['bgm', '背景音乐'], ['effects', '游戏音效']] as const) {
+        const row = el('label', 'duel-audio-setting');
+        const text = el('span', '', label);
+        const amount = el('output', '', audio.get()[name] + '%');
+        const slider = el('input');
+        slider.type = 'range'; slider.min = '0'; slider.max = '100'; slider.step = '1';
+        slider.value = String(audio.get()[name]);
+        slider.setAttribute('aria-label', label + '音量');
+        slider.oninput = () => { audio.set(name, slider.valueAsNumber); amount.textContent = slider.value + '%'; };
+        row.append(text, amount, slider);
+        audioSettings.append(row);
+      }
+      menuPanel.append(audioSettings);
       if (!finished && props.room.hostId === self.id) {
         menuPanel.append(control('结束本局', props.controls.finish, paused, 'quiet'));
       }

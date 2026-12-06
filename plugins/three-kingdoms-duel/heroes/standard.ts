@@ -1,7 +1,8 @@
 import type { Hero, SkillDefinition } from '../model.ts';
+import { extraSha } from '../skills/extra-sha.ts';
 
 export const kurou: SkillDefinition = {
-  id: 'standard-kurou', label: '苦肉', active: {
+  id: 'standard-kurou', label: '苦肉', audioVariants: 2, active: {
     unlimited: true, targets: { relation: 'self', min: 0, max: 0 },
     use: owner => [
       { type: 'lose-hp', targetId: owner.ownerId, amount: 1 },
@@ -11,7 +12,9 @@ export const kurou: SkillDefinition = {
 };
 
 export const paoxiao: SkillDefinition = {
-  id: 'standard-paoxiao', label: '咆哮', modifiers: {
+  id: 'standard-paoxiao', label: '咆哮', audioVariants: 2,
+  hooks: [{ on: 'use-card', timing: 'after', scope: 'source', priority: 10, audioGroup: 'extra-sha', when: extraSha, run: () => ({}) }],
+  modifiers: {
     useLimit(value, query, owner) {
       return query.playerId === owner.ownerId && query.definitionId === 'standard-sha' ? Infinity : value;
     },
@@ -19,7 +22,7 @@ export const paoxiao: SkillDefinition = {
 };
 
 export const jianxiong: SkillDefinition = {
-  id: 'standard-jianxiong', label: '奸雄', hooks: [{
+  id: 'standard-jianxiong', label: '奸雄', audioVariants: 2, hooks: [{
     on: 'damage', timing: 'after', scope: 'target', optional: true,
     when(event, _owner, battle) {
       return event.type === 'damage' && event.amount > 0 && !!event.originMaterialIds?.length &&
@@ -34,7 +37,7 @@ export const jianxiong: SkillDefinition = {
 };
 
 export const hujia: SkillDefinition = {
-  id: 'standard-hujia', label: '护驾', responseAssist: {
+  id: 'standard-hujia', label: '护驾', audioVariants: 2, responseAssist: {
     window: 'attack',
     canRequest(owner, battle) {
       return battle.seats.some(seat => seat.id === owner.ownerId && seat.identity === '主公' && !seat.eliminated);
@@ -47,7 +50,7 @@ export const hujia: SkillDefinition = {
 };
 
 export const standardHeroes: Hero[] = [
-  { id: 'standard-huanggai', label: '黄盖', faction: 'wu', maxHp: 4, defaultSkillIds: [kurou.id] },
-  { id: 'standard-zhangfei', label: '张飞', faction: 'shu', maxHp: 4, defaultSkillIds: [paoxiao.id] },
-  { id: 'standard-caocao', label: '曹操', faction: 'wei', maxHp: 4, defaultSkillIds: [jianxiong.id, hujia.id] },
+  { id: 'standard-huanggai', label: '黄盖', gender: 'male', faction: 'wu', maxHp: 4, defaultSkillIds: [kurou.id] },
+  { id: 'standard-zhangfei', label: '张飞', gender: 'male', faction: 'shu', maxHp: 4, defaultSkillIds: [paoxiao.id] },
+  { id: 'standard-caocao', label: '曹操', gender: 'male', faction: 'wei', maxHp: 4, defaultSkillIds: [jianxiong.id, hujia.id] },
 ];

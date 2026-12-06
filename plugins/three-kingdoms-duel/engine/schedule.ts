@@ -7,6 +7,7 @@ import { responseCards } from './queries.ts';
 import { recordSkillAdjustment } from './skill-results.ts';
 import { applicableHook, collectHooks, seatOrder, skillsInPlay } from './skills.ts';
 import { moveCard, seatOf } from './zones.ts';
+import { skillVoice } from './skill-voice.ts';
 
 export function waitingChoice(battle: Battle) {
   const frame = battle.frames.at(-1);
@@ -39,6 +40,9 @@ function useHook(battle: Battle, registry: Registry, frame: EventFrame, ref: Hoo
     }
   }
   record(battle, { type: 'skill-triggered', eventId: frame.id, ids: [ref.ownerId, ref.instance.id] });
+  if (!hook.audioGroup || !frame.audioGroups?.includes(hook.audioGroup)) {
+    if (skillVoice(battle, registry, ref.instance.id) && hook.audioGroup) (frame.audioGroups ??= []).push(hook.audioGroup);
+  }
   const logGroup = 'skill-log-' + battle.nextId++;
   if (ref.instance.source.kind !== 'equipment') {
     (battle.skillLogStarts ??= {})[logGroup] = battle.log.length;
@@ -69,6 +73,7 @@ function settleChoice(battle: Battle, registry: Registry, frame: Extract<Frame, 
   if (resume.kind === 'ask-assist') {
     if (selection.kind === 'accept') {
       record(battle, { type: 'skill-triggered', eventId, ids: [resume.owner.ownerId, resume.owner.instance.id] });
+      skillVoice(battle, registry, resume.owner.instance.id);
       if (resume.owner.instance.source.kind !== 'equipment') logPlayers(battle, [{ playerId: resume.owner.ownerId }, ` 发动「${registry.skills.get(resume.owner.instance.id)!.label}」。`]);
       battle.frames.push({ kind: 'assist', eventId, playerIds: resume.playerIds, skillId: resume.owner.instance.id,
         skillCause: { ownerId: resume.owner.ownerId, skillId: resume.owner.instance.id, source: { ...resume.owner.instance.source } }, original: resume.original });

@@ -10,11 +10,30 @@ import { cardOptions } from '../plugins/three-kingdoms-duel/engine/queries.ts';
 import { duel } from '../plugins/three-kingdoms-duel/modes/duel.ts';
 import { identity } from '../plugins/three-kingdoms-duel/modes/identity.ts';
 import { registry } from '../plugins/three-kingdoms-duel/registry.ts';
+import { standardPool } from '../plugins/three-kingdoms-duel/cards/standard-pool.ts';
 
 const players = ['a', 'b', 'c', 'd'].map(id => ({ id, nickname: id }));
 const rules = { ...registry, heroes: new Map(['h1', 'h2', 'h3', 'h4'].map(id => [id, { id, label: id, maxHp: 4 }])) };
 // The mode uses the default hero during initial setup, then replaces it when selected.
 rules.heroes.set('frontier-captain', { id: 'frontier-captain', label: '烽台校尉', maxHp: 4 });
+
+test('positive damage emits one gender-specific sound per target, but health loss does not', () => {
+  const female = { ...registry.heroes.get('frontier-captain')!, id: 'female-test', gender: 'female' as const };
+  const local = { ...registry, heroes: new Map([...registry.heroes, [female.id, female]]) };
+  const mode = { ...duel, openingHand: 0, firstTurnDraw: 0, firstPlayer: () => 'a', result: () => null };
+  const battle = createBattle(mode, local, players.slice(0, 2), { cardCounts: { strike: 8 } }, 0);
+  battle.seats[1].heroId = female.id;
+  enqueueEvents(battle, [
+    { type: 'damage', sourceId: 'a', targetId: 'b', amount: 2, label: '杀' },
+    { type: 'lose-hp', targetId: 'a', amount: 1 },
+    { type: 'damage', sourceId: 'b', targetId: 'a', amount: 1, label: '杀' },
+  ]);
+  drain(battle, mode, local);
+  assert.deepEqual(battle.damageSounds, [
+    { seq: 1, amount: 2, gender: 'female' },
+    { seq: 2, amount: 1, gender: 'male' },
+  ]);
+});
 
 test('identity setup is deterministic, private, and waits for validated hero selections', () => {
   const make = () => createBattle(identity, rules, players, defaultPool(identity.pool), 23);
@@ -82,12 +101,30 @@ test('standard Huang Gai can use kurou repeatedly and Zhang Fei can use more att
   assert.equal(battle.log.filter(line => line === 'a 失去 1 点体力。').length, 2);
   assert.equal(battle.log.filter(line => line === 'a 摸了 2 张牌。').length, 2);
   assert.equal(battle.history.filter(entry => entry.type === 'drew' && entry.skillCause?.skillId === 'standard-kurou').length, 2);
+  assert.deepEqual(battle.skillVoices?.map(voice => voice.skillId), ['standard-kurou', 'standard-kurou']);
   assert.equal(huang.hp, 2);
   assert.equal(huang.hand.length, 4);
   const zhang = battle.seats[1];
   battle.usage.attack = 1;
   assert.equal(cardOptions(battle, registry, zhang, registry.cards.get('standard-sha')!)?.allowed, true);
   assert.equal(cardOptions(battle, registry, huang, registry.cards.get('standard-sha')!)?.allowed, false);
+});
+
+test('extra sha plays one skill voice, preferring paoxiao over crossbow', () => {
+  for (const hero of ['standard-zhangfei', 'standard-caocao']) {
+    const mode = { ...duel, openingHand: 0, firstTurnDraw: 0, firstPlayer: () => 'a', result: () => null,
+      pool: { ...standardPool, entries: [{ id: 'standard-sha', defaultCount: 2 }, { id: 'standard-zhuge', defaultCount: 1 }] },
+      setup(ps: typeof players, r: typeof registry) { return ps.map((p, index) => createSeat(p, r.heroes.get(index ? 'frontier-captain' : hero)!, '')); } };
+    const battle = createBattle(mode, registry, players.slice(0, 2), { cardCounts: { 'standard-sha': 2, 'standard-zhuge': 1 } }, 0);
+    const weapon = battle.deck.find(card => card.definition === 'standard-zhuge')!;
+    moveCard(battle, weapon.id, { kind: 'equipment', playerId: 'a', slot: 'weapon' });
+    for (let i = 0; i < 2; i++) {
+      const sha = battle.deck.find(card => card.definition === 'standard-sha')!;
+      moveCard(battle, sha.id, { kind: 'hand', playerId: 'a' });
+      applyAction(battle, mode, registry, 'a', { type: 'play-card', turn: 1, cardId: sha.id, targetId: 'b' });
+      assert.deepEqual(battle.skillVoices?.map(voice => voice.skillId) ?? [], i === 0 ? [] : [hero === 'standard-zhangfei' ? 'standard-paoxiao' : 'standard-zhuge']);
+    }
+  }
 });
 
 test('jianxiong optionally gains the damage card only while it is in processing', () => {
@@ -110,6 +147,7 @@ test('jianxiong optionally gains the damage card only while it is in processing'
     if (scenario === 'moved') moveCard(battle, card.id, { kind: 'discard' });
     applyAction(battle, mode, registry, 'b', { type: 'choose', turn: 1, choiceId: choice.id, selection: scenario === 'pass' ? 'pass' : 'accept' });
     assert.equal(battle.log.includes('b 发动「奸雄」。'), scenario === 'accept');
+    assert.equal(battle.skillVoices?.some(voice => voice.skillId === 'standard-jianxiong') ?? false, scenario === 'accept');
     assert.equal(battle.log.includes('b 获得了「♥9」杀。'), scenario === 'accept');
     const movement = battle.history.find(entry => entry.type === 'card-moved' && entry.cardIds?.includes(card.id));
     assert.equal(!!movement, scenario === 'accept');
@@ -154,6 +192,7 @@ test('hujia asks living Wei characters in seat order after the lord elects to re
   assert.equal(waitingChoice(battle)!.choice.kind, 'trigger');
   answer('accept');
   assert.ok(battle.log.includes('b 发动「护驾」。'));
+  assert.ok(battle.skillVoices?.some(voice => voice.skillId === 'standard-hujia'));
   assert.equal(waitingChoice(battle)!.choice.playerId, 'd');
   answer('pass');
   const help = waitingChoice(battle)!.choice;
