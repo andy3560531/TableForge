@@ -524,21 +524,18 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         heroButtons.push(close); picker.append(close); table.append(picker);
       }
       if (battle.sharedCards?.length) {
-        const picker = el('section', 'duel-shared-picker');
+        const picker = el('section', 'duel-shared-picker duel-zone-picker');
+        picker.dataset.zoneCount = '1';
         deferPicker(picker);
         picker.setAttribute('role', 'dialog');
         picker.setAttribute('aria-label', '五谷丰登待选牌');
         const chooser = battle.seats.find(seat => seat.id === battle.sharedChooserId);
         picker.append(el('strong', '', ownChoice && choice?.kind === 'shared-card' ? ownChoice.text : chooser ? `等待 ${chooser.nickname} 选择牌` : '五谷丰登'));
-        const cards = el('div', 'duel-shared-cards');
-        if (battle.sharedCards.length > 3) {
-          cards.classList.add('many');
-          cards.style.setProperty('--card-columns', String(Math.ceil(battle.sharedCards.length / 2)));
-        }
+        const cards = el('div', 'duel-revealed duel-zone-cards duel-shared-cards');
         for (const card of battle.sharedCards) {
           const tile = card.optionId && ownChoice ? control('', () => {
             if (!pending) void submit({ type: 'choose', turn: battle.turn, choiceId: ownChoice.id, selection: 'card', cardId: card.optionId! });
-          }, paused || pending, 'duel-card duel-shared-card') : el('div', 'duel-card duel-shared-card');
+          }, paused || pending, 'duel-card duel-table-card duel-shared-card') : el('div', 'duel-card duel-table-card duel-shared-card');
           renderCardFace(tile, card, props);
           tile.dataset.cardId = card.id;
           if (tile instanceof HTMLButtonElement) heroButtons.push(tile);

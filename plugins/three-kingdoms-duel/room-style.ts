@@ -61,9 +61,9 @@ article.at-table { padding: 0; border: 0; border-radius: 0; background: transpar
 .duel-zone-picker[data-zone-count="3"] .duel-zone-cards .duel-table-card { zoom: .56; }
 .duel-zone-picker .duel-zone-cards .duel-table-card:not(:disabled):hover, .duel-zone-picker .duel-zone-cards .duel-table-card:focus-visible { transform: translateY(-5px); outline: 3px solid #ffe095; outline-offset: -3px; box-shadow: 0 5px 12px #0009; }
 .duel-shared-cards { display: flex; justify-content: safe center; gap: 6px; max-width: 100%; overflow-x: auto; }
-.duel-shared-cards.many { display: grid; grid-template-columns: repeat(var(--card-columns), max-content); }
+.duel-zone-picker .duel-shared-cards.many { display: grid; grid-template-columns: repeat(var(--card-columns), max-content); overflow-x: auto; }
 .duel-shared-cards .duel-shared-card { width: 130px; zoom: .8; }
-.duel-shared-cards.many .duel-shared-card { zoom: .6; }
+
 .duel-shared-cards button.duel-shared-card:hover, .duel-shared-cards button.duel-shared-card:focus-visible { outline: 3px solid #ffe095; outline-offset: -3px; }
 @media (max-width: 800px) { .duel-shared-cards .duel-shared-card { width: 96px; } }
 @media (max-width: 480px) { .duel-shared-cards .duel-shared-card { width: 84px; } }
