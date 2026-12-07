@@ -1,4 +1,6 @@
-.duel-toolbar button { min-height: 36px; padding: 6px 14px; border: 0; border-radius: 4px; color: #302418; background: #e6d8b8 var(--ui-button-background) center / 100% 100% no-repeat; font: 600 .84rem TableForgeUI, sans-serif; white-space: nowrap; cursor: pointer; }
+.duel-toolbar button { min-height: 26px; padding: 6px 14px; border: 0;
+     border-radius: 4px; color: #302418; background: #e6d8b8 var(--ui-button-background) center / 100% 100% no-repeat;
+     font: 400 .84rem TableForgeUI, sans-serif; white-space: nowrap; cursor: pointer; }
 .duel-toolbar button:not(:disabled):hover { filter: brightness(1.12); }
 .duel-toolbar button:focus-visible { outline: 2px solid #ffe5a5; outline-offset: 2px; }
 .duel-toolbar button[aria-pressed="true"] { box-shadow: 0 0 0 2px #eac77b; }

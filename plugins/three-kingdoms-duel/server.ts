@@ -51,7 +51,8 @@ const rules: GameRules = {
       const definition = getCard(card.definition, registry.cards);
       return { id: card.id, label: definition.label, definitionId: definition.id, description: definition.description, category: definition.category, suit: card.suit, rank: card.rank, ...(definition.category === 'equipment' && definition.attackRange !== undefined ? { attackRange: definition.attackRange } : {}) };
     };
-    const responseTarget = resume && (resume.kind === 'rescue' || resume.kind === 'counter' || resume.kind === 'duel' || resume.kind === 'force-attack') ? resume.targetId
+    const responseTarget = resume?.kind === 'zone-card' && ownChoice?.kind === 'zone-card' ? resume.targetId
+      : resume && (resume.kind === 'rescue' || resume.kind === 'counter' || resume.kind === 'duel' || resume.kind === 'force-attack') ? resume.targetId
       : resume && (resume.kind === 'attack' || resume.kind === 'respond-or-damage') ? resume.damage.targetId
       : resume && (resume.kind === 'assist-response' || resume.kind === 'ask-assist') ? resume.original.damage.targetId : undefined;
     const canPlay = playWindow(battle, playerId);

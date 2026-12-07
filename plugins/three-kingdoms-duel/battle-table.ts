@@ -142,11 +142,13 @@ function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: Ba
 function equipmentPanel(seat: Seat, className: string, props: GameRoomProps) {
   const equipment = el('div', className);
   equipment.setAttribute('aria-label', '装备');
+  equipment.dataset.equipmentPlayer = seat.id;
   const slots = [['武器', 'weapon'], ['防具', 'armor'], ['饰品 1', 'accessory1'], ['饰品 2', 'accessory2']] as const;
   const suits: Record<string, string> = { spade: '♠', heart: '♥', club: '♣', diamond: '♦' };
   const ranks: Record<number, string> = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' };
   for (const [slot, key] of slots) {
     const slotNode = el('span', 'duel-slot');
+    slotNode.dataset.equipmentSlot = key;
     const card = seat.equipmentCards?.[key];
     if (card) slotNode.dataset.cardId = card.id;
     if (className === 'duel-own-equipment' && card) {
@@ -239,9 +241,33 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
   const flightDestinations = new Map<string, DOMRect>();
   const activeDiscards = new Map<string, Set<HTMLElement>>();
   const activeZones = new Map<string, Set<HTMLElement>>();
+  const priorEquipment = new Map<string, HTMLElement>();
   let chosenZoneOrigin: DOMRect | null = null;
   let chosenZoneChoiceId: string | null = null;
   const delayedPickers = new Set<HTMLElement>();
+  let animatedZoneChoice: string | null = null;
+  function revealPicker(picker: HTMLElement) {
+    picker.hidden = false;
+    const id = picker.dataset.zoneChoice;
+    const targetId = picker.dataset.zoneTarget;
+    if (!id) return;
+    const table = picker.closest<HTMLElement>('.duel-table');
+    const target = [...(table?.querySelectorAll<HTMLElement>('.duel-seat[data-player-id]') ?? [])].find(node => node.dataset.playerId === targetId);
+    const field = table?.querySelector<HTMLElement>('.duel-center');
+    if (!target || !field || !picker.isConnected) return;
+    const from = target.getBoundingClientRect(), to = field.getBoundingClientRect();
+    const x = to.left + to.width / 2, y = to.top + to.height / 2;
+    picker.style.left = x + 'px'; picker.style.top = y + 'px';
+    if (animatedZoneChoice === id || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const dx = from.left + from.width / 2 - x, dy = from.top + from.height / 2 - y;
+    animatedZoneChoice = id;
+    picker.animate([
+      { transform: 'translate(calc(-50% + ' + dx + 'px), calc(-50% + ' + dy + 'px)) scale(.55)', opacity: 1, clipPath: 'inset(0 25% 0 25% round 8px)', offset: 0 },
+      { transform: 'translate(-50%, -50%) scale(.55)', opacity: 1, clipPath: 'inset(0 25% 0 25% round 8px)', offset: .4 },
+      { transform: 'translate(-50%, -50%) scale(1)', opacity: 1, clipPath: 'inset(0 50% 0 50% round 8px)', offset: .41 },
+      { transform: 'translate(-50%, -50%) scale(1)', opacity: 1, clipPath: 'inset(0 0 0 0 round 8px)', offset: 1 },
+    ], { duration: 1100, easing: 'linear' });
+  }
   let pendingMotions = 0;
   let motionGeneration = 0;
   function deferPicker(picker: HTMLElement) {
@@ -251,7 +277,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
     if (generation !== motionGeneration) return;
     pendingMotions = Math.max(0, pendingMotions - 1);
     if (!pendingMotions) {
-      for (const picker of delayedPickers) if (picker.isConnected) picker.hidden = false;
+      for (const picker of delayedPickers) if (picker.isConnected) revealPicker(picker);
       delayedPickers.clear();
     }
   }
@@ -286,6 +312,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       logCount = 0;
       logRect = null;
       matchId = null;
+      animatedZoneChoice = null;
       turn = 0;
       animatedImpact = null;
       flightTracker.reset();
@@ -299,6 +326,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       flightDestinations.clear();
       activeDiscards.clear();
       activeZones.clear();
+      priorEquipment.clear();
       chosenZoneOrigin = null;
       chosenZoneChoiceId = null;
       delayedPickers.clear();
@@ -324,19 +352,11 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       const choice = battle.choice;
       const waitingInfo = paused ? { title: '对局暂停，等待玩家重连', own: false }
         : finished ? null : battle.waiting;
-      const renderWaiting = () => {
-        if (!waitingInfo) return null;
-        const waiting = el('div', 'duel-waiting' + (waitingInfo.own ? ' own' : ''));
-        waiting.setAttribute('role', 'status');
-        waiting.append(el('strong', '', waitingInfo.title));
-        if ('detail' in waitingInfo && waitingInfo.detail && waitingInfo.detail !== waitingInfo.title) waiting.append(el('span', '', waitingInfo.detail));
-        return waiting;
-      };
       const ownChoice = !finished && !paused ? choice?.own ?? null : null;
       const isMyTurn = !finished && !paused && !choice && !battle.heroSelection && battle.phase === 'play' && active.id === self.id;
       const nextChoiceId = ownChoice?.id ?? null;
       const nextMatch = !!props.room.matchId && matchId !== props.room.matchId;
-      if (nextMatch) { motionGeneration++; pendingMotions = 0; activeFlights.clear(); flightDestinations.clear(); activeDiscards.clear(); activeZones.clear(); chosenZoneOrigin = null; chosenZoneChoiceId = null; delayedPickers.clear(); discardPresentation.reset(); playLayer.replaceChildren(); }
+      if (nextMatch) { animatedZoneChoice = null; motionGeneration++; pendingMotions = 0; activeFlights.clear(); flightDestinations.clear(); activeDiscards.clear(); activeZones.clear(); priorEquipment.clear(); chosenZoneOrigin = null; chosenZoneChoiceId = null; delayedPickers.clear(); discardPresentation.reset(); playLayer.replaceChildren(); }
       const flights = battle.cardFlights ?? [];
       const animateFlights = shown && !nextMatch && props.connected && !matchMedia('(prefers-reduced-motion: reduce)').matches;
       const newFlights = flightTracker.update(flights, animateFlights);
@@ -363,6 +383,12 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       const zoneOrigins = new Map<number, DOMRect>();
       const delayedZones = new Set<number>();
       for (const flight of newZones) {
+        if (flight.card && flight.to.kind === 'equipment') {
+          const destination = flight.to;
+          const equipment = [...(lastTable?.querySelectorAll<HTMLElement>('[data-equipment-player]') ?? [])].find(node => node.dataset.equipmentPlayer === destination.playerId);
+          const previous = [...(equipment?.querySelectorAll<HTMLElement>('[data-equipment-slot]') ?? [])].find(node => node.dataset.equipmentSlot === destination.slot);
+          if (previous) priorEquipment.set(flight.card.id, previous.cloneNode(true) as HTMLElement);
+        }
         if ((flight.card && activeFlights.has(flight.card.id)) || (flight.from.kind === 'deck' && activeFlights.size > 0)) delayedZones.add(flight.seq);
         let origin: HTMLElement | null | undefined;
         if (flight.from.kind === 'deck') origin = lastTable?.querySelector<HTMLElement>('.duel-pile.draw');
@@ -454,6 +480,9 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         deferPicker(picker);
         picker.setAttribute('role', 'dialog');
         picker.setAttribute('aria-label', ownChoice.text);
+        picker.dataset.zoneChoice = ownChoice.id;
+        if (ownChoice.targetId) picker.dataset.zoneTarget = ownChoice.targetId;
+        afterMount(picker, () => { if (!picker.hidden) revealPicker(picker); });
         picker.dataset.zoneCount = String(new Set(battle.zoneCards.map(card => card.zone)).size);
         picker.append(el('strong', '', ownChoice.text));
         for (const [zone, label] of [['hand', '手牌'], ['equipment', '装备'], ['judgment', '判定牌']] as const) {
@@ -516,8 +545,6 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           cards.append(tile);
         }
         picker.append(cards);
-        const waiting = renderWaiting();
-        if (waiting) picker.append(waiting);
         table.append(picker);
       }
 
@@ -610,17 +637,14 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       if (ownJudgments) equipment.append(ownJudgments);
 
       const toolbar = el('div', 'duel-toolbar');
-      if (!battle.sharedCards?.length) {
-        const waiting = renderWaiting();
-        if (waiting) toolbar.append(waiting);
-      }
       const hint = el('span', 'duel-hint');
       hint.setAttribute('aria-live', 'polite');
+      hint.classList.toggle('own', waitingInfo?.own === true);
       const handArea = el('div', 'duel-hand-area');
       const hand = el('div', 'duel-hand');
       hand.setAttribute('aria-label', '我的手牌');
       hand.onscroll = () => { handScroll = hand.scrollLeft; };
-      handArea.append(toolbar, hand);
+      handArea.append(hint, toolbar, hand);
       south.append(equipment, handArea, own);
       afterMount(hand, () => { hand.scrollLeft = handScroll; });
       table.append(south);
@@ -772,7 +796,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           tile.setAttribute('aria-pressed', String(handCard.id === selectedCard || selectedMaterials.has(handCard.id) || selectedDiscards.has(handCard.id)));
         }
         hint.textContent = props.message || (finished ? status : paused ? '等待连接恢复' : pending ? '正在结算…' :
-          ownChoice ? ownChoice.text : choice ? '等待玩家完成选择' : !isMyTurn ? '等待对手行动' :
+          waitingInfo ? (('detail' in waitingInfo && waitingInfo.detail) || waitingInfo.title) : ownChoice ? ownChoice.text : choice ? '等待玩家完成选择' : !isMyTurn ? '等待对手行动' :
           discarding ? '选择一张牌弃掉，或跳过弃牌' : skill && selectedMaterials.size < skill.materialCount ? '请选择技能材料' :
           canTarget && !enoughTargets ? `请选择 ${spec.min}–${spec.max} 个目标` :
           card?.description ?? '选一张手牌，或结束出牌');
@@ -1014,7 +1038,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       table.append(logDialog, detail, imageViewer);
       if (logOpen) afterMount(content, () => { content.scrollTop = newLogEntries ? content.scrollHeight : logScroll; logScroll = content.scrollTop; });
       const logButton = control('结算记录', () => { logOpen = !logOpen; logDialog.hidden = !logOpen; if (logOpen) { content.scrollTop = content.scrollHeight; logScroll = content.scrollTop; } }, false, 'duel-log-button');
-      banner.append(logButton, menu, hint);
+      banner.append(logButton, menu);
       table.onkeydown = event => {
         if (event.key === 'Escape' && skillImageOpen) { closeImage(); event.stopPropagation(); return; }
         if (event.key === 'Escape' && skillDetail) { showSkillDetail(null); event.stopPropagation(); return; }
@@ -1026,7 +1050,16 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       syncControls();
       for (const target of table.querySelectorAll<HTMLElement>('.duel-hand [data-card-id], .duel-slot[data-card-id], .duel-judgment-card[data-card-id]')) {
         const hidden = activeZones.get(target.dataset.cardId!);
-        if (hidden) { target.style.visibility = 'hidden'; hidden.add(target); }
+        if (hidden) {
+          const previous = priorEquipment.get(target.dataset.cardId!);
+          if (previous && target.classList.contains('duel-slot')) {
+            const overlay = previous.cloneNode(true) as HTMLElement;
+            overlay.removeAttribute('data-card-id'); overlay.removeAttribute('data-equipment-slot');
+            Object.assign(overlay.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', visibility: 'visible', pointerEvents: 'none' });
+            target.style.position = 'relative'; target.append(overlay);
+          }
+          target.style.visibility = 'hidden'; hidden.add(target);
+        }
       }
       lastTable = table;
       lastHandCards = new Map(cardButtons);
@@ -1119,7 +1152,8 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
             if (flight.card) {
               const hidden = activeZones.get(flight.card.id);
               activeZones.delete(flight.card.id);
-              hidden?.forEach(target => { target.style.visibility = ''; });
+              priorEquipment.delete(flight.card.id);
+              hidden?.forEach(target => { target.querySelectorAll(':scope > .duel-slot').forEach(overlay => overlay.remove()); target.style.visibility = ''; });
             }
             motionDone(generation);
           };

@@ -106,7 +106,10 @@ button.duel-log-skill:focus-visible { outline: 2px solid #99502c; outline-offset
 .duel-log-suit.red { color: #b62323; } .duel-log-suit.black { color: #1c1917; }
 .duel-log-health { display: inline-block; width: 1.1em; height: 1.1em; object-fit: contain; vertical-align: -.2em; }
 .duel-log-list .duel-pile.duel-log-card-back { display: inline-block; width: .8em; height: 1.1em; min-width: 0; margin-inline: .1em; border-radius: .12em; box-shadow: none; vertical-align: -.2em; }
-.duel-hint { grid-column: 1 / -1; min-height: 18px; color: #d6cfb3; font-size: .82rem; }
+.duel-hint { grid-column: 1 / -1; min-height: 20px; line-height: 20px; color: #d6cfb3; font-size: .95rem; }
+.duel-hint.own { color: #ffe59e; animation: duel-hint-pulse 1.8s ease-in-out infinite; }
+@keyframes duel-hint-pulse { 50% { color: #fff5c5; text-shadow: 0 0 8px #ffd466; } }
+@media (prefers-reduced-motion: reduce) { .duel-hint.own { animation: none; } }
 button.quiet { background: #293b31; color: #ead9ae; border: 1px solid #597060; }
 .duel-menu { position: relative; margin: 0; padding: 0; justify-self: end; }
 .duel-menu summary {
