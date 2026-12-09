@@ -74,3 +74,12 @@ button.duel-log-player:focus-visible { outline: 2px solid #7b3022; }
 .duel-hero-detail-image .duel-seat-frame { filter: drop-shadow(0 2px 2px #281409aa) drop-shadow(0 -1px 1px #f4d59a88); }
 .duel-hero-detail-image::after { content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none; border-radius: inherit; box-shadow: inset 1px 1px 2px #ffe6a780, inset -2px -3px 4px #21100899; }
 .duel-hero-detail-bio { white-space: pre-wrap; }
+
+/* 简介及技能问答的 Markdown 排版。 */
+.duel-hero-detail :is(.duel-hero-detail-bio, .duel-hero-detail-faq-text) { white-space: normal; line-height: 1.55; overflow-wrap: anywhere; }
+.duel-hero-detail :is(.duel-hero-detail-bio, .duel-hero-detail-faq-text) p { margin: 0 0 .7em; }
+.duel-hero-detail :is(.duel-hero-detail-bio, .duel-hero-detail-faq-text) :is(h1, h2, h3, h4, h5, h6) { margin: .7em 0 .35em; color: #6c2c1e; font-size: 1.05em; }
+.duel-hero-detail :is(.duel-hero-detail-bio, .duel-hero-detail-faq-text) :is(ul, ol) { margin: .4em 0 .7em; padding-left: 1.6em; }
+.duel-hero-detail :is(.duel-hero-detail-bio, .duel-hero-detail-faq-text) blockquote { margin: .5em 0; padding-left: .7em; border-left: 3px solid #a87b50; }
+.duel-hero-detail :is(.duel-hero-detail-bio, .duel-hero-detail-faq-text) a { color: #873d28; text-decoration: underline; }
+.duel-hero-detail :is(.duel-hero-detail-bio, .duel-hero-detail-faq-text) pre { overflow-x: auto; }

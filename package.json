@@ -18,11 +18,13 @@
     "test": "npm run build && npm run package:duel && node --test test/*.test.ts"
   },
   "devDependencies": {
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/yauzl": "^3.4.0",
     "@types/yazl": "^3.3.1",
+    "jsdom": "^31.0.1",
     "typescript": "^5.9",
     "vite": "^7",
     "yazl": "^3.3.1"

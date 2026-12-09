@@ -1,3 +1,4 @@
+import { renderMarkdown } from './markdown.ts';
 import type { GameRoomProps, Json } from '../../packages/protocol/index.ts';
 import type { BattleView, Impact } from './model.ts';
 import { arrangeOpponents } from './seat-layout.ts';
@@ -540,12 +541,12 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           row.append(skillTitle, el('p', '', skill.description ?? '暂无技能说明。')); skills.append(row);
         }
         if (!skills.childElementCount) skills.append(el('p', '', '暂无武将技能。'));
-        const biography = el('p', 'duel-hero-detail-bio', hero?.description ?? '暂无武将简介。');
+        const biography = el('div', 'duel-hero-detail-bio', hero?.description ?? '暂无武将简介。');
         body.append(skills, el('h3', 'duel-hero-detail-section-title', '武将简介'), biography);
         if (hero) void fetch(props.asset(`three-kingdoms-duel.hero.${hero.id}.bio.txt`)).then(response => {
           if (!response.ok || !response.headers.get('content-type')?.includes('text/plain')) return null;
           return response.text();
-        }).then(text => { if (text?.trim()) biography.textContent = text.trim(); }).catch(() => {});
+        }).then(text => { if (text?.trim()) biography.innerHTML = renderMarkdown(text.trim()); }).catch(() => {});
         const faqSection = el('section', 'duel-hero-detail-faq');
         faqSection.hidden = true;
         body.append(faqSection);
@@ -562,7 +563,9 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           faqSection.append(el('h3', 'duel-hero-detail-section-title', '技能 FQA'));
           for (const entry of available) {
             const row = el('div', 'duel-hero-detail-skill');
-            row.append(el('strong', 'duel-hero-detail-skill-heading', entry.label), el('p', 'duel-hero-detail-faq-text', entry.text));
+            const faqText = el('div', 'duel-hero-detail-faq-text');
+            faqText.innerHTML = renderMarkdown(entry.text);
+            row.append(el('strong', 'duel-hero-detail-skill-heading', entry.label), faqText);
             faqSection.append(row);
           }
           faqSection.hidden = false;
@@ -593,11 +596,27 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
 
       const heroButtons: HTMLButtonElement[] = [];
       if (battle.heroSelection) {
-        const picker = el('div', 'duel-hero-picker');
+        const picker = el('div', 'duel-hero-picker duel-hero-selection');
         const chooser = battle.seats.find(seat => seat.id === battle.heroSelection!.playerId);
         picker.append(el('strong', '', chooser?.id === self.id ? '选择武将' : `等待 ${chooser?.nickname ?? '玩家'} 选择武将`));
         for (const hero of battle.heroSelection.options) {
-          const button = control(hero.label, () => { if (!pending) void submit({ type: 'choose-hero', turn: battle.turn, heroId: hero.id }); }, paused || pending);
+          const button = control('', () => { if (!pending) void submit({ type: 'choose-hero', turn: battle.turn, heroId: hero.id }); }, paused || pending, 'duel-seat duel-hero-option');
+          button.setAttribute('aria-label', '选择武将' + hero.label);
+          const portrait = el('img', 'duel-portrait');
+          portrait.alt = ''; portrait.decoding = 'async';
+          portrait.onerror = () => { portrait.hidden = true; };
+          portrait.src = props.asset(hero.id === 'frontier-captain' ? portraitFile : `three-kingdoms-duel.hero.${hero.id}.portrait.jpg`);
+          button.append(portrait, el('span', 'duel-hero', hero.label));
+          const definition = registry.heroes.get(hero.id);
+          if (definition) {
+            const health = el('span', 'duel-health');
+            health.setAttribute('aria-label', '体力上限 ' + definition.maxHp);
+            for (let i = 0; i < definition.maxHp; i++) {
+              const pip = el('img', 'duel-health-pip'); pip.src = props.asset(healthImage(definition.maxHp, definition.maxHp)); pip.alt = '';
+              health.append(pip);
+            }
+            button.append(health);
+          }
           heroButtons.push(button);
           picker.append(button);
         }

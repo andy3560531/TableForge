@@ -47,3 +47,10 @@
 @keyframes duel-dying-portrait { 0%, 100% { filter: grayscale(0); } 50% { filter: grayscale(1); } }
 @keyframes duel-dying-label-pulse { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .duel-seat.dying .duel-portrait, .duel-dying-label { animation: none; } .duel-seat.dying .duel-portrait { filter: grayscale(1); } }
+
+
+/* 开局选将沿用牌桌人物牌，省略铜龙装饰。 */
+.duel-hero-selection { max-height: min(80dvh, 600px); overflow-y: auto; }
+.duel-hero-selection button.duel-hero-option { flex: 0 0 var(--seat-width); padding: 0; text-align: left; cursor: pointer; }
+.duel-hero-selection .duel-hero-option .duel-hero, .duel-hero-selection .duel-hero-option .duel-health { z-index: 1; }
+.duel-hero-selection button.duel-hero-option:hover:not(:disabled), .duel-hero-selection button.duel-hero-option:focus-visible { border-color: #ffe299; box-shadow: 0 0 0 2px #d9ae61, 0 0 16px #ffc97399; }
