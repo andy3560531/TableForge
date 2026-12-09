@@ -199,13 +199,15 @@ button.quiet { background: #293b31; color: #ead9ae; border: 1px solid #597060; }
 .duel-revealed.many { display: grid; grid-template-columns: repeat(var(--card-columns), max-content); justify-content: safe center; }
 .duel-center .duel-revealed .duel-table-card { pointer-events: none; width: var(--hand-card-width, 130px); }
 .duel-center .duel-center-mark { font: 1.9rem TableForgeUI, sans-serif; color: #d8c593; }
-.duel-last-card, .duel-flight {
+.duel-last-card {
   display: grid; place-items: center; width: 40px; height: 51px; border: 1px solid #b7794b;
   background: #e5bd83; color: #4a2518; box-shadow: inset 0 0 0 3px #edcf9e;
   font: 700 1.42rem TableForgeUI, sans-serif; border-radius: 5px;
 }
-.duel-flight { position: absolute; z-index: 5; left: 0; top: 0; pointer-events: none; }
+.duel-flight { position: absolute; z-index: 5; left: 0; top: 0; width: 40px; height: 51px; pointer-events: none; }
+.duel-flight .duel-impact-card { position: absolute; left: 0; top: 0; width: var(--hand-card-width, 130px); height: var(--hand-card-height, 180px); transform-origin: top left; }
 .duel-damage { position: absolute; z-index: 4; right: 12%; top: 30%; color: #ffd0a4; font: 700 2rem TableForgeUI, sans-serif; text-shadow: 0 2px 8px #410d04; pointer-events: none; }
+.duel-damage.recovery { color: #a7f6a2; text-shadow: 0 2px 8px #164b17; }
 .duel-hand { display: flex; padding: 8px 4px 4px; gap: clamp(5px,1vw,5px); overflow-x: auto; min-height: 192px; scrollbar-width: thin; }
 .duel-empty { margin: auto 0; color: #c6bfa9; }
 @keyframes rally { from { opacity: .38; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }

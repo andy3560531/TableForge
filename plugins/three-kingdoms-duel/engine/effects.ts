@@ -200,6 +200,11 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
         const sounds = battle.recoverySounds ??= [];
         sounds.push({ seq: battle.recoverySoundSeq = (battle.recoverySoundSeq ?? 0) + 1 });
         if (sounds.length > 64) sounds.splice(0, sounds.length - 64);
+        const origin = findPublicCard(battle, event.originMaterialIds);
+        const effects = battle.recoveryEffects ??= [];
+        effects.push({ seq: battle.recoveryEffectSeq = (battle.recoveryEffectSeq ?? 0) + 1, targetId: target!.id,
+          label: origin ? getCard(origin.definition, registry.cards).label : event.label ?? (frame.skillCause ? registry.skills.get(frame.skillCause.skillId)?.label : undefined) ?? '回复体力', amount: gain });
+        if (effects.length > 64) effects.splice(0, effects.length - 64);
       }
       if (frame.skillLogGroup && gain !== event.amount) (battle.interruptedSkillLogs ??= {})[frame.skillLogGroup] = true;
       target!.hp += gain;

@@ -1,6 +1,7 @@
 import type { GameRoomProps, Json } from '../../packages/protocol/index.ts';
 import type { BattleView, Impact } from './model.ts';
 import { arrangeOpponents } from './seat-layout.ts';
+import { cards as cardCatalog } from './cards/index.ts';
 import { elapsedLabel } from './log-time.ts';
 import { healthImage } from './health-display.ts';
 import { displayLogs } from './log-display.ts';
@@ -85,6 +86,8 @@ function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: Ba
   card.dataset.playerId = seat.id;
   card.dataset.camp = seat.identity === '赤营' ? 'ember' : 'ink';
   if (seat.eliminated) card.classList.add('eliminated');
+  const dying = !seat.eliminated && seat.hp <= 0;
+  if (dying) card.classList.add('dying');
   if (seat.id === battle.activeId && !battle.winnerId) card.classList.add('acting');
   const portrait = el('img', 'duel-portrait');
   const portraitName = seat.heroId === 'frontier-captain' || (!seat.heroId && seat.hero === '烽台校尉')
@@ -98,7 +101,7 @@ function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: Ba
   const health = el('div', 'duel-health');
   health.setAttribute('role', 'img');
   health.setAttribute('aria-label', `体力 ${seat.hp}/${seat.maxHp}`);
-  if (seat.maxHp > 5 || seat.hp <= 0) {
+  if (seat.maxHp > 5 && seat.hp > 0) {
     health.classList.add('numeric');
     const value = el('span', 'duel-health-current', String(seat.hp));
     const limit = el('span', 'duel-health-max', String(seat.maxHp));
@@ -126,6 +129,7 @@ function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: Ba
     identity.append(badge);
   } else identity.textContent = seat.identity;
   card.append(portrait, el('span', 'duel-seat-frame'), identity, el('strong', 'duel-hero', seat.hero), nickname);
+  if (dying) { const label = el('span', 'duel-dying-label', '濒死'); label.setAttribute('role', 'status'); card.append(label); }
   if (seat.eliminated) card.append(el('span', 'duel-eliminated', '已退场'));
   if (!isSelf) {
     const count = el('span', 'duel-hand-count', String(seat.handCount));
@@ -170,46 +174,63 @@ function afterMount(node: HTMLElement, run: () => void) {
   requestAnimationFrame(() => { if (node.isConnected) run(); });
 }
 
-function animateImpact(table: HTMLElement, impact: Impact, panels: ReadonlyMap<string, HTMLElement>) {
+function animateEffect(table: HTMLElement, impact: Pick<Impact, 'targetId' | 'label' | 'amount'>, kind: 'damage' | 'recovery', panels: ReadonlyMap<string, HTMLElement>, props: GameRoomProps, playLayer: HTMLElement, currentTarget: () => HTMLElement | undefined) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const source = impact.sourceId ? panels.get(impact.sourceId) : null;
   const target = panels.get(impact.targetId);
-  const field = table.querySelector<HTMLElement>('.duel-field');
-  if (!source || !target || !field) return;
-  const ground = table.getBoundingClientRect();
+  const field = table.querySelector<HTMLElement>('.duel-center');
+  if (!target || !field || !playLayer.isConnected) return;
+  const ground = playLayer.getBoundingClientRect();
   const center = (node: HTMLElement) => {
     const box = node.getBoundingClientRect();
     return { x: box.left + box.width / 2 - ground.left, y: box.top + box.height / 2 - ground.top };
   };
-  const from = center(source);
+
   const middle = center(field);
   const to = center(target);
-  const flight = el('span', 'duel-flight', impact.label);
+  const flight = el('span', 'duel-flight');
   flight.setAttribute('aria-hidden', 'true');
-  table.append(flight);
+  const card = [...cardCatalog.values()].find(definition => definition.label === impact.label);
+  const face = el('span', 'duel-card duel-impact-card');
+  renderCardFace(face, { id: 'impact', label: impact.label, definitionId: card?.id ?? '', description: card?.description ?? '', category: card?.category ?? 'attack' }, props);
+  flight.append(face);
+  const styles = getComputedStyle(table);
+  for (const name of ['--hand-card-width', '--hand-card-height', '--card-background', '--card-base-title', '--card-trick-title', '--card-equipment-title']) {
+    flight.style.setProperty(name, styles.getPropertyValue(name));
+  }
+  playLayer.append(flight);
+  const box = face.getBoundingClientRect();
+  face.style.transform = 'scale(' + (40 / (box.width || 130)) + ',' + (51 / (box.height || 180)) + ')';
   const flightFrame = (point: { x: number; y: number }, angle: number, scale: number, opacity: number) => ({
     transform: `translate(${point.x}px, ${point.y}px) translate(-50%, -50%) rotate(${angle}deg) scale(${scale})`, opacity,
   });
+  const durationText = styles.getPropertyValue('--effect-flight-duration').trim();
+  const durationMatch = /^(\d+(?:\.\d+)?)(ms|s)$/.exec(durationText);
+  const duration = durationMatch ? Math.max(1, Number(durationMatch[1]) * (durationMatch[2] === 's' ? 1000 : 1)) : 1200;
+  const easingText = styles.getPropertyValue('--effect-flight-easing').trim();
+  const easing = easingText && CSS.supports('animation-timing-function', easingText) ? easingText : 'cubic-bezier(.25,.5,.6,.76)';
+  const fadeText = styles.getPropertyValue('--effect-flight-fade-start').trim();
+  const fadeStart = fadeText && Number.isFinite(Number(fadeText)) ? Math.max(0, Math.min(1, Number(fadeText))) : .9;
   const motion = flight.animate([
-    { ...flightFrame(from, -15, .52, 0), offset: 0 },
-    { ...flightFrame(middle, -6, 1, 1), offset: .42 },
-    { ...flightFrame(middle, 3, .92, 1), offset: .59 },
-    { ...flightFrame(to, 12, .55, 0), offset: 1 },
-  ], { duration: 510, easing: 'cubic-bezier(.18,.72,.24,1)' });
+    { transform: flightFrame(middle, 0, 1, 1).transform },
+    { transform: flightFrame(to, 12, .55, 0).transform },
+  ], { duration, easing });
+  flight.animate([{ opacity: 1, offset: 0 }, { opacity: 1, offset: fadeStart }, { opacity: 0, offset: 1 }],
+    { duration, easing: 'linear' });
   motion.onfinish = () => {
     flight.remove();
-    if (!target.isConnected || impact.amount <= 0) return;
-    target.animate([
+    const liveTarget = currentTarget();
+    if (!liveTarget?.isConnected || impact.amount <= 0) return;
+    liveTarget.animate([
       { transform: 'translateX(0)', filter: 'brightness(1)' },
-      { transform: 'translateX(-5px)', filter: 'brightness(1.55)' },
-      { transform: 'translateX(4px)', filter: 'brightness(1.12)' },
+      { transform: kind === 'recovery' ? 'translateX(0)' : 'translateX(-5px)', filter: 'brightness(1.55)' },
+      { transform: kind === 'recovery' ? 'translateX(0)' : 'translateX(4px)', filter: 'brightness(1.12)' },
       { transform: 'translateX(0)', filter: 'brightness(1)' },
     ], 280);
-    const damage = el('span', 'duel-damage', '−' + impact.amount);
+    const damage = el('span', 'duel-damage' + (kind === 'recovery' ? ' recovery' : ''), (kind === 'recovery' ? '+' : '−') + impact.amount);
     damage.setAttribute('aria-hidden', 'true');
-    target.append(damage);
+    liveTarget.append(damage);
     damage.animate([
-      { opacity: 0, transform: 'translateY(8px) scale(.8)' },
+      { opacity: .65, transform: 'translateY(8px) scale(.8)' },
       { opacity: 1, transform: 'translateY(-6px) scale(1.18)', offset: .23 },
       { opacity: 0, transform: 'translateY(-28px) scale(.95)' },
     ], 550).onfinish = () => damage.remove();
@@ -231,6 +252,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
   let turn = 0;
   let animatedImpact: number | null = null;
   const flightTracker = createFlightTracker();
+  const recoveryTracker = createFlightTracker<NonNullable<BattleView['recoveryEffects']>[number]>();
   const discardTracker = createFlightTracker<NonNullable<BattleView['discardFlights']>[number]>();
   const zoneTracker = createFlightTracker<NonNullable<BattleView['zoneFlights']>[number]>();
   const discardPresentation = createDiscardPresentation();
@@ -254,19 +276,23 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
     const table = picker.closest<HTMLElement>('.duel-table');
     const target = [...(table?.querySelectorAll<HTMLElement>('.duel-seat[data-player-id]') ?? [])].find(node => node.dataset.playerId === targetId);
     const field = table?.querySelector<HTMLElement>('.duel-center');
-    if (!target || !field || !picker.isConnected) return;
+    if (!table || !target || !field || !picker.isConnected) return;
     const from = target.getBoundingClientRect(), to = field.getBoundingClientRect();
     const x = to.left + to.width / 2, y = to.top + to.height / 2;
     picker.style.left = x + 'px'; picker.style.top = y + 'px';
     if (animatedZoneChoice === id || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const dx = from.left + from.width / 2 - x, dy = from.top + from.height / 2 - y;
     animatedZoneChoice = id;
-    picker.animate([
-      { transform: 'translate(calc(-50% + ' + dx + 'px), calc(-50% + ' + dy + 'px)) scale(.55)', opacity: 1, clipPath: 'inset(0 25% 0 25% round 8px)', offset: 0 },
-      { transform: 'translate(-50%, -50%) scale(.55)', opacity: 1, clipPath: 'inset(0 25% 0 25% round 8px)', offset: .4 },
-      { transform: 'translate(-50%, -50%) scale(1)', opacity: 1, clipPath: 'inset(0 50% 0 50% round 8px)', offset: .41 },
-      { transform: 'translate(-50%, -50%) scale(1)', opacity: 1, clipPath: 'inset(0 0 0 0 round 8px)', offset: 1 },
-    ], { duration: 1100, easing: 'linear' });
+    const flight = el('span', 'duel-card duel-zone-flight');
+    flight.setAttribute('aria-hidden', 'true');
+    flight.style.left = x + 'px'; flight.style.top = y + 'px';
+    flight.style.setProperty('--zone-origin-x', dx + 'px');
+    flight.style.setProperty('--zone-origin-y', dy + 'px');
+    flight.style.setProperty('--card-back-background', getComputedStyle(table).getPropertyValue('--card-back-background'));
+    flight.addEventListener('animationend', () => flight.remove(), { once: true });
+    flight.addEventListener('animationcancel', () => flight.remove(), { once: true });
+    playLayer.append(flight);
+    picker.classList.add('duel-zone-opening');
   }
   let pendingMotions = 0;
   let motionGeneration = 0;
@@ -316,6 +342,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       turn = 0;
       animatedImpact = null;
       flightTracker.reset();
+      recoveryTracker.reset();
       discardTracker.reset();
       zoneTracker.reset();
       discardPresentation.reset();
@@ -360,6 +387,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       const flights = battle.cardFlights ?? [];
       const animateFlights = shown && !nextMatch && props.connected && !matchMedia('(prefers-reduced-motion: reduce)').matches;
       const newFlights = flightTracker.update(flights, animateFlights);
+      const newRecoveries = recoveryTracker.update(battle.recoveryEffects ?? [], animateFlights);
       const newDiscards = discardTracker.update(battle.discardFlights ?? [], animateFlights);
       const newZones = zoneTracker.update(battle.zoneFlights ?? [], animateFlights);
       const visibleDiscard = discardPresentation.update(battle.discardTop, newDiscards.length);
@@ -1187,7 +1215,14 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         });
         if (delayedZones.has(flight.seq)) setTimeout(run, 500); else run();
       }
-      if (newImpact && !paused) afterMount(table, () => animateImpact(table, newImpact, panels));
+      if (newImpact && !paused) requestAnimationFrame(() => {
+        if (generation !== motionGeneration || !lastTable?.isConnected) return;
+        animateEffect(lastTable, newImpact, 'damage', lastPanels, props, playLayer, () => generation === motionGeneration ? lastPanels.get(newImpact.targetId) : undefined);
+      });
+      for (const recovery of newRecoveries) if (!paused) requestAnimationFrame(() => {
+        if (generation !== motionGeneration || !lastTable?.isConnected) return;
+        animateEffect(lastTable, recovery, 'recovery', lastPanels, props, playLayer, () => generation === motionGeneration ? lastPanels.get(recovery.targetId) : undefined);
+      });
       if (nextTurn && !paused) banner.classList.add('entered');
       if (finished && newImpact) banner.classList.add('conclusion');
       return table;

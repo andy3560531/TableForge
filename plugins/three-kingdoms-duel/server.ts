@@ -98,6 +98,7 @@ const rules: GameRules = {
       skillVoices: battle.skillVoices ?? [],
       damageSounds: battle.damageSounds ?? [],
       recoverySounds: battle.recoverySounds ?? [],
+      recoveryEffects: battle.recoveryEffects ?? [],
       logCatalog: { cards: [...new Set([...registry.cards.values()].map(card => card.label))], skills: [...new Set([...registry.skills.values()].map(skill => skill.label))] },
       processingCards: battle.processing.filter(card => !sharedIds.has(card.id)).map(publicCard),
       ...(ownChoice?.kind === 'zone-card' && resume?.kind === 'zone-card' ? {

@@ -41,3 +41,9 @@
 .duel-seat-frame::after { width: 58%; height: 14%; right: -6%; bottom: -3%; background-image: var(--player-decoration-bottom); }
 
 .duel-seat > .duel-camp, .duel-seat > .duel-hero, .duel-seat > .duel-nickname, .duel-seat > .duel-health, .duel-seat > .duel-equipment, .duel-seat > .duel-eliminated { z-index: 2; }
+
+.duel-seat.dying .duel-portrait { animation: duel-dying-portrait 2s ease-in-out infinite; }
+.duel-dying-label { position: absolute; left: 50%; top: 50%; z-index: 4; transform: translate(-50%, -50%); pointer-events: none; color: #ffe5bb; font: 700 1.5rem/1.2 TableForgeUI, sans-serif; text-shadow: 0 1px 3px #3a0000, 0 0 10px #ad160c; white-space: nowrap; animation: duel-dying-label-pulse 2s ease-in-out infinite; }
+@keyframes duel-dying-portrait { 0%, 100% { filter: grayscale(0); } 50% { filter: grayscale(1); } }
+@keyframes duel-dying-label-pulse { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .duel-seat.dying .duel-portrait, .duel-dying-label { animation: none; } .duel-seat.dying .duel-portrait { filter: grayscale(1); } }

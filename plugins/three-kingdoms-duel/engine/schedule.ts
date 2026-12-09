@@ -185,7 +185,7 @@ function settleChoice(battle: Battle, registry: Registry, frame: Extract<Frame, 
   }
 }
 
-function continueResponse(battle: Battle, resume: ResponseContinuation, amount: number, eventId: string, negatesAttack = false) {
+function continueResponse(battle: Battle, resume: ResponseContinuation, amount: number, eventId: string, negatesAttack = false, responseCardId?: string) {
   if (resume.kind === 'attack') {
     const remaining = Math.max(0, resume.damage.amount - amount);
     if (!negatesAttack || remaining > 0) enqueueEvents(battle, [{ ...resume.damage, amount: remaining }], eventId);
@@ -210,7 +210,7 @@ function continueResponse(battle: Battle, resume: ResponseContinuation, amount: 
       counter.lastResponseId = eventId;
     }
   } else if (amount > 0) {
-    enqueueEvents(battle, [{ type: 'heal', targetId: resume.targetId, amount }], eventId);
+    enqueueEvents(battle, [{ type: 'heal', targetId: resume.targetId, amount, ...(responseCardId ? { originMaterialIds: [responseCardId] } : {}) }], eventId);
   }
 }
 
@@ -314,7 +314,7 @@ function stepEvent(battle: Battle, mode: ModeDefinition, registry: Registry, fra
       record(battle, { type: frame.cancelled ? event.type + '-cancelled' : event.type, eventId: frame.id, parentId: frame.parentId,
         ...(frame.skillCause ? { skillCause: frame.skillCause } : {}) });
       if (event.type === 'respond') {
-        continueResponse(battle, event.continuation, frame.cancelled ? 0 : event.amount, frame.id, !frame.cancelled && event.negatesAttack);
+        continueResponse(battle, event.continuation, frame.cancelled ? 0 : event.amount, frame.id, !frame.cancelled && event.negatesAttack, event.cardId);
       }
       if (event.type === 'death') {
         const result = mode.result(battle);

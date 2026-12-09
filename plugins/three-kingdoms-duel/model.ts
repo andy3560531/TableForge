@@ -295,6 +295,8 @@ export type Battle = {
   damageSoundSeq?: number;
   recoverySounds?: { seq: number }[];
   recoverySoundSeq?: number;
+  recoveryEffects?: { seq: number; targetId: string; label: string; amount: number }[];
+  recoveryEffectSeq?: number;
   cardFlights?: CardFlight[];
   cardFlightSeq?: number;
   discardFlights?: DiscardFlight[];
@@ -330,6 +332,7 @@ export type BattleView = {
   skillVoices?: { seq: number; skillId: string; variants: number }[];
   damageSounds?: { seq: number; amount: number; gender: 'male' | 'female' }[];
   recoverySounds?: { seq: number }[];
+  recoveryEffects?: { seq: number; targetId: string; label: string; amount: number }[];
   cardFlights?: CardFlight[];
   discardFlights?: { seq: number; card: PublicCard }[];
   zoneFlights?: { seq: number; from: CardZone; to: CardZone; card?: PublicCard }[];

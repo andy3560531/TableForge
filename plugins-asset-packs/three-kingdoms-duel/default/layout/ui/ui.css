@@ -27,3 +27,28 @@
 .duel-judgments.rival { right: 0; top: 9%; transform: translateX(50%); flex-direction: column; }
 .duel-judgment-card { display: grid; place-items: stretch; width: clamp(20px, 3vw, 25px); aspect-ratio: 1; box-sizing: border-box; overflow: hidden; border: 0.5px solid #d1aa6c; border-radius: 4px; background: #e8d2a2; color: #40271a; font-size: .65rem; line-height: 1; text-align: center; box-shadow: 0 2px 5px #0009; }
 .duel-judgment-card img { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: cover; object-view-box: inset(45px 0 10px 0px); }
+
+/* 伤害和回血的微缩牌动画：时长、速度曲线、开始淡出的进度（0 至 1）。 */
+.duel-table {
+  --effect-flight-duration: 500ms;
+  --effect-flight-easing: cubic-bezier(.18, .72, 0.1, .8);
+  --effect-flight-fade-start: .9;
+}
+
+/* 顺拆选牌：牌背飞行、闭合、展开使用同一时间轴。 */
+:host { --zone-arrival-duration: 500ms; --zone-flight-easing: cubic-bezier(.25, .5, .6, .76); }
+.duel-play-layer .duel-zone-flight { position: absolute; width: 40px; height: 51px; min-height: 0; max-width: none; margin: 0; padding: 0; pointer-events: none; background: #364f41 var(--card-back-background) center / 100% 100% no-repeat; animation: duel-zone-card-flight var(--zone-arrival-duration) linear both; }
+@keyframes duel-zone-card-flight {
+  0% { transform: translate(calc(-50% + var(--zone-origin-x)), calc(-50% + var(--zone-origin-y))); opacity: 1; animation-timing-function: var(--zone-flight-easing); }
+  39% { opacity: 1; }
+  40% { transform: translate(-50%, -50%); opacity: 0; }
+  100% { transform: translate(-50%, -50%); opacity: 0; }
+}
+.duel-zone-picker.duel-zone-opening { animation: duel-zone-arrive var(--zone-arrival-duration) linear; }
+@keyframes duel-zone-arrive {
+  0%, 39.9% { transform: translate(-50%, -50%) scale(.55); opacity: 0; clip-path: inset(0 25% 0 25% round 8px); }
+  40% { transform: translate(-50%, -50%) scale(.55); opacity: 1; clip-path: inset(0 25% 0 25% round 8px); }
+  41% { transform: translate(-50%, -50%) scale(1); opacity: 1; clip-path: inset(0 50% 0 50% round 8px); }
+  100% { transform: translate(-50%, -50%) scale(1); opacity: 1; clip-path: inset(0 0 0 0 round 8px); }
+}
+@media (prefers-reduced-motion: reduce) { .duel-zone-picker.duel-zone-opening, .duel-play-layer .duel-zone-flight { animation: none; } }
