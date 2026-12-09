@@ -2,6 +2,7 @@ import type { GameRoomProps, Json } from '../../packages/protocol/index.ts';
 import type { BattleView, Impact } from './model.ts';
 import { arrangeOpponents } from './seat-layout.ts';
 import { cards as cardCatalog } from './cards/index.ts';
+import { registry } from './registry.ts';
 import { elapsedLabel } from './log-time.ts';
 import { healthImage } from './health-display.ts';
 import { displayLogs } from './log-display.ts';
@@ -80,7 +81,7 @@ function renderCardFace(tile: HTMLElement, card: NonNullable<BattleView['process
   tile.setAttribute('aria-label', card.label);
 }
 
-function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: BattleView) {
+function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: BattleView, openHero: (id: string) => void) {
   const card = el('div', 'duel-seat');
   card.dataset.seat = isSelf ? 'self' : 'rival';
   card.dataset.playerId = seat.id;
@@ -128,7 +129,10 @@ function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: Ba
     identity.title = seat.identity;
     identity.append(badge);
   } else identity.textContent = seat.identity;
-  card.append(portrait, el('span', 'duel-seat-frame'), identity, el('strong', 'duel-hero', seat.hero), nickname);
+  const details = control('…', () => openHero(seat.id), false, 'duel-hero-detail-trigger');
+  details.setAttribute('aria-label', '查看' + seat.hero + '的武将详情');
+  details.title = '武将详情';
+  card.append(portrait, el('span', 'duel-seat-frame'), identity, el('strong', 'duel-hero', seat.hero), nickname, details);
   if (dying) { const label = el('span', 'duel-dying-label', '濒死'); label.setAttribute('role', 'status'); card.append(label); }
   if (seat.eliminated) card.append(el('span', 'duel-eliminated', '已退场'));
   if (!isSelf) {
@@ -241,6 +245,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
   let menuOpen = false;
   let discardOpen = false;
   let logOpen = false;
+  let heroDetailId: string | null = null;
   let skillDetail: string | null = null;
   let skillDetailScroll = 0;
   let skillImageOpen = false;
@@ -338,6 +343,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       logCount = 0;
       logRect = null;
       matchId = null;
+      heroDetailId = null;
       animatedZoneChoice = null;
       turn = 0;
       animatedImpact = null;
@@ -383,7 +389,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       const isMyTurn = !finished && !paused && !choice && !battle.heroSelection && battle.phase === 'play' && active.id === self.id;
       const nextChoiceId = ownChoice?.id ?? null;
       const nextMatch = !!props.room.matchId && matchId !== props.room.matchId;
-      if (nextMatch) { animatedZoneChoice = null; motionGeneration++; pendingMotions = 0; activeFlights.clear(); flightDestinations.clear(); activeDiscards.clear(); activeZones.clear(); priorEquipment.clear(); chosenZoneOrigin = null; chosenZoneChoiceId = null; delayedPickers.clear(); discardPresentation.reset(); playLayer.replaceChildren(); }
+      if (nextMatch) { heroDetailId = null; animatedZoneChoice = null; motionGeneration++; pendingMotions = 0; activeFlights.clear(); flightDestinations.clear(); activeDiscards.clear(); activeZones.clear(); priorEquipment.clear(); chosenZoneOrigin = null; chosenZoneChoiceId = null; delayedPickers.clear(); discardPresentation.reset(); playLayer.replaceChildren(); }
       const flights = battle.cardFlights ?? [];
       const animateFlights = shown && !nextMatch && props.connected && !matchMedia('(prefers-reduced-motion: reduce)').matches;
       const newFlights = flightTracker.update(flights, animateFlights);
@@ -460,6 +466,113 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
 
       const table = el('section', 'duel-table');
       table.setAttribute('aria-label', '边烽牌桌');
+      const heroOverlay = el('div', 'duel-hero-detail-overlay');
+      heroOverlay.hidden = true;
+      heroOverlay.onclick = event => { if (event.target === heroOverlay) showHero(null); };
+      const showHero = (id: string | null) => {
+        heroDetailId = id;
+        heroOverlay.replaceChildren();
+        const seat = battle.seats.find(item => item.id === id);
+        heroOverlay.hidden = !seat;
+        if (!seat) return;
+        const hero = seat.heroId ? registry.heroes.get(seat.heroId) : undefined;
+        const dialog = el('section', 'duel-hero-detail');
+        dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true'); dialog.setAttribute('aria-label', seat.hero + '武将详情');
+        const close = control('×', () => showHero(null), false, 'duel-hero-detail-close');
+        close.setAttribute('aria-label', '关闭武将详情');
+        const portrait = el('img', 'duel-hero-detail-portrait');
+        portrait.alt = seat.hero + '立绘';
+        portrait.src = props.asset(seat.heroId === 'frontier-captain' ? portraitFile : 'three-kingdoms-duel.hero.' + seat.heroId + '.portrait.jpg');
+        portrait.onerror = () => { portrait.hidden = true; };
+        const imageBox = el('div', 'duel-hero-detail-image');
+        const portraitFrame = el('span', 'duel-seat-frame');
+        portraitFrame.setAttribute('aria-hidden', 'true');
+        imageBox.append(portrait, portraitFrame);
+        const body = el('div', 'duel-hero-detail-content');
+        const heading = el('div', 'duel-hero-detail-name'); heading.append(el('h2', '', seat.hero));
+        const factions: Record<string, string> = { wei: '魏', shu: '蜀', wu: '吴', qun: '群', shen: '神' };
+        if (hero?.faction) {
+          const factionName = factions[hero.faction] ?? hero.faction;
+          const badge = el('span', 'duel-hero-detail-faction');
+          badge.title = factionName; badge.setAttribute('aria-label', '势力：' + factionName);
+          if (['wei', 'shu', 'wu', 'qun'].includes(hero.faction)) {
+            const icon = el('img'); icon.alt = factionName; icon.src = props.asset(hero.faction + '.png');
+            icon.onerror = () => { badge.textContent = factionName; };
+            badge.append(icon);
+          } else badge.textContent = factionName;
+          heading.append(badge);
+        }
+        const health = el('div', 'duel-hero-detail-health');
+        for (let i = 0; i < (hero?.maxHp ?? seat.maxHp); i++) { const pip = el('img'); pip.src = props.asset('h1.png'); pip.alt = ''; health.append(pip); }
+        health.setAttribute('aria-label', '武将体力上限 ' + (hero?.maxHp ?? seat.maxHp));
+        heading.append(health);
+        body.append(heading, el('h3', 'duel-hero-detail-section-title', '武将技能'));
+        const skills = el('div', 'duel-hero-detail-skills');
+        const heroSkills = (hero?.defaultSkillIds ?? []).flatMap(id => { const skill = registry.skills.get(id); return skill ? [skill] : []; });
+        for (const skillId of hero?.defaultSkillIds ?? []) {
+          const skill = registry.skills.get(skillId); if (!skill) continue;
+          const row = el('div', 'duel-hero-detail-skill');
+          const skillTitle = el('div', 'duel-hero-detail-skill-heading'); skillTitle.append(el('strong', '', skill.label));
+          const storyUrl = props.asset(`three-kingdoms-duel.skill.${skill.assetName ?? skill.id}.image.png`);
+          const storyButton = control('', () => {
+            const overlay = el('div', 'duel-hero-story-overlay');
+            overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-modal', 'true');
+            overlay.setAttribute('aria-label', skill.label + '技能漫画');
+            const viewer = el('div', 'duel-hero-story-viewer');
+            const closeStory = () => { overlay.remove(); storyButton.focus(); };
+            const closeButton = control('×', closeStory, false, 'duel-hero-story-close');
+            closeButton.setAttribute('aria-label', '关闭技能漫画');
+            const scroll = el('div', 'duel-hero-story-scroll');
+            const image = el('img'); image.src = storyUrl; image.alt = skill.label + '技能漫画';
+            scroll.append(image); viewer.append(scroll, closeButton); overlay.append(viewer);
+            overlay.onclick = event => { if (event.target === overlay) closeStory(); };
+            heroOverlay.append(overlay);
+            viewer.querySelector<HTMLButtonElement>('button')?.focus();
+          }, false, 'duel-hero-story-trigger');
+          storyButton.hidden = true;
+          storyButton.setAttribute('aria-label', '查看' + skill.label + '技能漫画');
+          storyButton.title = '查看技能漫画';
+          skillTitle.append(storyButton);
+          const storyProbe = new Image();
+          storyProbe.onload = () => { storyButton.hidden = false; };
+          storyProbe.src = storyUrl;
+          for (const type of skill.types ?? []) skillTitle.append(el('span', 'duel-hero-detail-skill-type', type));
+          row.append(skillTitle, el('p', '', skill.description ?? '暂无技能说明。')); skills.append(row);
+        }
+        if (!skills.childElementCount) skills.append(el('p', '', '暂无武将技能。'));
+        const biography = el('p', 'duel-hero-detail-bio', hero?.description ?? '暂无武将简介。');
+        body.append(skills, el('h3', 'duel-hero-detail-section-title', '武将简介'), biography);
+        if (hero) void fetch(props.asset(`three-kingdoms-duel.hero.${hero.id}.bio.txt`)).then(response => {
+          if (!response.ok || !response.headers.get('content-type')?.includes('text/plain')) return null;
+          return response.text();
+        }).then(text => { if (text?.trim()) biography.textContent = text.trim(); }).catch(() => {});
+        const faqSection = el('section', 'duel-hero-detail-faq');
+        faqSection.hidden = true;
+        body.append(faqSection);
+        void Promise.all(heroSkills.map(async skill => {
+          try {
+            const response = await fetch(props.asset(`three-kingdoms-duel.skill.${skill.assetName ?? skill.id}.faq.txt`));
+            if (!response.ok || !response.headers.get('content-type')?.includes('text/plain')) return null;
+            const text = (await response.text()).trim();
+            return text ? { label: skill.label, text } : null;
+          } catch { return null; }
+        })).then(entries => {
+          const available = entries.filter(entry => entry !== null);
+          if (!available.length) return;
+          faqSection.append(el('h3', 'duel-hero-detail-section-title', '技能 FQA'));
+          for (const entry of available) {
+            const row = el('div', 'duel-hero-detail-skill');
+            row.append(el('strong', 'duel-hero-detail-skill-heading', entry.label), el('p', 'duel-hero-detail-faq-text', entry.text));
+            faqSection.append(row);
+          }
+          faqSection.hidden = false;
+        });
+        const done = control('关闭', () => showHero(null), false, 'duel-hero-detail-done');
+        const right = el('div', 'duel-hero-detail-right'); right.append(body, done);
+        dialog.append(close, imageBox, right); heroOverlay.append(dialog);
+      };
+      table.append(heroOverlay);
+      if (heroDetailId) showHero(heroDetailId);
       const banner = el('header', 'duel-topbar');
       const winners = battle.seats.filter(seat => battle.result?.winnerIds.includes(seat.id));
       const status = finished ? (winners.some(seat => seat.id === self.id) ? '你赢了'
@@ -580,7 +693,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       for (const edge of ['west', 'north', 'east'] as const) {
         const rail = el('div', 'duel-rail ' + edge);
         for (const seat of placement[edge]) {
-          const panel = seatPanel(seat, false, props, battle);
+          const panel = seatPanel(seat, false, props, battle, showHero);
           const target = control('', () => {
             toggleTarget(seat.id);
             syncControls();
@@ -652,7 +765,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       table.append(stage);
 
       const south = el('div', 'duel-south');
-      const own = seatPanel(self, true, props, battle);
+      const own = seatPanel(self, true, props, battle, showHero);
       panels.set(self.id, own);
       const ownTarget = control('选择自己', () => { toggleTarget(self.id); syncControls(); }, true, 'duel-target');
       targets.set(self.id, ownTarget);
@@ -870,7 +983,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       logControls.append(heroLabel, control('关闭', () => { logOpen = false; logDialog.hidden = true; }, false, 'quiet'));
       logHeading.append(el('strong', '', '结算记录'), logControls);
       const list = el('ol', 'duel-log-list');
-      const skillAssets: Record<string, string> = { '苦肉': 'ku-rou' };
+      const skillAssets: Record<string, string> = Object.fromEntries([...registry.skills.values()].map(skill => [skill.label, skill.assetName ?? skill.id]));
       const detail = el('section', 'duel-skill-detail');
       const imageViewer = el('section', 'duel-skill-image-viewer');
       imageViewer.setAttribute('role', 'dialog');
@@ -979,7 +1092,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           const ref = players.find(entry => entry.start === position);
           if (ref) {
             const seat = seatsById.get(ref.playerId);
-            const player = el('span', 'duel-log-player', seat ? (logShowHero ? seat.hero : seat.nickname) : event.slice(position, position + ref.length));
+            const player = seat ? control(logShowHero ? seat.hero : seat.nickname, () => showHero(seat.id), false, 'duel-log-player') : el('span', 'duel-log-player', event.slice(position, position + ref.length));
             player.dataset.playerId = ref.playerId;
             player.title = seat ? '玩家：' + seat.nickname : '玩家';
             item.append(player);
@@ -1004,7 +1117,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           if (name) {
             const matches = battle.seats.filter(seat => seat.nickname === name);
             const seat = matches.length === 1 ? matches[0] : undefined;
-            const player = el('span', 'duel-log-player', logShowHero && seat ? seat.hero : name);
+            const player = seat ? control(logShowHero ? seat.hero : name, () => showHero(seat.id), false, 'duel-log-player') : el('span', 'duel-log-player', name);
             if (seat) player.dataset.playerId = seat.id;
             player.title = '玩家：' + name;
             item.append(player);
@@ -1065,6 +1178,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       const logButton = control('结算记录', () => { logOpen = !logOpen; logDialog.hidden = !logOpen; if (logOpen) { content.scrollTop = content.scrollHeight; logScroll = content.scrollTop; } }, false, 'duel-log-button');
       banner.append(logButton, menu);
       table.onkeydown = event => {
+        if (event.key === 'Escape' && heroDetailId) { const story = heroOverlay.querySelector<HTMLElement>('.duel-hero-story-overlay'); if (story) story.remove(); else showHero(null); event.stopPropagation(); return; }
         if (event.key === 'Escape' && skillImageOpen) { closeImage(); event.stopPropagation(); return; }
         if (event.key === 'Escape' && skillDetail) { showSkillDetail(null); event.stopPropagation(); return; }
         if (event.key === 'Escape' && !discardOpen && !logOpen && !cancel.disabled) {

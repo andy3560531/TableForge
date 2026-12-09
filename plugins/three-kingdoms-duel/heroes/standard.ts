@@ -2,7 +2,7 @@ import type { Hero, SkillDefinition } from '../model.ts';
 import { extraSha } from '../skills/extra-sha.ts';
 
 export const kurou: SkillDefinition = {
-  id: 'standard-kurou', label: '苦肉', audioVariants: 2, active: {
+  id: 'standard-kurou', assetName: 'ku-rou', label: '苦肉', description: '出牌阶段，你可以失去1点体力，然后摸两张牌。', audioVariants: 2, active: {
     unlimited: true, targets: { relation: 'self', min: 0, max: 0 },
     use: owner => [
       { type: 'lose-hp', targetId: owner.ownerId, amount: 1 },
@@ -12,7 +12,7 @@ export const kurou: SkillDefinition = {
 };
 
 export const paoxiao: SkillDefinition = {
-  id: 'standard-paoxiao', label: '咆哮', audioVariants: 2,
+  id: 'standard-paoxiao', label: '咆哮', types: ['锁定技'], description: '出牌阶段，你使用杀没有次数限制。', audioVariants: 2,
   hooks: [{ on: 'use-card', timing: 'before', scope: 'source', priority: 10, audioGroup: 'extra-sha', when: extraSha, run: () => ({}) }],
   modifiers: {
     useLimit(value, query, owner) {
@@ -22,7 +22,7 @@ export const paoxiao: SkillDefinition = {
 };
 
 export const jianxiong: SkillDefinition = {
-  id: 'standard-jianxiong', label: '奸雄', audioVariants: 2, hooks: [{
+  id: 'standard-jianxiong', label: '奸雄', description: '当你受到伤害后，你可以获得造成此伤害且仍在处理区的牌。', audioVariants: 2, hooks: [{
     on: 'damage', timing: 'after', scope: 'target', optional: true,
     when(event, _owner, battle) {
       return event.type === 'damage' && event.amount > 0 && !!event.originMaterialIds?.length &&
@@ -37,7 +37,7 @@ export const jianxiong: SkillDefinition = {
 };
 
 export const hujia: SkillDefinition = {
-  id: 'standard-hujia', label: '护驾', audioVariants: 2, responseAssist: {
+  id: 'standard-hujia', label: '护驾', types: ['主公技'], description: '当你需要响应杀时，你可以请求其他魏势力角色依次为你打出一张闪。', audioVariants: 2, responseAssist: {
     window: 'attack',
     canRequest(owner, battle) {
       return battle.seats.some(seat => seat.id === owner.ownerId && seat.identity === '主公' && !seat.eliminated);
@@ -50,7 +50,7 @@ export const hujia: SkillDefinition = {
 };
 
 export const standardHeroes: Hero[] = [
-  { id: 'standard-huanggai', label: '黄盖', gender: 'male', faction: 'wu', maxHp: 4, defaultSkillIds: [kurou.id] },
-  { id: 'standard-zhangfei', label: '张飞', gender: 'male', faction: 'shu', maxHp: 4, defaultSkillIds: [paoxiao.id] },
-  { id: 'standard-caocao', label: '曹操', gender: 'male', faction: 'wei', maxHp: 4, defaultSkillIds: [jianxiong.id, hujia.id] },
+  { id: 'standard-huanggai', label: '黄盖', gender: 'male', faction: 'wu', maxHp: 4, description: '东吴老将，历经多次征战，赤壁之战中以苦肉计助周瑜破敌。', defaultSkillIds: [kurou.id] },
+  { id: 'standard-zhangfei', label: '张飞', gender: 'male', faction: 'shu', maxHp: 4, description: '蜀汉名将，勇猛善战，与关羽并称万人敌。', defaultSkillIds: [paoxiao.id] },
+  { id: 'standard-caocao', label: '曹操', gender: 'male', faction: 'wei', maxHp: 4, description: '东汉末年政治家、军事家，统一北方，奠定曹魏的基础。', defaultSkillIds: [jianxiong.id, hujia.id] },
 ];

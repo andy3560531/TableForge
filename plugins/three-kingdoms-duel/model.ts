@@ -104,8 +104,11 @@ export type Query = {
   usageKey?: string;
 };
 export type SkillDefinition = {
+  assetName?: string;
   id: string;
   label: string;
+  description?: string;
+  types?: readonly ('锁定技' | '限定技' | '主公技' | '觉醒技' | '转换技')[];
   audioVariants?: number;
   stackable?: boolean;
   responseAssist?: {
@@ -171,7 +174,7 @@ export type JudgmentRule = {
   resolve(card: Readonly<Card>, targetId: string, state: ReadonlyBattle, delayedCardId?: string): readonly Effect[];
   onCounter?(targetId: string, delayedCardId: string, state: ReadonlyBattle): readonly Effect[];
 };
-export type Hero = { id: string; label: string; maxHp: number; gender?: 'male' | 'female'; faction?: string; defaultSkillIds?: readonly string[] };
+export type Hero = { id: string; label: string; maxHp: number; gender?: 'male' | 'female'; faction?: string; description?: string; defaultSkillIds?: readonly string[] };
 export type Registry = {
   cards: ReadonlyMap<string, CardDefinition>;
   skills: ReadonlyMap<string, SkillDefinition>;

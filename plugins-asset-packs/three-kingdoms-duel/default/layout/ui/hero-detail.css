@@ -1,0 +1,76 @@
+/* 武将详情专用样式；不影响其他弹窗。 */
+.duel-hero-detail-trigger { position: absolute;right: -28px; z-index: 7; display: grid; place-items: center; width: 25px; height: 25px; min-height: 0; padding: 0; border: 1px solid #b4935d; background: #30271de8; color: #f7dfa5; font: 700 1.05rem/1 TableForgeUI, sans-serif; cursor: pointer; }
+.duel-hero-detail-trigger:hover, .duel-hero-detail-trigger:focus-visible { background: #765027; outline: 2px solid #ffe1a1; }
+button.duel-log-player { display: inline; min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: #7b3022; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+button.duel-log-player:focus-visible { outline: 2px solid #7b3022; }
+.duel-hero-detail-overlay { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 14px; background: #0d0a08c9; }
+.duel-hero-detail-overlay[hidden] { display: none; }
+.duel-hero-detail { position: relative; display: grid; grid-template-columns: minmax(190px, 35%) minmax(0, 1fr); width: min(100%, 980px); max-height: min(88dvh, 690px); min-height: min(560px, 80dvh); margin: 0; padding: clamp(20px, 3vw, 42px); gap: clamp(16px, 2.5vw, 30px); color: #44281b; border: 1px solid #8a642f; border-radius: 8px; background: #e7c995 var(--hero-detail-background) center / 100% 100% no-repeat; box-shadow: 0 18px 55px #000b; }
+.duel-hero-detail-close { position: absolute; right: 14px; top: 12px; z-index: 2; width: 34px; height: 34px; min-height: 0; padding: 0; border: 1px solid #9a6b34; border-radius: 50%; color: #ffe6ad; background: #702a1f; font: 700 1.6rem/1 TableForgeUI, sans-serif; }
+.duel-hero-detail-image { min-height: 0; overflow: hidden; align-self: stretch; border: 3px solid #8d6534; border-radius: 6px; background: #4a3424; box-shadow: 0 0 0 2px #d4ae70, 0 4px 10px #3d1d1390; }
+.duel-hero-detail-portrait { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center top; }
+.duel-hero-detail-portrait[hidden] { display: none; }
+.duel-hero-detail-content { min-width: 0; min-height: 0; overflow-y: auto; padding: 4px 12px 4px 0; scrollbar-width: thin; scrollbar-color: #8d6c4270 transparent; }
+.duel-hero-detail-name { display: flex; align-items: center; gap: 14px; padding-right: 32px; }
+.duel-hero-detail-name h2 { color: #3d2115; font: 700 clamp(1.7rem, 3.5vw, 2.8rem)/1.15 TableForgeCard, serif; }
+.duel-hero-detail-faction { display: grid; place-items: center; min-width: 34px; height: 34px; border: 1px solid #a77734; border-radius: 4px; background: #324d6a; color: #fff0c7; font-weight: 700; }
+.duel-hero-detail-health { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin: 10px 0 14px; font-weight: 700; }
+.duel-hero-detail-health img { width: 22px; height: 22px; object-fit: contain; }
+.duel-hero-detail-section-title { width: fit-content; margin: 1px 0 1px; padding: 4px 16px; border: 1px solid #ad8652; border-radius: 4px; background: #7a3022; color: #fff0c9; font: 700 1.05rem TableForgeUI, sans-serif; }
+.duel-hero-detail-skills { display: grid; gap: 8px; }
+.duel-hero-detail-skill { padding: 9px 10px; border: 1px solid #9c744b70; border-radius: 4px; background: #fff0ce50; }
+.duel-hero-detail-skill-heading { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; color: #7d271d; }
+.duel-hero-detail-skill-type { padding: 1px 5px; border: 1px solid #a87b50; border-radius: 3px; color: #6c3a25; font-size: .72rem; }
+.duel-hero-detail-skill p, .duel-hero-detail-bio { margin: 0; color: #44281b; line-height: 1.55; overflow-wrap: anywhere; }
+.duel-hero-detail-done { display: block; min-width: 110px; margin: 18px auto 0; border: 1px solid #9a6b34; color: #ffefc3; background: #702a1f; }
+@media (max-width: 600px) { .duel-hero-detail { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(130px, 28vh) minmax(0, 1fr); width: 100%; min-height: 0; max-height: 90dvh; gap: 10px; padding: 25px; } .duel-hero-detail-image { width: 100%; } .duel-hero-detail-portrait { object-position: center 22%; } .duel-hero-detail-content { padding-right: 4px; } .duel-hero-detail-name h2 { font-size: 1.7rem; } }
+/* 武将详情素材：势力、人物牌边框、标题和关闭按钮。 */
+.duel-hero-detail-image { position: relative; isolation: isolate; overflow: visible; border: 0; border-radius: 7px; background: #332822; box-shadow: none; }
+.duel-hero-detail-image .duel-hero-detail-portrait { position: absolute; inset: 0; border-radius: inherit; }
+.duel-hero-detail-image .duel-seat-frame { z-index: 1; }
+.duel-hero-detail-faction { width: 46px; height: 46px; min-width: 46px; border: 0; background: transparent; color: #44281b; }
+.duel-hero-detail-faction img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.duel-hero-detail-section-title { display: grid; place-items: center; min-width: 142px; min-height: 50px; padding: 4px 20px; border: 0; border-radius: 0; background: transparent var(--hero-heading-background) center / 100% 100% no-repeat; color: #fff0c9; }
+.duel-hero-detail-done { min-width: 160px; min-height: 52px; border: 0; background: transparent var(--hero-button-background) center / 100% 100% no-repeat; color: #ffefc3; font-size: 1.05rem; }
+.duel-hero-detail-close { width: 48px; height: 48px; border: 0; border-radius: 0; background: transparent var(--hero-close-background) center / contain no-repeat; color: transparent; font-size: 0; }
+.duel-hero-detail-close:hover, .duel-hero-detail-done:hover { filter: brightness(1.15); }
+
+/* 武将信息横排与仿古分割线。 */
+.duel-hero-detail, .duel-hero-detail :is(h2, h3, p, button, span, strong) { font-family: KaiTi, "楷体", STKaiti, serif; }
+.duel-hero-detail .duel-hero-detail-name { position: relative; flex-wrap: wrap; gap: 6px; padding-bottom: 7px;}
+.duel-hero-detail .duel-hero-detail-name::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: linear-gradient(to right, #8b633a88, #8b633acc 75%, transparent); }
+.duel-hero-detail .duel-hero-detail-health { margin: 0 0 0 8px; gap: 5px; }
+.duel-hero-detail .duel-hero-detail-skills { padding-bottom: 14px; border-bottom: 1px solid #8b633a75; }
+
+/* 右侧正文独立滚动，关闭按钮固定在底部。 */
+.duel-hero-detail { height: min(78dvh, 540px); min-height: 0; }
+.duel-hero-detail-right { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+.duel-hero-detail-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.duel-hero-detail-right .duel-hero-detail-done { justify-self: center; margin: 6px 0 0; }
+@media (max-width: 600px) { .duel-hero-detail { height: min(82dvh, 600px); } }
+
+/* 立绘和装饰框随图片等比缩放，避免弹窗高度拉伸照片。 */
+.duel-hero-detail-image { align-self: center; justify-self: center; width: max-content; max-width: 100%; }
+.duel-hero-detail-image .duel-hero-detail-portrait { position: static; width: auto; height: auto; max-width: 100%; max-height: min(calc(78dvh - 2 * clamp(20px, 3vw, 42px)), calc(540px - 2 * clamp(20px, 3vw, 42px))); }
+@media (max-width: 600px) {
+  .duel-hero-detail-image { width: max-content; }
+  .duel-hero-detail-image .duel-hero-detail-portrait { max-height: 28vh; }
+}
+.duel-hero-detail-faq-text { white-space: pre-wrap; }
+.duel-hero-detail-faq .duel-hero-detail-skill + .duel-hero-detail-skill { margin-top: 8px; }
+
+/* 武将技能漫画 */
+.duel-hero-story-trigger { width: 28px; height: 28px; min-width: 0; min-height: 0; padding: 0; border: 0; background: transparent var(--hero-story-button) center / contain no-repeat; cursor: pointer; }
+.duel-hero-story-trigger[hidden] { display: none; }
+.duel-hero-story-trigger:hover, .duel-hero-story-trigger:focus-visible { filter: brightness(1.2); outline: 1px solid #9a6b34; }
+.duel-hero-story-overlay { position: fixed; inset: 0; z-index: 3; display: grid; place-items: center; padding: 16px; background: #100a08d9; }
+.duel-hero-story-viewer { position: relative; width: max-content; max-width: 100%; max-height: 100%; overflow: hidden; border: 1px solid #9a6b34; border-radius: 6px; background: #241b16; box-shadow: 0 10px 35px #000a; }
+.duel-hero-story-close { position: absolute; top: 8px; right: 8px; width: 40px; height: 40px; min-height: 0; padding: 0; border: 0; color: transparent; font-size: 0; background: transparent var(--hero-close-background) center / contain no-repeat; cursor: pointer; }
+.duel-hero-story-scroll { max-height: calc(100dvh - 34px); overflow: auto; text-align: center; }
+.duel-hero-story-scroll img { display: block; width: auto; max-width: 100%; height: auto; margin: 0 auto; }
+
+/* 仅在武将详情中为立绘边框增加浮雕光影。 */
+.duel-hero-detail-image { box-shadow: 0 2px 2px #f5d99580, 0 8px 13px #30170e99, 0 16px 24px #30170e55; }
+.duel-hero-detail-image .duel-seat-frame { filter: drop-shadow(0 2px 2px #281409aa) drop-shadow(0 -1px 1px #f4d59a88); }
+.duel-hero-detail-image::after { content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none; border-radius: inherit; box-shadow: inset 1px 1px 2px #ffe6a780, inset -2px -3px 4px #21100899; }
+.duel-hero-detail-bio { white-space: pre-wrap; }

@@ -155,11 +155,13 @@ export const mountRoom: GameRoom = target => {
   lifeStyle.rel = 'stylesheet';
   const uiStyle = element('link');
   uiStyle.rel = 'stylesheet';
+  const heroDetailStyle = element('link');
+  heroDetailStyle.rel = 'stylesheet';
   const body = element('article');
   const playLayer = element('div');
   playLayer.className = 'duel-play-layer';
   playLayer.setAttribute('aria-hidden', 'true');
-  root.replaceChildren(style, customStyle, playerStyle, lifeStyle, uiStyle, body, playLayer);
+  root.replaceChildren(style, customStyle, playerStyle, lifeStyle, uiStyle, heroDetailStyle, body, playLayer);
   let last = '';
   let savedPool = '';
   let fontUrl = '';
@@ -247,11 +249,12 @@ export const mountRoom: GameRoom = target => {
         document.fonts.add(font);
         void font.load().catch(() => { document.fonts.delete(font); });
       }
-      style.textContent = roomStyle + `\n.duel-table { --table-background: url(${asset('main_bg.jpg')}); --ui-button-background: url(${asset('button_bg.png')}); --equipment-background: url(${asset('eq_bg.png')}); --player-frame: url(${asset('bronze1.png')}); --hand-count-background: url(${asset('card_count.png')}); --player-decoration-top: url(${asset('bronze_d1.png')}); --player-decoration-bottom: url(${asset('bronze_d2.png')}); --card-background: url(${asset('three-kingdoms-duel.layout.card.card_bg.png')}); --card-back-background: url(${asset('card_back_bg.png')}); --card-base-title: url(${asset('three-kingdoms-duel.layout.card.base_type.png')}); --card-trick-title: url(${asset('three-kingdoms-duel.layout.card.trick_type.png')}); --card-equipment-title: url(${asset('three-kingdoms-duel.layout.card.equipment_type.png')}); }`;
+      style.textContent = roomStyle + `\n.duel-table { --table-background: url(${asset('main_bg.jpg')}); --hero-detail-background: url(${asset('hero_detail_bg.png')}); --hero-heading-background: url(${asset('hero_heading.png')}); --hero-button-background: url(${asset('hero_button.png')}); --hero-close-background: url(${asset('hero_close.png')}); --hero-story-button: url(${asset('story_button.png')}); --ui-button-background: url(${asset('button_bg.png')}); --equipment-background: url(${asset('eq_bg.png')}); --player-frame: url(${asset('bronze1.png')}); --hand-count-background: url(${asset('card_count.png')}); --player-decoration-top: url(${asset('bronze_d1.png')}); --player-decoration-bottom: url(${asset('bronze_d2.png')}); --card-background: url(${asset('three-kingdoms-duel.layout.card.card_bg.png')}); --card-back-background: url(${asset('card_back_bg.png')}); --card-base-title: url(${asset('three-kingdoms-duel.layout.card.base_type.png')}); --card-trick-title: url(${asset('three-kingdoms-duel.layout.card.trick_type.png')}); --card-equipment-title: url(${asset('three-kingdoms-duel.layout.card.equipment_type.png')}); }`;
       customStyle.href = props.asset('three-kingdoms-duel.layout.card.card.css');
       playerStyle.href = props.asset('players.css');
       lifeStyle.href = props.asset('life.css');
       uiStyle.href = props.asset('ui.css');
+      heroDetailStyle.href = props.asset('hero-detail.css');
       const poolKey = JSON.stringify([room.modeId, room.gameOptions]);
       if (poolKey !== savedPool) {
         savedPool = poolKey;
