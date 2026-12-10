@@ -7,6 +7,7 @@ import { recordSkillResult } from './skill-results.ts';
 import { sameSkill, seatOrder, skillsInPlay } from './skills.ts';
 import { cardZoneOf, draw, moveCard, refillDeck, seatOf, shuffle } from './zones.ts';
 import { skillVoice } from './skill-voice.ts';
+import { revealJudgmentPresentation } from './judgment-presentation.ts';
 
 function withCardOrigin(effects: readonly Effect[], materialIds: readonly string[]): Effect[] {
   return effects.map(effect => effect.type === 'attack' || effect.type === 'damage' || effect.type === 'respond-or-damage' || effect.type === 'heal' || effect.type === 'draw' || effect.type === 'lose-hp'
@@ -427,7 +428,10 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
         record(battle, { type: 'judgment-revealed', eventId: id, ids: [target!.id], cardIds: [revealed.id] });
       }
       battle.frames.push({ kind: 'cleanup', cardIds: cards, eventId: id });
-      if (revealed) enqueueEvents(battle, [{ type: 'judged', targetId: target!.id, ruleId: event.ruleId, card: revealed, delayedCardId: event.delayedCardId }], id);
+      if (revealed) {
+        enqueueEvents(battle, [{ type: 'judged', targetId: target!.id, ruleId: event.ruleId, card: revealed, delayedCardId: event.delayedCardId }], id);
+        revealJudgmentPresentation(battle, id, revealed);
+      }
       break;
     }
     case 'judged': {

@@ -4,7 +4,7 @@ import type { BattleView } from '../model.ts';
 /** Choose only required actions, using the same private view provided to a player. */
 export function passiveAction(view: Json, playerId: string): Json | null {
   const battle = view as unknown as BattleView;
-  if (battle.result) return null;
+  if (battle.result || (battle.judgmentPresentation && ['enter', 'reveal', 'depart'].includes(battle.judgmentPresentation.stage))) return null;
   if (battle.heroSelection) {
     if (battle.heroSelection.playerId !== playerId) return null;
     const hero = battle.heroSelection.options[0];

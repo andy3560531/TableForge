@@ -41,6 +41,9 @@ async function loadPlugin(manifest: GameManifest, directory: string, revision = 
     throw new Error('规则入口必须提供有效的 configureRoom');
   }
   if (rules.botAction !== undefined && typeof rules.botAction !== 'function') throw new Error('机器人规则无效');
+  if ((rules.nextAutomatic !== undefined || rules.advanceAutomatic !== undefined) &&
+      (typeof rules.nextAutomatic !== 'function' || typeof rules.advanceAutomatic !== 'function')) throw new Error('自动阶段规则无效');
+  if (manifest.apiVersion < 5 && (rules.nextAutomatic !== undefined || rules.advanceAutomatic !== undefined)) throw new Error('自动阶段需要插件接口版本 5');
   const base = `/games/${manifest.id}/${manifest.version}`;
   return { info: {
     id: manifest.id, version: manifest.version, apiVersion: manifest.apiVersion,

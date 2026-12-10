@@ -14,6 +14,7 @@ import { draw, moveCard, randomIndex, seatOf, shuffle } from './zones.ts';
 export function createBattle(
   mode: ModeDefinition, registry: Registry, players: Player[], options: CardPoolOptions,
   seed = crypto.getRandomValues(new Uint32Array(1))[0],
+  presentJudgments = false,
 ): Battle {
   const seats = mode.setup(players, registry);
   if (seats.length === 0 || new Set(seats.map(seat => seat.id)).size !== seats.length || !mode.phases.includes('play')) {
@@ -31,7 +32,7 @@ export function createBattle(
       : definition.category !== 'equipment' && definition.response ? [definition.response.window] : [];
   }));
   const battle: Battle = {
-    modeId: mode.id, ...(options.debugMode ? { debugMode: true } : {}), seats, deck, discard: [], processing: [],
+    modeId: mode.id, ...(options.debugMode ? { debugMode: true } : {}), ...(presentJudgments ? { judgmentPresentationEnabled: true } : {}), seats, deck, discard: [], processing: [],
     activeId: '', turn: 1, phase: mode.phases[0], usage: {}, skipPhases: [],
     responseWindows: [...responseWindows], impact: null, impactSeq: null, result: null, log: [],
     history: [], frames: [{ kind: 'turn', nextPhase: -1 }], nextId: 1, rngState: seed >>> 0,
@@ -149,6 +150,7 @@ export function applyAction(
   battle: Battle, mode: ModeDefinition, registry: Registry, playerId: string, action: Json,
 ) {
   if (battle.result) throw new Error('本局已结束');
+  if (battle.judgmentPresentation && ['enter', 'reveal', 'depart'].includes(battle.judgmentPresentation.stage)) throw new Error('正在展示判定，请稍候');
   if (!action || typeof action !== 'object' || Array.isArray(action) || action.turn !== battle.turn) {
     throw new Error('回合已变化，请重试');
   }

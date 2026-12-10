@@ -11,6 +11,15 @@ export type Card = {
 export type Equipment = { weapon: Card | null; armor: Card | null; accessory1: Card | null; accessory2: Card | null };
 export type JudgmentCard = { card: Card; ruleId: string };
 export type PublicCard = { id: string; label: string; definitionId: string; description: string; category: CardDefinition['category']; suit?: string; rank?: number };
+/** 判定演示只保存公开的延时锦囊及已翻开的判定牌。 */
+export type JudgmentPresentation = {
+  eventId: string; playerId: string; delayed?: Card;
+  stage: 'enter' | 'waiting' | 'reveal' | 'resolving' | 'depart';
+  revealed?: Card;
+  destinations?: { cardId: string; to: CardZone | null }[];
+};
+export type JudgmentPresentationView = Omit<JudgmentPresentation, 'delayed' | 'revealed'> & { delayed?: PublicCard; revealed?: PublicCard };
+
 export type CardFlight = { seq: number; playerId: string; card: PublicCard };
 export type DiscardFlight = { seq: number; card: Card };
 export type ZoneFlight = { seq: number; card: Card; from: CardZone; to: CardZone };
@@ -281,6 +290,7 @@ export type Battle = {
   impact: Impact | null;
   impactSeq: number | null;
   result: Result | null;
+  pendingResultAnnouncement?: string;
   log: string[];
   logTimes?: string[];
   logEpochs?: (number | null)[];
@@ -300,6 +310,9 @@ export type Battle = {
   recoverySoundSeq?: number;
   recoveryEffects?: { seq: number; targetId: string; label: string; amount: number }[];
   recoveryEffectSeq?: number;
+  judgmentPresentationEnabled?: boolean;
+  judgmentPresentation?: JudgmentPresentation | null;
+  judgmentPresentationStack?: JudgmentPresentation[];
   cardFlights?: CardFlight[];
   cardFlightSeq?: number;
   discardFlights?: DiscardFlight[];
@@ -336,6 +349,7 @@ export type BattleView = {
   damageSounds?: { seq: number; amount: number; gender: 'male' | 'female' }[];
   recoverySounds?: { seq: number }[];
   recoveryEffects?: { seq: number; targetId: string; label: string; amount: number }[];
+  judgmentPresentation?: JudgmentPresentationView | null;
   cardFlights?: CardFlight[];
   discardFlights?: { seq: number; card: PublicCard }[];
   zoneFlights?: { seq: number; from: CardZone; to: CardZone; card?: PublicCard }[];

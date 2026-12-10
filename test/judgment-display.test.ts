@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { JSDOM } from 'jsdom';
+import { createJudgmentDisplay } from '../plugins/three-kingdoms-duel/judgment-display.ts';
+import { judgmentCards } from '../plugins/three-kingdoms-duel/battle-table.ts';
+import { JUDGMENT_FACE_HOLD_MS, JUDGMENT_REVEAL_MS } from '../plugins/three-kingdoms-duel/judgment-timing.ts';
+import { ZONE_FLIGHT_EASING, ZONE_FLIGHT_MS } from '../plugins/three-kingdoms-duel/zone-flight.ts';
+import type { JudgmentPresentationView, PublicCard } from '../plugins/three-kingdoms-duel/model.ts';
+import type { GameRoomProps } from '../packages/protocol/index.ts';
+
+test('判定动画按入场、翻牌、同时离场的顺序展示', () => {
+  const dom = new JSDOM('<div id="layer"></div><div id="table"><div class="duel-center"></div><div class="duel-pile draw"></div><div class="duel-pile discard"></div></div>');
+  const win = dom.window;
+  const previous = { document: globalThis.document, matchMedia: globalThis.matchMedia, getComputedStyle: globalThis.getComputedStyle };
+  globalThis.document = win.document;
+  globalThis.matchMedia = (() => ({ matches: false })) as unknown as typeof matchMedia;
+  globalThis.getComputedStyle = (() => ({ getPropertyValue: () => '' })) as unknown as typeof getComputedStyle;
+  const motions: { frames: Keyframe[]; options: number | KeyframeAnimationOptions | undefined; onfinish: (() => void) | null }[] = [];
+  win.HTMLElement.prototype.animate = function(frames, options) {
+    const motion = { frames: frames as Keyframe[], options, onfinish: null as (() => void) | null };
+    motions.push(motion); return motion as unknown as Animation;
+  };
+  win.HTMLElement.prototype.getBoundingClientRect = function() {
+    const x = this.classList.contains('duel-judgment-card') ? 950 : this.classList.contains('draw') ? 20 : this.classList.contains('discard') ? 700 : 300;
+    const width = this.classList.contains('duel-judgment-card') ? 25 : 300;
+    const height = this.classList.contains('duel-judgment-card') ? 25 : 180;
+    return { left: x, top: 200, width, height, right: x + width, bottom: 200 + height, x, y: 200, toJSON() {} } as DOMRect;
+  };
+  try {
+    const layer = win.document.querySelector<HTMLElement>('#layer')!;
+    const table = win.document.querySelector<HTMLElement>('#table')!;
+    const card = (id: string): PublicCard => ({ id, label: id, definitionId: id, description: '', category: 'tactic' });
+    const delayed = card('乐'), revealed = card('杀');
+    const departures: string[] = [];
+    const display = createJudgmentDisplay(layer, (node, value) => { node.textContent = value.label; }, id => departures.push(id));
+    const props = {} as GameRoomProps;
+    const view: JudgmentPresentationView = { eventId: 'j1', playerId: 'a', delayed, stage: 'enter' };
+    display.update(view, table, null, props);
+    assert.equal(layer.querySelectorAll('.duel-play-card').length, 1);
+    assert.equal(motions.length, 1);
+    display.update({ ...view, stage: 'waiting' }, table, null, props);
+    display.update({ ...view, stage: 'reveal', revealed }, table, null, props);
+    assert.equal(layer.querySelectorAll('.duel-play-card').length, 2);
+    assert.ok(layer.querySelector('.duel-play-card.back'));
+    motions[1].onfinish!(); motions[2].onfinish!();
+    assert.equal(layer.querySelector('.duel-play-card.back'), null);
+    const before = motions.length;
+    display.update({ ...view, stage: 'depart', revealed, destinations: [{ cardId: '乐', to: { kind: 'discard' } }, { cardId: '杀', to: { kind: 'discard' } }] }, table, null, props);
+    assert.equal(motions.length, before + 2);
+    motions[before].onfinish!(); assert.deepEqual(departures, []);
+    motions[before + 1].onfinish!(); assert.deepEqual(departures, ['j1']);
+    display.update(null, table, null, props);
+    assert.equal(layer.childElementCount, 0);
+    const prior = motions.length;
+    display.update({ eventId: 'j2', playerId: 'a', stage: 'reveal', revealed }, table, null, props, true);
+    assert.equal(layer.querySelectorAll('.duel-play-card').length, 1);
+    assert.ok(layer.querySelector('.duel-play-card.back'));
+    assert.equal(motions.length, prior + 1);
+    display.reset();
+    const ghost = win.document.createElement('span'); ghost.className = 'duel-judgment-card';
+    ghost.dataset.cardId = delayed.id; ghost.style.visibility = 'hidden'; ghost.setAttribute('aria-hidden', 'true'); table.append(ghost);
+    const index = motions.length;
+    const transfer: JudgmentPresentationView = { eventId: 'j3', playerId: 'a', stage: 'depart', delayed, destinations: [{ cardId: delayed.id, to: { kind: 'judgment', playerId: 'b', ruleId: 'standard-shandian' } }] };
+    display.update(transfer, table, null, props);
+    assert.equal((motions[index].options as KeyframeAnimationOptions).duration, ZONE_FLIGHT_MS);
+    assert.equal((motions[index].options as KeyframeAnimationOptions).easing, ZONE_FLIGHT_EASING);
+    assert.match(String(motions[index].frames[1].transform), /translate\(962\.5px, 212\.5px\)/);
+    motions[index].onfinish!();
+    assert.equal(ghost.style.visibility, ''); assert.equal(ghost.hasAttribute('aria-hidden'), false);
+    const redrawn = ghost.cloneNode() as HTMLElement; redrawn.style.visibility = 'hidden'; redrawn.setAttribute('aria-hidden', 'true');
+    ghost.replaceWith(redrawn);
+    display.update(transfer, table, null, props);
+    assert.equal(redrawn.style.visibility, ''); assert.equal(redrawn.hasAttribute('aria-hidden'), false);
+    display.reset();
+    assert.equal(JUDGMENT_REVEAL_MS - 450 - 2 * 140, JUDGMENT_FACE_HOLD_MS);
+  } finally {
+    globalThis.document = previous.document;
+    globalThis.matchMedia = previous.matchMedia;
+    globalThis.getComputedStyle = previous.getComputedStyle;
+    win.close();
+  }
+});
+
+
+test('闪电传递时目标判定区提供占位图标，完成后可显示', () => {
+  const dom = new JSDOM('');
+  const previous = globalThis.document;
+  globalThis.document = dom.window.document;
+  try {
+    const card: PublicCard = { id: 'lightning', label: '闪电', definitionId: 'standard-shandian', description: '', category: 'tactic' };
+    const view: JudgmentPresentationView = { eventId: 'j', playerId: 'a', stage: 'depart', delayed: card,
+      destinations: [{ cardId: card.id, to: { kind: 'judgment', playerId: 'b', ruleId: 'standard-shandian' } }] };
+    const props = { asset: () => '/card.png' } as unknown as GameRoomProps;
+    const zone = judgmentCards({ id: 'b', judgmentCards: [] } as never, props, false, view)!;
+    const icon = zone.querySelector<HTMLElement>('.duel-judgment-card')!;
+    assert.equal(icon.dataset.cardId, card.id); assert.equal(icon.style.visibility, 'hidden');
+    assert.equal(judgmentCards({ id: 'a', judgmentCards: [] } as never, props, false, view), null);
+    const populated = judgmentCards({ id: 'b', judgmentCards: [card] } as never, props, false, view)!;
+    assert.equal(populated.querySelectorAll('.duel-judgment-card').length, 1);
+  } finally { globalThis.document = previous; dom.window.close(); }
+});

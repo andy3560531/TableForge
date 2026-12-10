@@ -74,3 +74,12 @@
 .duel-seat .duel-equipment .duel-equipment-face.red { color: #f38a7b; }
 .duel-seat .duel-equipment .duel-equipment-name { min-width: 0; font: 700 .84rem/1.1 TableForgeCard, serif; }
 @media (max-width: 480px) { .duel-seat .duel-equipment .duel-slot { min-height: 17px; padding: 0 2px; gap: 2px; } .duel-seat .duel-equipment .duel-equipment-name { font-size: .7rem; } .duel-seat .duel-equipment .duel-equipment-face { font-size: .64rem; } }
+
+/* 判定牌从判定区入场及离场的速度曲线。 */
+.duel-table {
+  --judgment-flight-easing: cubic-bezier(.22,.75,.25,1);
+  --judgment-enter-duration: 600ms;
+  --judgment-draw-duration: 450ms;
+  --judgment-flip-duration: 140ms;
+  --judgment-depart-duration: 550ms;
+}

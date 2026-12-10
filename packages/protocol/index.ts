@@ -1,4 +1,4 @@
-export const PLUGIN_API = 4;
+export const PLUGIN_API = 5;
 
 export type Mode = { id: string; label: string; minPlayers: number; maxPlayers: number };
 export type GameManifest = {
@@ -18,6 +18,9 @@ export interface GameRules {
   apply(state: Json, playerId: string, action: Json): { state: Json; finished?: boolean };
   view(state: Json, playerId: string): Json;
   botAction?(view: Json, playerId: string): Json | null;
+  /** 可选的服务端自动阶段：由房间调度，客户端不能伪造推进。 */
+  nextAutomatic?(state: Json): { key: string; delayMs: number } | null;
+  advanceAutomatic?(state: Json, key: string): { state: Json; finished?: boolean };
 }
 export type GameClientProps = {
   view: Json;

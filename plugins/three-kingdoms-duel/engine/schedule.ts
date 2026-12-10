@@ -6,7 +6,8 @@ import { ask, clearMaterials, describeCard, enqueueEvents, findPublicCard, recor
 import { responseCards } from './queries.ts';
 import { recordSkillAdjustment } from './skill-results.ts';
 import { applicableHook, collectHooks, seatOrder, skillsInPlay } from './skills.ts';
-import { moveCard, seatOf } from './zones.ts';
+import { cardZoneOf, moveCard, seatOf } from './zones.ts';
+import { departJudgmentPresentation, endJudgmentPresentation, pendingJudgmentStage, startJudgmentPresentation } from './judgment-presentation.ts';
 import { skillVoice } from './skill-voice.ts';
 
 export function waitingChoice(battle: Battle) {
@@ -230,7 +231,17 @@ export function answer(battle: Battle, playerId: string, choiceId: unknown, sele
 function finishBattle(battle: Battle, result: Result, eventId: string) {
   battle.result = result;
   clearMaterials(battle, battle.processing.map(card => card.id), eventId);
+  const presentation = battle.judgmentPresentation;
+  if (presentation && presentation.stage !== 'depart') {
+    const cards = [...(presentation.delayed ? [presentation.delayed] : []), ...(presentation.revealed ? [presentation.revealed] : [])];
+    departJudgmentPresentation(battle, presentation.eventId, cards.map(card => ({ cardId: card.id, to: cardZoneOf(battle, card.id) })));
+  }
   battle.frames = [];
+  if (battle.judgmentPresentation) battle.pendingResultAnnouncement = eventId;
+  else announceBattleResult(battle, result, eventId);
+}
+
+function announceBattleResult(battle: Battle, result: Result, eventId: string) {
   record(battle, { type: 'match-ended', eventId, ids: result.winnerIds });
   if (result.winnerIds.length) {
     const parts: (string | { playerId: string })[] = [];
@@ -267,11 +278,12 @@ function stepEvent(battle: Battle, mode: ModeDefinition, registry: Registry, fra
     case 'before':
       if (frame.event.type === 'use-skill') frame.skillLogGroup = frame.id;
       frame.step = 'counter';
-      if (frame.event.type === 'judge' && frame.event.delayedCardId) {
+      if (frame.event.type === 'judge') {
         const event = frame.event;
         const target = seatOf(battle, event.targetId);
-        const delayed = target.judgments.find(item => item.card.id === event.delayedCardId)?.card;
+        const delayed = event.delayedCardId ? target.judgments.find(item => item.card.id === event.delayedCardId)?.card : undefined;
         if (delayed) logPlayers(battle, [{ playerId: target.id }, ` 正在进行${describeCard(delayed, registry)}判定。`]);
+        if (!event.delayedCardId || delayed) startJudgmentPresentation(battle, frame.id, target.id, delayed);
       }
       if (frame.event.type === 'phase' && frame.event.skipped) {
         frame.step = 'after';
@@ -308,6 +320,11 @@ function stepEvent(battle: Battle, mode: ModeDefinition, registry: Registry, fra
       if (frame.cancelled && frame.skillLogGroup) (battle.interruptedSkillLogs ??= {})[frame.skillLogGroup] = true;
       battle.frames.pop();
       const { event } = frame;
+      if (event.type === 'judge' && battle.judgmentPresentation?.eventId === frame.id && battle.judgmentPresentation.stage === 'waiting') {
+        const current = battle.judgmentPresentation;
+        if (current.delayed) departJudgmentPresentation(battle, frame.id, [{ cardId: current.delayed.id, to: cardZoneOf(battle, current.delayed.id) }]);
+        else endJudgmentPresentation(battle);
+      }
       if (event.type === 'use-card') clearMaterials(battle, [...event.card.materialIds, ...(frame.sharedCardIds ?? [])], frame.id);
       if (event.type === 'use-skill') clearMaterials(battle, event.materialIds, frame.id);
       if (event.type === 'respond') clearMaterials(battle, [event.cardId], frame.id);
@@ -327,8 +344,15 @@ function stepEvent(battle: Battle, mode: ModeDefinition, registry: Registry, fra
 
 export function drain(battle: Battle, mode: ModeDefinition, registry: Registry) {
   for (let work = 0; work < 10_000; work++) {
+    if (pendingJudgmentStage(battle)) return;
     const frame = battle.frames.at(-1);
-    if (battle.result) return;
+    if (battle.result) {
+      if (battle.pendingResultAnnouncement && !battle.judgmentPresentation) {
+        announceBattleResult(battle, battle.result, battle.pendingResultAnnouncement);
+        delete battle.pendingResultAnnouncement;
+      }
+      return;
+    }
     if (frame?.kind === 'play' && seatOf(battle, frame.playerId).eliminated) {
       battle.frames.pop();
       continue;
@@ -441,6 +465,8 @@ export function drain(battle: Battle, mode: ModeDefinition, registry: Registry) 
               const effects = registry.judgments.get(event.ruleId)?.onCounter?.(event.targetId, event.delayedCardId, battle)
                 ?? [{ type: 'move' as const, cardId: event.delayedCardId, to: { kind: 'discard' as const } }];
               enqueueEvents(battle, effects, targetEvent.id);
+              const movement = effects.find(effect => effect.type === 'move' && effect.cardId === delayed.id);
+              departJudgmentPresentation(battle, targetEvent.id, [{ cardId: delayed.id, to: movement?.type === 'move' ? movement.to : cardZoneOf(battle, delayed.id) }]);
             }
           }
           break;
@@ -485,10 +511,17 @@ export function drain(battle: Battle, mode: ModeDefinition, registry: Registry) 
         battle.frames.pop();
         settleChoice(battle, registry, frame);
         break;
-      case 'cleanup':
+      case 'cleanup': {
         battle.frames.pop();
         clearMaterials(battle, frame.cardIds, frame.eventId);
+        const current = battle.judgmentPresentation;
+        if (current?.eventId === frame.eventId) {
+          const cards = [...(current.delayed ? [current.delayed] : []), ...(current.revealed ? [current.revealed] : [])];
+          if (cards.length) departJudgmentPresentation(battle, frame.eventId, cards.map(card => ({ cardId: card.id, to: cardZoneOf(battle, card.id) })));
+          else endJudgmentPresentation(battle);
+        }
         break;
+      }
     }
   }
   throw new Error('规则事件超出单次结算上限');

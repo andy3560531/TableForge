@@ -5,7 +5,8 @@ import { strike } from './cards/frontier-standard.ts';
 import { playWindow } from './engine/frames.ts';
 import { applyAction, createBattle, heroOptions } from './engine/game.ts';
 import { availableSkills, cardOptions, usesLeft } from './engine/queries.ts';
-import { waitingChoice } from './engine/schedule.ts';
+import { drain, waitingChoice } from './engine/schedule.ts';
+import { advanceJudgmentStage, pendingJudgmentStage } from './engine/judgment-presentation.ts';
 import { seatOf } from './engine/zones.ts';
 import type { Battle, BattleView, Card } from './model.ts';
 import { getMode } from './modes/index.ts';
@@ -26,7 +27,7 @@ const rules: GameRules = {
   configureRoom: (modeId, options) => validatePool(getMode(modeId).pool, registry, options),
   create(players, modeId, options) {
     const mode = getMode(modeId);
-    const battle = createBattle(mode, registry, players, validatePool(mode.pool, registry, options));
+    const battle = createBattle(mode, registry, players, validatePool(mode.pool, registry, options), undefined, true);
     timestampLogs(battle);
     return battle as unknown as Json;
   },
@@ -34,12 +35,23 @@ const rules: GameRules = {
     const battle = state as unknown as Battle;
     applyAction(battle, getMode(battle.modeId), registry, playerId, action);
     timestampLogs(battle);
-    return { state, finished: battle.result !== null };
+    return { state, finished: battle.result !== null && !battle.judgmentPresentation };
+  },
+  nextAutomatic(state) {
+    return pendingJudgmentStage(state as unknown as Battle);
+  },
+  advanceAutomatic(state, key) {
+    const battle = state as unknown as Battle;
+    advanceJudgmentStage(battle, key);
+    drain(battle, getMode(battle.modeId), registry);
+    timestampLogs(battle);
+    return { state, finished: battle.result !== null && !battle.judgmentPresentation };
   },
   view(state, playerId) {
     const battle = state as unknown as Battle;
     const label = (card: Card | null) => card ? getCard(card.definition, registry.cards).label : null;
     const mode = getMode(battle.modeId);
+    const visibleResult = battle.judgmentPresentation ? null : battle.result;
     const waitingFrame = waitingChoice(battle);
     const waiting = waitingFrame?.choice;
     const attack = waiting?.attack;
@@ -55,7 +67,7 @@ const rules: GameRules = {
       : resume && (resume.kind === 'rescue' || resume.kind === 'counter' || resume.kind === 'duel' || resume.kind === 'force-attack') ? resume.targetId
       : resume && (resume.kind === 'attack' || resume.kind === 'respond-or-damage') ? resume.damage.targetId
       : resume && (resume.kind === 'assist-response' || resume.kind === 'ask-assist') ? resume.original.damage.targetId : undefined;
-    const canPlay = playWindow(battle, playerId);
+    const canPlay = !pendingJudgmentStage(battle) && playWindow(battle, playerId);
     const logs = battle.log.map((message, index) => {
       const variant = battle.logVariants?.[index];
       return variant?.viewers.includes(playerId) ? variant.message : message;
@@ -84,9 +96,17 @@ const rules: GameRules = {
       canAttack: !battle.result && usesLeft(battle, registry, {
         playerId: battle.activeId, definitionId: strike.id, category: strike.category,
       }, strike.usage),
-      winnerId: battle.result?.winnerIds[0] ?? null, result: battle.result,
+      winnerId: visibleResult?.winnerIds[0] ?? null, result: visibleResult,
       impact: battle.impact, impactSeq: battle.impactSeq, optionalDiscard: mode.discard.kind === 'optional-one',
       deckCount: battle.deck.length, discardCount: battle.discard.length, discardCards: battle.discard.map(publicCard), discardTop: battle.discard.length ? publicCard(battle.discard[battle.discard.length - 1]) : null, log: logs, logTimes: battle.logTimes ?? [], logEpochs: battle.logEpochs ?? [], logIdentities: battle.logIdentities ?? {}, logPlayers, logGroups,
+      judgmentPresentation: battle.judgmentPresentation ? {
+        eventId: battle.judgmentPresentation.eventId,
+        playerId: battle.judgmentPresentation.playerId,
+        stage: battle.judgmentPresentation.stage,
+        ...(battle.judgmentPresentation.destinations ? { destinations: battle.judgmentPresentation.destinations } : {}),
+        ...(battle.judgmentPresentation.delayed ? { delayed: publicCard(battle.judgmentPresentation.delayed) } : {}),
+        ...(battle.judgmentPresentation.revealed ? { revealed: publicCard(battle.judgmentPresentation.revealed) } : {}),
+      } : null,
       cardVoices: battle.cardVoices ?? [],
       cardFlights: battle.cardFlights ?? [],
       discardFlights: (battle.discardFlights ?? []).map(flight => ({ seq: flight.seq, card: publicCard(flight.card) })),
@@ -138,7 +158,7 @@ const rules: GameRules = {
         title: battle.heroSelection.pendingIds[0] === playerId ? '请选择武将'
           : `等待 ${battle.seats.find(seat => seat.id === battle.heroSelection!.pendingIds[0])?.nickname ?? '玩家'} 选择武将`,
         own: battle.heroSelection.pendingIds[0] === playerId,
-      } : waitingView(waiting, playerId, battle.seats),
+      } : pendingJudgmentStage(battle) ? { title: '正在展示判定', own: false } : waitingView(waiting, playerId, battle.seats),
       seats: battle.seats.map(seat => ({
         id: seat.id, nickname: seat.nickname, hero: registry.heroes.get(seat.heroId)!.label, heroId: seat.heroId,
         identity: (mode.identityVisible?.(seat, playerId, battle) ?? true) ? seat.identity : '未知',
@@ -165,7 +185,7 @@ const rules: GameRules = {
           accessory1: seat.equipment.accessory1 ? publicCard(seat.equipment.accessory1) : null,
           accessory2: seat.equipment.accessory2 ? publicCard(seat.equipment.accessory2) : null,
         },
-        judgmentCards: seat.judgments.map(entry => publicCard(entry.card)),
+        judgmentCards: seat.judgments.filter(entry => entry.card.id !== battle.judgmentPresentation?.delayed?.id).map(entry => publicCard(entry.card)),
       })),
       skills: canPlay ? [...availableSkills(battle, registry, seatOf(battle, playerId)).map(({ owner, materialCount, materialIds, targets }) => ({
         id: owner.instance.id, label: registry.skills.get(owner.instance.id)!.label,
