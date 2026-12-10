@@ -94,3 +94,7 @@
 .duel-judgment-result.leaving { animation: duel-judgment-result-fade 1.5s ease-out forwards; pointer-events: none; }
 @keyframes duel-judgment-result-fade { from { opacity: 1; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .duel-judgment-result.leaving { animation: none; opacity: 0; } }
+
+/* 判定结果中的花色和点数使用扑克牌颜色。 */
+.duel-judgment-result-face.red { color: #ff776b; text-shadow: 0 1px 3px #350700; }
+.duel-judgment-result-face.black { color: #17100d; text-shadow: -1px -1px 1px #f9e7bd, 1px -1px 1px #f9e7bd, -1px 1px 1px #f9e7bd, 1px 1px 1px #f9e7bd; }

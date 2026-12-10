@@ -1,9 +1,26 @@
 import type { GameRoomProps } from '../../packages/protocol/index.ts';
 import type { CardZone, JudgmentPresentationView, PublicCard } from './model.ts';
+import { judgmentRank, judgmentSuit } from './cards/judgment-text.ts';
 import { JUDGMENT_FACE_HOLD_MS, JUDGMENT_REVEAL_MS } from './judgment-timing.ts';
 import { findJudgmentIcon, zoneFlightEndScale, ZONE_FLIGHT_EASING, ZONE_FLIGHT_MS } from './zone-flight.ts';
 
 type RenderCard = (tile: HTMLElement, card: PublicCard, props: GameRoomProps) => void;
+
+export function appendJudgmentResult(node: HTMLElement, text: string, card?: PublicCard) {
+  const suit = card?.suit;
+  if (!card || !suit || !['heart', 'diamond', 'spade', 'club'].includes(suit)) { node.textContent = text; return; }
+  const name = judgmentSuit({ ...card, definition: card.definitionId, packId: '' });
+  const rank = judgmentRank({ ...card, definition: card.definitionId, packId: '' });
+  const position = text.indexOf(name);
+  if (position < 0) { node.textContent = text; return; }
+  const displayed = name + (rank && text.slice(position + name.length).startsWith(rank) ? rank : '');
+  const face = document.createElement('span');
+  face.className = 'duel-judgment-result-face ' + (suit === 'heart' || suit === 'diamond' ? 'red' : 'black');
+  const symbols: Record<string, string> = { heart: '♥', diamond: '♦', spade: '♠', club: '♣' };
+  face.textContent = symbols[suit] + displayed.slice(name.length);
+  face.setAttribute('aria-label', displayed);
+  node.replaceChildren(document.createTextNode(text.slice(0, position)), face, document.createTextNode(text.slice(position + displayed.length)));
+}
 
 /** 独立于牌桌重渲染的判定演示层；规则和时长由服务端阶段控制。 */
 export function createJudgmentDisplay(layer: HTMLElement, renderCard: RenderCard, onDeparture: (eventId: string) => void) {
@@ -119,7 +136,7 @@ export function createJudgmentDisplay(layer: HTMLElement, renderCard: RenderCard
       if (stage !== 'reveal' || !root?.isConnected || !view.resultText || resultLabel) return;
       resultLabel = document.createElement('div');
       resultLabel.className = 'duel-judgment-result';
-      resultLabel.textContent = view.resultText;
+      appendJudgmentResult(resultLabel, view.resultText, view.revealed);
       resultLabel.style.left = fieldCenter.x + 'px';
       resultLabel.style.top = (fieldCenter.y - height * scale / 2 - 12) + 'px';
       root.append(resultLabel);

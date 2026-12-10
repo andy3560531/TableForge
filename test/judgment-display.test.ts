@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
-import { createJudgmentDisplay } from '../plugins/three-kingdoms-duel/judgment-display.ts';
+import { appendJudgmentResult, createJudgmentDisplay } from '../plugins/three-kingdoms-duel/judgment-display.ts';
 import { judgmentCards } from '../plugins/three-kingdoms-duel/battle-table.ts';
 import { JUDGMENT_FACE_HOLD_MS, JUDGMENT_REVEAL_MS } from '../plugins/three-kingdoms-duel/judgment-timing.ts';
 import { ZONE_FLIGHT_EASING, ZONE_FLIGHT_MS } from '../plugins/three-kingdoms-duel/zone-flight.ts';
@@ -106,5 +106,23 @@ test('闪电传递时目标判定区提供占位图标，完成后可显示', ()
     assert.equal(judgmentCards({ id: 'a', judgmentCards: [] } as never, props, false, view), null);
     const populated = judgmentCards({ id: 'b', judgmentCards: [card] } as never, props, false, view)!;
     assert.equal(populated.querySelectorAll('.duel-judgment-card').length, 1);
+  } finally { globalThis.document = previous; dom.window.close(); }
+});
+
+
+test('判定结果仅给花色及其点数着色', () => {
+  const dom = new JSDOM(''); const previous = globalThis.document; globalThis.document = dom.window.document;
+  try {
+    const node = dom.window.document.createElement('div');
+    const card = { id: 'c', label: '杀', definitionId: 'standard-sha', description: '', category: 'attack' as const, suit: 'spade', rank: 5 };
+    appendJudgmentResult(node, '判定结果：黑桃5，结算3点雷电伤害', card);
+    assert.equal(node.querySelector('.black')?.textContent, '♠5');
+    assert.equal(node.textContent, '判定结果：♠5，结算3点雷电伤害');
+    appendJudgmentResult(node, '判定结果：红桃，不跳过出牌阶段', { ...card, suit: 'heart', rank: 5 });
+    assert.equal(node.querySelector('.red')?.textContent, '♥');
+    appendJudgmentResult(node, '判定结果：梅花，不造成雷电伤害', { ...card, suit: 'club' });
+    assert.equal(node.querySelector('.black')?.textContent, '♣');
+    appendJudgmentResult(node, '判定结果：方块，视为打出闪', { ...card, suit: 'diamond' });
+    assert.equal(node.querySelector('.red')?.textContent, '♦');
   } finally { globalThis.document = previous; dom.window.close(); }
 });
