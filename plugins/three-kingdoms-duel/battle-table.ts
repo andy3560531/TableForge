@@ -169,7 +169,15 @@ function equipmentPanel(seat: Seat, className: string, props: GameRoomProps) {
       image.onerror = () => { image.hidden = true; };
       slotNode.title = slot + ' · ' + card.label + (key === 'weapon' && card.attackRange !== undefined ? ` · 攻击范围 ${card.attackRange}` : '');
       slotNode.append(face, name, image);
-    } else slotNode.append(el('small', '', slot), el('span', '', seat.equipment[key] ?? '空'));
+    } else if (className === 'duel-own-equipment') {
+      slotNode.append(el('small', '', slot), el('span', '', seat.equipment[key] ?? '空'));
+    } else if (card) {
+      const face = el('span', 'duel-equipment-face', card.suit && card.rank !== undefined ? (suits[card.suit] ?? card.suit) + (ranks[card.rank] ?? card.rank) : '—');
+      if (card.suit === 'heart' || card.suit === 'diamond') face.classList.add('red');
+      const range = key === 'weapon' && card.attackRange !== undefined ? `+${card.attackRange}` : '';
+      slotNode.title = slot + ' · ' + card.label + (range ? ` · 攻击范围 ${card.attackRange}` : '');
+      slotNode.append(face, el('span', 'duel-equipment-name', card.label + range));
+    }
     equipment.append(slotNode);
   }
   return equipment;
