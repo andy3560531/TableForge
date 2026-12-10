@@ -103,6 +103,7 @@ const rules: GameRules = {
         eventId: battle.judgmentPresentation.eventId,
         playerId: battle.judgmentPresentation.playerId,
         stage: battle.judgmentPresentation.stage,
+        ...(battle.judgmentPresentation.resultText ? { resultText: battle.judgmentPresentation.resultText } : {}),
         ...(battle.judgmentPresentation.destinations ? { destinations: battle.judgmentPresentation.destinations } : {}),
         ...(battle.judgmentPresentation.delayed ? { delayed: publicCard(battle.judgmentPresentation.delayed) } : {}),
         ...(battle.judgmentPresentation.revealed ? { revealed: publicCard(battle.judgmentPresentation.revealed) } : {}),

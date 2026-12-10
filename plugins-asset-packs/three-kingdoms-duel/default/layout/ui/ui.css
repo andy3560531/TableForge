@@ -83,3 +83,14 @@
   --judgment-flip-duration: 140ms;
   --judgment-depart-duration: 550ms;
 }
+
+
+/* 判定牌翻开后的结果提示。 */
+.duel-judgment-result { position: absolute; z-index: 2; max-width: min(90vw, 520px); padding: 5px 14px; transform: translate(-50%, -100%); border: 1px solid #d9b477a8; border-radius: 5px; background: #2c1b15e8; color: #ffe7b0; font: 700 clamp(.85rem, 1.6vw, 1.15rem)/1.4 TableForgeUI, sans-serif; text-align: center; text-shadow: 0 1px 4px #000; white-space: normal; animation: duel-judgment-result-flash .24s ease-out both; }
+@keyframes duel-judgment-result-flash { from { opacity: 0; filter: brightness(1.8); } to { opacity: 1; filter: brightness(1); } }
+@media (prefers-reduced-motion: reduce) { .duel-judgment-result { animation: none; } }
+
+/* 结果提示独立淡出，不延长服务端判定流程。 */
+.duel-judgment-result.leaving { animation: duel-judgment-result-fade 1.5s ease-out forwards; pointer-events: none; }
+@keyframes duel-judgment-result-fade { from { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .duel-judgment-result.leaving { animation: none; opacity: 0; } }

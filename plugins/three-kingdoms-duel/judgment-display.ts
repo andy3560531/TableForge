@@ -12,6 +12,7 @@ export function createJudgmentDisplay(layer: HTMLElement, renderCard: RenderCard
   let stage: JudgmentPresentationView['stage'] | null = null;
   let delayed: HTMLElement | null = null;
   let revealed: HTMLElement | null = null;
+  let resultLabel: HTMLElement | null = null;
   let departing = false;
   let currentTable: HTMLElement | null = null;
   const arrivedInJudgment = new Set<string>();
@@ -20,7 +21,7 @@ export function createJudgmentDisplay(layer: HTMLElement, renderCard: RenderCard
   function reset() {
     const previous = eventId;
     generation++;
-    root?.remove(); root = null; delayed = null; revealed = null; currentTable = null; arrivedInJudgment.clear();
+    root?.remove(); root = null; delayed = null; revealed = null; resultLabel = null; currentTable = null; arrivedInJudgment.clear();
     eventId = null; stage = null;
     if (departing && previous) onDeparture(previous);
     departing = false;
@@ -103,6 +104,26 @@ export function createJudgmentDisplay(layer: HTMLElement, renderCard: RenderCard
       return;
     }
     stage = view.stage;
+    if (view.stage !== 'reveal' && resultLabel) {
+      // 提示脱离判定动画容器，牌飞走及规则继续后仍可独立淡出。
+      const fading = resultLabel;
+      resultLabel = null;
+      layer.append(fading);
+      fading.classList.add('leaving');
+      fading.addEventListener('animationend', event => {
+        if (event.target === fading && event.animationName === 'duel-judgment-result-fade') fading.remove();
+      });
+      setTimeout(() => fading.remove(), 1800);
+    }
+    const showResult = () => {
+      if (stage !== 'reveal' || !root?.isConnected || !view.resultText || resultLabel) return;
+      resultLabel = document.createElement('div');
+      resultLabel.className = 'duel-judgment-result';
+      resultLabel.textContent = view.resultText;
+      resultLabel.style.left = fieldCenter.x + 'px';
+      resultLabel.style.top = (fieldCenter.y - height * scale / 2 - 12) + 'px';
+      root.append(resultLabel);
+    };
     if (view.stage === 'enter' && delayed) {
       const start = center(origin ?? [...table.querySelectorAll<HTMLElement>('.duel-seat[data-player-id]')].find(node => node.dataset.playerId === view.playerId)?.getBoundingClientRect() ?? field);
       const startScale = origin ? Math.max(.08, Math.min(scale, origin.width / width, origin.height / height)) : .3;
@@ -119,16 +140,17 @@ export function createJudgmentDisplay(layer: HTMLElement, renderCard: RenderCard
         const start = center(draw.getBoundingClientRect());
         animate(element, transform(start.x, start.y, Math.min(scale, draw.getBoundingClientRect().width / width)), rightTransform, drawMs, easing, () => {
           if (!root?.isConnected || stage !== 'reveal') return;
-          if (matchMedia('(prefers-reduced-motion: reduce)').matches) { element.classList.remove('back'); renderCard(element, card, props); return; }
+          if (matchMedia('(prefers-reduced-motion: reduce)').matches) { element.classList.remove('back'); renderCard(element, card, props); showResult(); return; }
           const first = element.animate([{ transform: rightTransform + ' scaleX(1)' }, { transform: rightTransform + ' scaleX(0)' }], { duration: flipMs, easing: 'ease-in' });
           const token = generation;
           first.onfinish = () => {
             if (token !== generation || !root?.isConnected) return;
             element.classList.remove('back'); renderCard(element, card, props);
-            element.animate([{ transform: rightTransform + ' scaleX(0)' }, { transform: rightTransform + ' scaleX(1)' }], { duration: flipMs, easing: 'ease-out' });
+            const second = element.animate([{ transform: rightTransform + ' scaleX(0)' }, { transform: rightTransform + ' scaleX(1)' }], { duration: flipMs, easing: 'ease-out' });
+            second.onfinish = () => { if (token === generation) showResult(); };
           };
         });
-      } else revealed.style.transform = rightTransform;
+      } else { revealed.style.transform = rightTransform; showResult(); }
     } else if (revealed) revealed.style.transform = rightTransform;
     if (view.stage !== 'depart') return;
     departing = true;

@@ -1,3 +1,4 @@
+import { judgmentSuit } from './judgment-text.ts';
 import type { CardDefinition, JudgmentRule } from '../model.ts';
 
 const source = { packId: 'standard', packName: '标准牌包', reference: { project: 'noname', cardId: 'standard' } };
@@ -10,7 +11,7 @@ export const qinggang: CardDefinition = {
   source, category: 'equipment', slot: 'weapon', attackRange: 2, skillIds: ['standard-qinggang'],
 };
 export const baguaJudgment: JudgmentRule = {
-  id: 'standard-bagua', resolve: (card, targetId) => card.suit === 'heart' || card.suit === 'diamond'
+  id: 'standard-bagua', describeResult: card => `判定结果：${judgmentSuit(card)}，${card.suit === 'heart' || card.suit === 'diamond' ? '视为打出闪' : '不能视为打出闪'}`, resolve: (card, targetId) => card.suit === 'heart' || card.suit === 'diamond'
     ? [{ type: 'cancel-attack', targetId }] : [],
 };
 export const standardArmory = [bagua, qinggang] as const;

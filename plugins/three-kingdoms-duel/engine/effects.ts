@@ -1,4 +1,5 @@
 import { getCard } from '../cards/index.ts';
+import { judgmentRank, judgmentSuit } from '../cards/judgment-text.ts';
 import { log, logPlayers, logPrivatePlayers } from '../model.ts';
 import type { Battle, Effect, EventFrame, ModeDefinition, Registry } from '../model.ts';
 import { ask, describeCard, enqueueEvents, findPublicCard, record } from './frames.ts';
@@ -430,7 +431,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       battle.frames.push({ kind: 'cleanup', cardIds: cards, eventId: id });
       if (revealed) {
         enqueueEvents(battle, [{ type: 'judged', targetId: target!.id, ruleId: event.ruleId, card: revealed, delayedCardId: event.delayedCardId }], id);
-        revealJudgmentPresentation(battle, id, revealed);
+        revealJudgmentPresentation(battle, id, revealed, rule.describeResult?.(revealed) ?? `判定结果：${judgmentSuit(revealed)}${judgmentRank(revealed)}`);
       }
       break;
     }

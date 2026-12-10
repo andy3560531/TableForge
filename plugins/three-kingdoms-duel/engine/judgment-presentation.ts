@@ -2,7 +2,7 @@ import type { Battle, Card, CardZone, JudgmentPresentation } from '../model.ts';
 import { JUDGMENT_REVEAL_MS } from '../judgment-timing.ts';
 
 /** 阶段时长由服务端控制，翻牌阶段包含动画及至少 0.6 秒的正面停留。 */
-const duration: Partial<Record<JudgmentPresentation['stage'], number>> = { enter: 700, reveal: JUDGMENT_REVEAL_MS, depart: 650 };
+const duration: Partial<Record<JudgmentPresentation['stage'], number>> = { enter: 200, reveal: JUDGMENT_REVEAL_MS, depart: 650 };
 export function pendingJudgmentStage(battle: Battle) {
   const presentation = battle.judgmentPresentation;
   if (!presentation) return null;
@@ -14,10 +14,11 @@ export function startJudgmentPresentation(battle: Battle, eventId: string, playe
   if (battle.judgmentPresentation) (battle.judgmentPresentationStack ??= []).push(battle.judgmentPresentation);
   battle.judgmentPresentation = { eventId, playerId, ...(card ? { delayed: { ...card } } : {}), stage: card ? 'enter' : 'waiting' };
 }
-export function revealJudgmentPresentation(battle: Battle, eventId: string, card: Card) {
+export function revealJudgmentPresentation(battle: Battle, eventId: string, card: Card, resultText: string) {
   const current = battle.judgmentPresentation;
   if (current?.eventId !== eventId) return;
   current.revealed = { ...card };
+  current.resultText = resultText;
   current.stage = 'reveal';
 }
 export function departJudgmentPresentation(battle: Battle, eventId: string, destinations: { cardId: string; to: CardZone | null }[]) {

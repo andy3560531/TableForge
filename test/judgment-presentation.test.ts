@@ -46,12 +46,14 @@ function answer(battle: Battle, selection: string | null) {
 test('延时锦囊先入场，再翻判定牌并保持展示，最后按实际去向离场', () => {
   const { battle, delayed } = make('lebu');
   assert.equal(battle.judgmentPresentation?.stage, 'enter');
+  assert.equal(pendingJudgmentStage(battle)?.delayMs, 200);
   assert.ok(battle.seats[1].judgments.some(j => j.card.id === delayed.id));
   assert.throws(() => applyAction(battle, mode, registry, battle.activeId, { type: 'end-turn', turn: battle.turn }), /展示判定/);
   tick(battle);
   assert.equal(battle.judgmentPresentation?.stage, 'reveal');
   const shown = battle.judgmentPresentation?.revealed!;
   assert.equal(shown.suit, 'spade');
+  assert.equal(battle.judgmentPresentation?.resultText, '判定结果：黑桃，跳过出牌阶段');
   assert.equal(battle.skipPhases.length, 0);
   assert.ok(battle.processing.some(card => card.id === delayed.id));
   assert.equal(pendingJudgmentStage(battle)!.delayMs, 1330);
@@ -196,4 +198,18 @@ test('闪电导致对局结束时先完成判定离场再公布最终结束状�
   assert.equal(battle.judgmentPresentation, null);
   assert.equal(battle.judgmentPresentationStack, undefined);
   assert.ok(battle.log.some(line => line.includes('获胜')));
+});
+
+
+test('不同判定规则使用各自的结果说明', () => {
+  const card = (suit: string, rank: number) => ({ id: 'c', definition: 'standard-sha', packId: 'standard', suit, rank });
+  const lebu = registry.judgments.get('standard-lebu')!;
+  assert.equal(lebu.describeResult!(card('heart', 2)), '判定结果：红桃，不跳过出牌阶段');
+  assert.equal(lebu.describeResult!(card('club', 2)), '判定结果：梅花，跳过出牌阶段');
+  const lightning = registry.judgments.get('standard-shandian')!;
+  assert.equal(lightning.describeResult!(card('spade', 5)), '判定结果：黑桃5，结算3点雷电伤害');
+  assert.equal(lightning.describeResult!(card('spade', 10)), '判定结果：黑桃10，不造成雷电伤害');
+  const bagua = registry.judgments.get('standard-bagua')!;
+  assert.equal(bagua.describeResult!(card('diamond', 1)), '判定结果：方块，视为打出闪');
+  assert.equal(bagua.describeResult!(card('spade', 1)), '判定结果：黑桃，不能视为打出闪');
 });

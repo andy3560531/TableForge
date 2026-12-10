@@ -1,3 +1,4 @@
+import { judgmentRank, judgmentSuit } from './judgment-text.ts';
 import type { CardDefinition, Effect, JudgmentRule, ReadonlyBattle } from '../model.ts';
 
 const source = { packId: 'standard', packName: '标准牌包', reference: { project: 'noname', cardId: 'standard' } };
@@ -37,9 +38,10 @@ const lebuEffective = (card: { suit?: string }) => card.suit !== 'heart';
 const lightningEffective = (card: { suit?: string; rank?: number }) => card.suit === 'spade' && card.rank !== undefined && card.rank >= 2 && card.rank <= 9;
 
 export const standardJudgments: JudgmentRule[] = [
-  { id: lebuId, isEffective: lebuEffective, resolve: (card, targetId) => lebuEffective(card) ? [{ type: 'skip-phase', targetId, phase: 'play' }] : [] },
+  { id: lebuId, isEffective: lebuEffective, describeResult: card => `判定结果：${judgmentSuit(card)}，${lebuEffective(card) ? '跳过出牌阶段' : '不跳过出牌阶段'}`, resolve: (card, targetId) => lebuEffective(card) ? [{ type: 'skip-phase', targetId, phase: 'play' }] : [] },
   { id: lightningId,
     isEffective: lightningEffective,
+    describeResult: card => `判定结果：${judgmentSuit(card)}${judgmentRank(card)}，${lightningEffective(card) ? '结算3点雷电伤害' : '不造成雷电伤害'}`,
     resolve: (card, targetId, battle, delayedCardId) => lightningEffective(card)
       ? [{ type: 'damage', targetId, amount: 3, label: '闪电' }]
       : delayedCardId ? passLightning(targetId, delayedCardId, battle) : [],

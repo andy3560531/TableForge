@@ -16,6 +16,7 @@ export type JudgmentPresentation = {
   eventId: string; playerId: string; delayed?: Card;
   stage: 'enter' | 'waiting' | 'reveal' | 'resolving' | 'depart';
   revealed?: Card;
+  resultText?: string;
   destinations?: { cardId: string; to: CardZone | null }[];
 };
 export type JudgmentPresentationView = Omit<JudgmentPresentation, 'delayed' | 'revealed'> & { delayed?: PublicCard; revealed?: PublicCard };
@@ -180,6 +181,7 @@ export type RuleEvent = Effect
 export type JudgmentRule = {
   id: string;
   isEffective?(card: Readonly<Card>): boolean;
+  describeResult?(card: Readonly<Card>): string;
   resolve(card: Readonly<Card>, targetId: string, state: ReadonlyBattle, delayedCardId?: string): readonly Effect[];
   onCounter?(targetId: string, delayedCardId: string, state: ReadonlyBattle): readonly Effect[];
 };
