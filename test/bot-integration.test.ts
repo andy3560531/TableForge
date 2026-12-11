@@ -49,6 +49,7 @@ test('one human can fill an identity room with passive bots and reach their turn
   }
   const user = await command<Session>('auth', { kind: 'register', nickname: '房主' });
   await command('room:create', { name: '机器人测试', gameId: 'three-kingdoms-duel', modeId: 'identity' });
+  await command('room:configure', { name: '机器人测试', modeId: 'identity', gameOptions: { cardPackIds: ['standard', 'example'], heroPackIds: ['example'], debugMode: false } });
   await command('room:fill-bots');
   const room = await until(state => state.room?.members.length === 4);
   assert.equal(room.room!.members.filter(member => member.bot).length, 3);
@@ -56,6 +57,7 @@ test('one human can fill an identity room with passive bots and reach their turn
   await command('match:start');
   const selection = await until(state => (state.room?.view as BattleView | undefined)?.heroSelection?.playerId === user.id);
   const initial = selection.room!.view as BattleView;
+  assert.deepEqual(initial.heroSelection!.options.map(hero => hero.id), ['frontier-captain']);
   await command('match:action', { matchId: selection.room!.matchId, action: {
     type: 'choose-hero', turn: initial.turn, heroId: initial.heroSelection!.options[0].id,
   } });
@@ -64,4 +66,6 @@ test('one human can fill an identity room with passive bots and reach their turn
     return !!view && !view.heroSelection && view.activeId === user.id && view.phase === 'play' && !view.choice;
   });
   assert.equal((ready.room!.view as BattleView).seats.length, 4);
+  assert.ok((ready.room!.view as BattleView).seats.every(seat => seat.heroId === 'frontier-captain'));
+  assert.deepEqual((ready.room!.gameOptions as { cardPackIds: string[] }).cardPackIds, ['standard', 'example']);
 });

@@ -214,7 +214,7 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   await command(rival.socket, 'room:join', { id: duelId });
   const initial = await rival.until(s => s.room?.id === duelId);
   const extra = { brace: 6, 'field-dressing': 4, scouting: 4, 'frontier-blade': 2, 'riveted-shield': 2 };
-  assert.deepEqual(initial.room!.gameOptions, { cardCounts: { strike: 12, ...extra }, debugMode: true });
+  assert.deepEqual(initial.room!.gameOptions, { cardCounts: { strike: 12, ...extra }, debugMode: true, cardPackIds: ['example'], heroPackIds: ['example'] });
   await command(recovered.socket, 'room:ready', true);
   await command(rival.socket, 'room:ready', true);
   const configuration = { name: '边烽', modeId: 'duel', gameOptions: { cardCounts: { strike: 16 } } };
@@ -236,7 +236,7 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   assert.equal((started.room!.view as View).deckCount, 12);
   assert.equal((await reply(recovered.socket, 'room:configure', configuration)).ok, false);
   assert.deepEqual((started.room!.view as View).seats.find(seat => seat.id === recovered.auth.id)!.hand[0].source, {
-    packId: 'frontier-standard', packName: '边烽标准牌包',
+    packId: 'example', packName: '示例牌包',
   });
   const clients = [recovered, rival];
   const first = clients.find(client => client.auth.id === (started.room!.view as { activeId: string }).activeId)!;

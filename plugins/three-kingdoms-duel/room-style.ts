@@ -294,6 +294,13 @@ article:not(.at-table) .room-options summary { color:#6c55cf; font-weight:650; }
 article:not(.at-table) .room-options form { display:grid; gap:10px; }
 article:not(.at-table) .room-options label { color:#696a79; font-size:13px; }
 article:not(.at-table) .room-options input:not([type="checkbox"]), article:not(.at-table) .room-options select { min-height:43px; padding:9px 12px; border:1px solid #e3e3e5; border-radius:10px; color:#353746; background:#fff; }
-article:not(.at-table) .pool-editor { border-color:#e3e3e5; }
+article:not(.at-table) .room-pack-summary { color:#696a79; font-size:13px; line-height:1.5; }
+article:not(.at-table) .pack-editor { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; }
+article:not(.at-table) .pack-group { min-width:0; margin:0; padding:12px; border:1px solid #e3e3e5; border-radius:10px; }
+article:not(.at-table) .pack-group legend { padding:0 4px; color:#696a79; font-size:13px; font-weight:600; }
+article:not(.at-table) .pack-group .pack-option { display:flex; align-items:center; gap:8px; margin:6px 0; color:#353746; cursor:pointer; }
+article:not(.at-table) .pack-option input { margin:0; accent-color:#7059d7; }
+article:not(.at-table) .pack-notice { margin: 0; color: #8b5a24; font-size: 12px; line-height: 1.5; }
+article:not(.at-table) .pack-error { grid-column:1/-1; color:#b63636; font-size:13px; }
 @media(max-width:700px) { article:not(.at-table) { padding:18px; } article:not(.at-table) .lobby-room-header { padding:17px; } article:not(.at-table) .lobby-room-header h1 { font-size:21px; } article:not(.at-table) .lobby-room-players li { padding:11px; } }
 `;

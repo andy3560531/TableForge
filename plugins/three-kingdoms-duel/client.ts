@@ -1,6 +1,6 @@
 import type { GameRoom, GameRoomProps } from '../../packages/protocol/index.ts';
-import type { BattleView, CardPoolOptions, CardSource } from './model.ts';
-import { defaultPool, describeEntry } from './cards/pool.ts';
+import type { BattleView, CardPoolOptions } from './model.ts';
+import { cardPacks, heroPacks, defaultPackOptions } from './content-packs.ts';
 import { getMode } from './modes/index.ts';
 import { createBattleTable } from './battle-table.ts';
 import { roomStyle } from './room-style.ts';
@@ -26,18 +26,25 @@ function appendLabel(parent: HTMLElement, text: string, input: HTMLElement) {
   parent.append(label);
 }
 
-function sourceLabel(source: CardSource) {
-  const reference = source.reference;
-  return reference ? `${source.packName} · 参考 ${reference.project}/${reference.cardId}` : source.packName;
-}
-
 function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string, CardPoolOptions>) {
   const { room, game, player, connected, controls } = props;
   const host = player.id === room.hostId;
   const member = room.members.find(member => member.id === player.id)!;
   const mode = game.modes.find(mode => mode.id === room.modeId);
-  const currentRules = getMode(room.modeId).pool;
-  const activePool = (room.gameOptions as CardPoolOptions | undefined) ?? defaultPool(currentRules);
+  const modeRules = getMode(room.modeId);
+  const activePool = (room.gameOptions as CardPoolOptions | undefined) ?? defaultPackOptions(modeRules);
+  const selectedCards = activePool.cardPackIds ?? modeRules.defaultCardPackIds ?? ['example'];
+  const selectedHeroes = activePool.heroPackIds ?? (modeRules.chooseHeroes ? heroPacks.map(pack => pack.id) : modeRules.defaultHeroPackIds ?? ['example']);
+  const names = (ids: readonly string[], packs: readonly { id: string; label: string }[]) => ids.map(id => packs.find(pack => pack.id === id)?.label ?? id).join('、');
+  const packSummary = element('p', `手牌包：${names(selectedCards, cardPacks)}；武将包：${names(selectedHeroes, heroPacks)}`);
+  packSummary.className = 'room-pack-summary';
+  body.append(packSummary);
+  const totalCards = Object.values(activePool.cardCounts).reduce((total, count) => total + count, 0);
+  const requiredOpeningCards = room.count * modeRules.openingHand;
+  if (totalCards < requiredOpeningCards) {
+    const notice = element('p', `当前牌池只有 ${totalCards} 张，不足以为 ${room.count} 名玩家各发 ${modeRules.openingHand} 张起始手牌，请选择更多手牌包。`);
+    notice.className = 'pack-notice'; body.append(notice);
+  }
   if (activePool.debugMode) body.append(element('p', '调试模式已开启：出牌阶段可从牌堆或弃牌堆取牌。'));
   const players = element('ul');
   players.className = 'lobby-room-players';
@@ -59,7 +66,7 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
   actions.className = 'actions lobby-room-actions';
   actions.append(button(member.ready ? '取消准备' : '准备', () => controls.ready(!member.ready), !connected));
   if (host) {
-    const canStart = connected && !!mode && room.count >= mode.minPlayers &&
+    const canStart = connected && totalCards >= requiredOpeningCards && !!mode && room.count >= mode.minPlayers &&
       room.members.every(seat => seat.online && seat.ready);
     actions.append(button('开始游戏', controls.start, !canStart));
     if (game.botSupported) {
@@ -87,38 +94,61 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
     }
     select.value = room.modeId;
     appendLabel(form, '游戏模式', select);
-    const editor = element('fieldset');
-    editor.className = 'pool-editor';
+    const editor = element('div');
+    editor.className = 'pack-editor';
+    const error = element('p'); error.className = 'pack-error'; error.setAttribute('role', 'alert'); error.hidden = true;
     function draft(modeId: string) {
       let pending = drafts.get(modeId);
       if (!pending) {
-        pending = modeId === room.modeId ? structuredClone(activePool) : defaultPool(getMode(modeId).pool);
+        const defaults = defaultPackOptions(getMode(modeId));
+        pending = modeId === room.modeId ? {
+          ...structuredClone(activePool), cardPackIds: [...selectedCards], heroPackIds: [...selectedHeroes],
+        } : defaults;
         drafts.set(modeId, pending);
       }
       return pending;
     }
     function populateEditor() {
-      const rules = getMode(select.value).pool;
       const pending = draft(select.value);
-      editor.replaceChildren(
-        element('legend', '牌池配置'),
-        element('p', `填写各牌的张数，0 表示不加入；此模式共需 ${rules.minCards}–${rules.maxCards} 张。`),
-      );
-      for (const entry of rules.entries) {
-        const { id } = entry;
-        const { definition, source } = describeEntry(entry);
-        const count = element('input');
-        count.type = 'number';
-        count.required = true;
-        count.min = '0';
-        count.max = String(rules.maxCards);
-        count.step = '1';
-        count.dataset.card = id;
-        count.value = String(pending.cardCounts[id] ?? 0);
-        count.oninput = () => { pending.cardCounts[id] = count.valueAsNumber; };
-        count.title = definition.description;
-        appendLabel(editor, `${definition.label} · ${sourceLabel(source)}`, count);
+      editor.replaceChildren();
+      const cardGroup = element('fieldset'); cardGroup.className = 'pack-group'; cardGroup.append(element('legend', '手牌包'));
+      const exampleNotice = element('p', '示例牌沿用原有定义，没有花色和点数；与标准牌混用时，判定会按无花色处理。');
+      exampleNotice.className = 'pack-notice';
+      const updateExampleNotice = () => { exampleNotice.hidden = !pending.cardPackIds!.includes('example') || !pending.cardPackIds!.includes('standard'); };
+      updateExampleNotice();
+      for (const pack of cardPacks) {
+        const input = element('input'); input.type = 'checkbox'; input.dataset.cardPack = pack.id;
+        input.checked = pending.cardPackIds!.includes(pack.id);
+        input.onchange = () => {
+          const selected = pending.cardPackIds!;
+          if (input.checked) {
+            if (!selected.includes(pack.id)) selected.push(pack.id);
+            for (const entry of pack.entries) pending.cardCounts[entry.id] ??= entry.defaultCount;
+          } else {
+            pending.cardPackIds = selected.filter(id => id !== pack.id);
+            for (const entry of pack.entries) delete pending.cardCounts[entry.id];
+          }
+          error.hidden = true; updateExampleNotice();
+        };
+        const label = element('label'); label.className = 'pack-option';
+        const count = pack.entries.reduce((total, entry) => total + entry.defaultCount, 0);
+        const text = element('span', `${pack.label}（${count} 张）`);
+        label.append(input, text); cardGroup.append(label);
       }
+      cardGroup.append(exampleNotice);
+      const heroGroup = element('fieldset'); heroGroup.className = 'pack-group'; heroGroup.append(element('legend', '武将包'));
+      for (const pack of heroPacks) {
+        const input = element('input'); input.type = 'checkbox'; input.dataset.heroPack = pack.id;
+        input.checked = pending.heroPackIds!.includes(pack.id);
+        input.onchange = () => {
+          const selected = pending.heroPackIds!;
+          pending.heroPackIds = input.checked ? [...selected.filter(id => id !== pack.id), pack.id] : selected.filter(id => id !== pack.id);
+          error.hidden = true;
+        };
+        const label = element('label'); label.className = 'pack-option';
+        label.append(input, element('span', `${pack.label}（${pack.heroIds.length} 名武将）`)); heroGroup.append(label);
+      }
+      editor.append(cardGroup, heroGroup, error);
     }
     select.onchange = populateEditor;
     populateEditor();
@@ -140,10 +170,14 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
     form.append(save);
     form.onsubmit = event => {
       event.preventDefault();
+      const pending = draft(select.value);
+      if (!pending.cardPackIds?.length || !pending.heroPackIds?.length) {
+        error.textContent = '请至少选择一个手牌包和一个武将包。'; error.hidden = false; return;
+      }
       controls.configure({
         name: name.value, modeId: select.value,
         password: password.value || (clear.checked ? '' : undefined),
-        gameOptions: { ...draft(select.value), debugMode: debug.checked },
+        gameOptions: { ...pending, debugMode: debug.checked },
       });
       password.value = '';
     };

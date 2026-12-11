@@ -1,6 +1,6 @@
 import type { CardDefinition, CardSource } from '../model.ts';
 
-const source: CardSource = { packId: 'frontier-standard', packName: '边烽标准牌包' };
+const source: CardSource = { packId: 'example', packName: '示例牌包' };
 
 export const strike = {
   id: 'strike', label: '杀', source, category: 'attack',

@@ -53,7 +53,7 @@ export type CardSource = {
   packName: string;
   reference?: { project: string; cardId: string; revision?: string };
 };
-export type CardPoolOptions = { cardCounts: Record<string, number>; debugMode?: boolean };
+export type CardPoolOptions = { cardCounts: Record<string, number>; cardPackIds?: string[]; heroPackIds?: string[]; debugMode?: boolean };
 export type CardPoolEntry = {
   id: string;
   defaultCount: number;
@@ -213,9 +213,12 @@ export type Registry = {
 };
 export type ModeDefinition = {
   id: string;
+  /** 旧逐张配置的默认牌池；新对局可选择并组合独立牌包。 */
   pool: CardPoolRules;
+  defaultCardPackIds?: readonly string[];
+  defaultHeroPackIds?: readonly string[];
   phases: readonly Phase[];
-  setup(players: Player[], registry: Registry): Seat[];
+  setup(players: Player[], registry: Registry, initialHero?: Hero): Seat[];
   initialize?(battle: Battle): void;
   chooseHeroes?: boolean;
   heroMaxHp?(seat: ReadonlySeat, hero: Readonly<Hero>, battle: ReadonlyBattle): number;
@@ -309,6 +312,8 @@ export type HistoryEntry = {
 };
 export type Battle = {
   modeId: string;
+  cardPackIds?: string[];
+  heroPoolIds?: string[];
   debugMode?: boolean;
   seats: Seat[];
   deck: Card[];

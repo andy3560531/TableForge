@@ -169,7 +169,7 @@ test('active skills can convert a physical card, and identical seeds and command
     });
     assert.equal(b.hp, 3);
     assert.equal(battle.discard[0].definition, 'scouting');
-    assert.equal(battle.discard[0].packId, 'frontier-standard');
+    assert.equal(battle.discard[0].packId, 'example');
     assert.equal(battle.usage.attack, 1);
     action(battle, training, rules, a.id, { type: 'end-turn' });
     assert.deepEqual(a.skills, []);

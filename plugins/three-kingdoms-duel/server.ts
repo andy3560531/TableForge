@@ -1,6 +1,7 @@
 import { getCard } from './cards/index.ts';
 import type { GameRules, Json } from '../../packages/protocol/index.ts';
-import { describeEntry, validatePool } from './cards/pool.ts';
+import { describeEntry } from './cards/pool.ts';
+import { cardPoolForPacks, validatePackOptions } from './content-packs.ts';
 import { strike } from './cards/frontier-standard.ts';
 import { playWindow } from './engine/frames.ts';
 import { applyAction, createBattle, heroOptions } from './engine/game.ts';
@@ -24,10 +25,10 @@ function timestampLogs(battle: Battle) {
 
 const rules: GameRules = {
   botAction: passiveAction,
-  configureRoom: (modeId, options) => validatePool(getMode(modeId).pool, registry, options),
+  configureRoom: (modeId, options) => validatePackOptions(getMode(modeId), registry, options),
   create(players, modeId, options) {
     const mode = getMode(modeId);
-    const battle = createBattle(mode, registry, players, validatePool(mode.pool, registry, options), undefined, true);
+    const battle = createBattle(mode, registry, players, validatePackOptions(mode, registry, options), undefined, true);
     timestampLogs(battle);
     return battle as unknown as Json;
   },
@@ -51,6 +52,7 @@ const rules: GameRules = {
     const battle = state as unknown as Battle;
     const label = (card: Card | null) => card ? getCard(card.definition, registry.cards).label : null;
     const mode = getMode(battle.modeId);
+    const cardPool = battle.cardPackIds ? cardPoolForPacks(mode, battle.cardPackIds) : mode.pool;
     const visibleResult = battle.judgmentPresentation ? null : battle.result;
     const waitingFrame = waitingChoice(battle);
     const waiting = waitingFrame?.choice;
@@ -169,7 +171,7 @@ const rules: GameRules = {
         hand: seat.id === playerId ? seat.hand.map(card => {
           const definition = getCard(card.definition, registry.cards);
           const options = canPlay ? cardOptions(battle, registry, seat, definition, card.id) : null;
-          const entry = mode.pool.entries.find(entry => entry.id === card.poolEntryId);
+          const entry = cardPool.entries.find(entry => entry.id === card.poolEntryId);
           return {
             id: card.id, label: definition.label, definitionId: definition.id, description: definition.description, suit: card.suit, rank: card.rank,
             source: entry ? describeEntry(entry, registry.cards).source : definition.source, category: definition.category,

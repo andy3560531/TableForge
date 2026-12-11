@@ -2,6 +2,7 @@ import { getCard } from '../cards/index.ts';
 import { logPlayers } from '../model.ts';
 import type { Json, Player } from '../../../packages/protocol/index.ts';
 import { createDeck } from '../cards/pool.ts';
+import { cardPoolForPacks, heroIdsForPacks } from '../content-packs.ts';
 import type {
   ActionInput, Battle, CardPoolOptions, ModeDefinition, Play, Registry, Seat, Selection,
 } from '../model.ts';
@@ -16,7 +17,9 @@ export function createBattle(
   seed = crypto.getRandomValues(new Uint32Array(1))[0],
   presentJudgments = false,
 ): Battle {
-  const seats = mode.setup(players, registry);
+  const heroPoolIds = options.heroPackIds ? heroIdsForPacks(options.heroPackIds, registry) : undefined;
+  const initialHero = heroPoolIds ? registry.heroes.get(heroPoolIds[0]) : undefined;
+  const seats = mode.setup(players, registry, initialHero);
   if (seats.length === 0 || new Set(seats.map(seat => seat.id)).size !== seats.length || !mode.phases.includes('play')) {
     throw new Error('模式的玩家或回合阶段无效');
   }
@@ -25,14 +28,19 @@ export function createBattle(
       throw new Error('模式引用了未注册的武将或技能');
     }
   }
-  const deck = createDeck(mode.pool, options, registry);
+  const pool = options.cardPackIds ? cardPoolForPacks(mode, options.cardPackIds) : mode.pool;
+  const deck = createDeck(pool, options, registry);
+  const requiredOpeningCards = seats.length * mode.openingHand;
+  if (deck.length < requiredOpeningCards) {
+    throw new Error(`当前牌池只有 ${deck.length} 张，不足以为 ${seats.length} 名玩家各发 ${mode.openingHand} 张起始手牌（至少需要 ${requiredOpeningCards} 张）`);
+  }
   const responseWindows = new Set(deck.flatMap(card => {
     const definition = getCard(card.definition, registry.cards);
     return definition.category === 'response' ? [definition.window]
       : definition.category !== 'equipment' && definition.response ? [definition.response.window] : [];
   }));
   const battle: Battle = {
-    modeId: mode.id, ...(options.debugMode ? { debugMode: true } : {}), ...(presentJudgments ? { judgmentPresentationEnabled: true } : {}), seats, deck, discard: [], processing: [],
+    modeId: mode.id, ...(options.cardPackIds ? { cardPackIds: [...options.cardPackIds] } : {}), ...(heroPoolIds ? { heroPoolIds } : {}), ...(options.debugMode ? { debugMode: true } : {}), ...(presentJudgments ? { judgmentPresentationEnabled: true } : {}), seats, deck, discard: [], processing: [],
     activeId: '', turn: 1, phase: mode.phases[0], usage: {}, skipPhases: [],
     responseWindows: [...responseWindows], impact: null, impactSeq: null, result: null, log: [],
     history: [], frames: [{ kind: 'turn', nextPhase: -1 }], nextId: 1, rngState: seed >>> 0,
@@ -50,7 +58,7 @@ export function createBattle(
     }
   }
   shuffle(battle, battle.deck);
-  if (mode.chooseHeroes) {
+  if (mode.chooseHeroes || (heroPoolIds && heroPoolIds.length > 1)) {
     battle.heroSelection = { pendingIds: seatOrder(battle).map(seat => seat.id), chosenIds: [] };
     return battle;
   }
@@ -69,7 +77,7 @@ function finishSetup(battle: Battle, mode: ModeDefinition, registry: Registry) {
 export function heroOptions(battle: Battle, registry: Registry) {
   const selection = battle.heroSelection;
   if (!selection) return [];
-  const heroes = [...registry.heroes.values()];
+  const heroes = battle.heroPoolIds ? battle.heroPoolIds.flatMap(id => { const hero = registry.heroes.get(id); return hero ? [hero] : []; }) : [...registry.heroes.values()];
   return heroes.filter(hero => heroes.length < battle.seats.length || !selection.chosenIds.includes(hero.id));
 }
 

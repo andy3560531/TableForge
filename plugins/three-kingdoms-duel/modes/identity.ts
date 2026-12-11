@@ -1,5 +1,4 @@
 import { createSeat, randomIndex } from '../engine/zones.ts';
-import { frontierCaptain } from '../heroes/frontier-captain.ts';
 import type { Effect, ModeDefinition } from '../model.ts';
 import { standardPool } from '../cards/standard-pool.ts';
 
@@ -11,16 +10,17 @@ const roles: Record<number, string[]> = {
   8: ['主公', '忠臣', '忠臣', '反贼', '反贼', '反贼', '反贼', '内奸'],
 };
 
-/** Identity rules are independent of cards; hero selection is not yet implemented. */
+/** 身份、胜负和回合规则与所选内容包分开。 */
 export const identity: ModeDefinition = {
-  id: 'identity', pool: standardPool, chooseHeroes: true,
+  id: 'identity', pool: standardPool, defaultCardPackIds: ['standard'], defaultHeroPackIds: ['standard'], chooseHeroes: true,
   heroMaxHp: (seat, hero, battle) => hero.maxHp + (seat.identity === '主公' && battle.seats.length >= 5 ? 1 : 0),
   phases: ['prepare', 'judge', 'draw', 'play', 'discard', 'end'],
   openingHand: 4, drawPerTurn: 2, firstTurnDraw: 2,
   discard: { kind: 'hand-limit', limit: seat => seat.hp },
-  setup(players, registry) {
+  setup(players, registry, initialHero) {
     if (!roles[players.length] || new Set(players.map(p => p.id)).size !== players.length) throw new Error('身份局需要 4 至 8 位不同玩家');
-    const hero = registry.heroes.get(frontierCaptain.id)!;
+    const hero = initialHero ?? registry.heroes.values().next().value;
+    if (!hero) throw new Error('游戏没有可用武将');
     return players.map(player => createSeat(player, hero, ''));
   },
   initialize(battle) {
