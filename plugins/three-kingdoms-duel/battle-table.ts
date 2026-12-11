@@ -1,3 +1,5 @@
+import { createResponseHintFlight } from './response-hint-flight.ts';
+import { renderResponseHint } from './response-hint.ts';
 import { findJudgmentIcon, zoneFlightEndScale, ZONE_FLIGHT_EASING, ZONE_FLIGHT_MS } from './zone-flight.ts';
 import { createJudgmentDisplay } from './judgment-display.ts';
 import { renderMarkdown } from './markdown.ts';
@@ -278,6 +280,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
   const discardTracker = createFlightTracker<NonNullable<BattleView['discardFlights']>[number]>();
   const zoneTracker = createFlightTracker<NonNullable<BattleView['zoneFlights']>[number]>();
   const discardPresentation = createDiscardPresentation();
+  const responseHintFlight = createResponseHintFlight(playLayer);
   let lastTable: HTMLElement | null = null;
   let lastHandCards = new Map<string, HTMLElement>();
   let lastPanels = new Map<string, HTMLElement>();
@@ -383,6 +386,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       recoveryTracker.reset();
       discardTracker.reset();
       zoneTracker.reset();
+      responseHintFlight.reset();
       judgmentDisplay.reset(); heldJudgmentDiscard = null; lastJudgmentDiscardHeldId = null; lastProps = null;
       discardPresentation.reset();
       lastTable = null;
@@ -423,7 +427,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       const isMyTurn = !finished && !paused && !choice && !battle.heroSelection && !judgmentBusy && battle.phase === 'play' && active.id === self.id;
       const nextChoiceId = ownChoice?.id ?? null;
       const nextMatch = !!props.room.matchId && matchId !== props.room.matchId;
-      if (nextMatch) { judgmentDisplay.reset(); heldJudgmentDiscard = null; lastJudgmentDiscardHeldId = null; heroDetailId = null; animatedZoneChoice = null; motionGeneration++; pendingMotions = 0; activeFlights.clear(); flightDestinations.clear(); activeDiscards.clear(); activeZones.clear(); priorEquipment.clear(); chosenZoneOrigin = null; chosenZoneChoiceId = null; delayedPickers.clear(); discardPresentation.reset(); playLayer.replaceChildren(); }
+      if (nextMatch) { responseHintFlight.reset(); judgmentDisplay.reset(); heldJudgmentDiscard = null; lastJudgmentDiscardHeldId = null; heroDetailId = null; animatedZoneChoice = null; motionGeneration++; pendingMotions = 0; activeFlights.clear(); flightDestinations.clear(); activeDiscards.clear(); activeZones.clear(); priorEquipment.clear(); chosenZoneOrigin = null; chosenZoneChoiceId = null; delayedPickers.clear(); discardPresentation.reset(); playLayer.replaceChildren(); }
       const flights = battle.cardFlights ?? [];
       const animateFlights = shown && !nextMatch && props.connected && !matchMedia('(prefers-reduced-motion: reduce)').matches;
       const newFlights = flightTracker.update(flights, animateFlights);
@@ -994,11 +998,12 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           tile.disabled = !canAct || (!discarding && !(skill ? skill.materialIds.includes(handCard.id) : handCard.canUse));
           tile.setAttribute('aria-pressed', String(handCard.id === selectedCard || selectedMaterials.has(handCard.id) || selectedDiscards.has(handCard.id)));
         }
-        hint.textContent = props.message || (finished ? status : paused ? '等待连接恢复' : pending ? '正在结算…' :
+        const hintText = props.message || (finished ? status : paused ? '等待连接恢复' : pending ? '正在结算…' :
           waitingInfo ? (('detail' in waitingInfo && waitingInfo.detail) || waitingInfo.title) : ownChoice ? ownChoice.text : choice ? '等待玩家完成选择' : !isMyTurn ? '等待对手行动' :
           discarding ? '选择一张牌弃掉，或跳过弃牌' : skill && selectedMaterials.size < skill.materialCount ? '请选择技能材料' :
           canTarget && !enoughTargets ? `请选择 ${spec.min}–${spec.max} 个目标` :
           card?.description ?? '选一张手牌，或结束出牌');
+        renderResponseHint(hint, hintText);
       }
       refreshControls = syncControls;
       toolbar.append(confirm, cancel, discard, ...skills);
@@ -1262,6 +1267,9 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           target.style.visibility = 'hidden'; hidden.add(target);
         }
       }
+      const prompt = !finished && choice?.own ? { id: choice.own.id, text: choice.own.text } : null;
+      if (prompt) hint.style.visibility = 'hidden';
+      afterMount(table, () => responseHintFlight.update(prompt, table, hint));
       lastTable = table;
       lastProps = props;
       afterMount(table, () => judgmentDisplay.update(presentation, table, judgmentOrigin, props, animateFlights));

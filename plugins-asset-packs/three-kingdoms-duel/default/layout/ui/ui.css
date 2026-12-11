@@ -98,3 +98,12 @@
 /* 判定结果中的花色和点数使用扑克牌颜色。 */
 .duel-judgment-result-face.red { color: #ff776b; text-shadow: 0 1px 3px #350700; }
 .duel-judgment-result-face.black { color: #17100d; text-shadow: -1px -1px 1px #f9e7bd, 1px -1px 1px #f9e7bd, -1px 1px 1px #f9e7bd, 1px 1px 1px #f9e7bd; }
+
+
+/* 自己需要响应时，提示从手牌区飞入交锋区。 */
+.duel-response-face.red { color:#ff766d; text-shadow:0 1px 3px #350700; }
+.duel-response-face.black { color:#17100d; text-shadow:-1px -1px 1px #f9e7bd,1px -1px 1px #f9e7bd,-1px 1px 1px #f9e7bd,1px 1px 1px #f9e7bd; }
+/* 响应提示往返速度与闪烁样式。 */
+.duel-table { --response-flight-duration:500ms; --response-flight-easing:cubic-bezier(.22,.75,.25,1); }
+.duel-response-flight { position:absolute; z-index:5; width:max-content; max-width:min(88vw, 560px); color:#ffe59e; font:400 1.1rem/20px TableForgeUI,sans-serif; text-align:center; pointer-events:none; animation:duel-hint-pulse 1.8s ease-in-out infinite; }
+@media (prefers-reduced-motion:reduce) { .duel-response-flight { animation:none; } }
