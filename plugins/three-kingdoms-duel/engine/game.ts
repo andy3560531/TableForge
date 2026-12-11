@@ -142,6 +142,8 @@ function playSkill(battle: Battle, registry: Registry, actor: Seat, action: Acti
 
 function selectionFrom(action: ActionInput): Selection {
   switch (action.selection) {
+    case 'arrange-deck':
+      return { kind: 'arrange-deck', topIds: ids(action.topIds, '牌堆顺序无效'), bottomIds: ids(action.bottomIds, '牌堆顺序无效') };
     case 'conversion':
       if (typeof action.skillId === 'string') return { kind: 'conversion', skillId: action.skillId, materialIds: ids(action.materialIds, '技能材料无效') };
       break;

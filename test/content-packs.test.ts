@@ -29,7 +29,7 @@ test('模式拥有独立默认配置，可以组合标准和示例牌包', () =>
   const battle = createBattle(identity, registry, players.slice(0, 4), mixed, 1);
   assert.equal(battle.deck.filter(card => card.packId === 'standard').length, 108);
   assert.equal(battle.deck.filter(card => card.packId === 'example').length, 30);
-  assert.deepEqual(new Set(battle.heroPoolIds), new Set(['frontier-captain', 'standard-huanggai', 'standard-zhangfei', 'standard-caocao', 'standard-huangyueying']));
+  assert.deepEqual(new Set(battle.heroPoolIds), new Set(['frontier-captain', 'standard-huanggai', 'standard-zhangfei', 'standard-caocao', 'standard-huangyueying', 'standard-zhugeliang']));
   assert.deepEqual(JSON.parse(JSON.stringify(battle)).cardPackIds, ['standard', 'example']);
   assert.equal(cardPoolForPacks(duel, ['standard', 'example']).maxCards >= 138, true);
 });
@@ -50,7 +50,7 @@ test('切换任一模式的牌包只使用所选卡牌和武将', () => {
 
 test('武将候选来自已选包，人数多于武将时仍能完成选将', () => {
   const options = validatePackOptions(identity, registry, { cardPackIds: ['standard'], heroPackIds: ['standard'] });
-  const battle = createBattle(identity, registry, players, options, 3);
+  const battle = createBattle(identity, registry, [...players, { id: 'f', nickname: 'f' }], options, 3);
   assert.deepEqual(new Set(heroOptions(battle, registry).map(hero => hero.id)), new Set(heroPacks[0].heroIds));
   const first = battle.heroSelection!.pendingIds[0];
   assert.throws(() => applyAction(battle, identity, registry, first, { type: 'choose-hero', turn: 1, heroId: 'frontier-captain' }), /不可选择/);

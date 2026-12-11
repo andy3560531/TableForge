@@ -174,6 +174,14 @@ function settleChoice(battle: Battle, registry: Registry, frame: Extract<Frame, 
   }
   if (resume.kind === 'trigger') {
     if (selection.kind === 'accept') useHook(battle, registry, parentEvent(battle, eventId)!, resume.hook);
+  } else if (resume.kind === 'arrange-deck') {
+    if (selection.kind !== 'arrange-deck' || !choice.cardIds.every((id, index) => battle.deck[index]?.id === id)) throw new Error('牌堆已变化，请重试');
+    const cards = battle.deck.splice(0, choice.cardIds.length);
+    const byId = new Map(cards.map(card => [card.id, card]));
+    battle.deck.unshift(...selection.topIds.map(id => byId.get(id)!));
+    battle.deck.push(...selection.bottomIds.map(id => byId.get(id)!));
+    logPlayers(battle, [{ playerId: choice.playerId }, ' 将 ' + selection.topIds.length + ' 张牌置于牌堆顶，' + selection.bottomIds.length + ' 张牌置于牌堆底。']);
+    record(battle, { type: 'deck-arranged', eventId, ids: [choice.playerId], amount: selection.topIds.length });
   } else if (resume.kind === 'discard') {
     const cards = selection.kind === 'cards' ? selection.cardIds : selected ? [selected] : [];
     enqueueEvents(battle, [
@@ -299,13 +307,18 @@ export function answer(battle: Battle, playerId: string, choiceId: unknown, sele
   if (!frame || frame.choice.id !== choiceId) throw new Error('选择已变化，请重试');
   const { choice } = frame;
   if (choice.playerId !== playerId) throw new Error('等待被攻击者或当前玩家完成选择');
-  const valid = selection.kind === 'conversion' ? !!choice.conversions?.some(option => option.skillId === selection.skillId &&
+  const valid = selection.kind === 'arrange-deck' ? choice.kind === 'arrange-deck' &&
+    choice.cardIds.every((id, index) => battle.deck[index]?.id === id) &&
+    selection.topIds.length + selection.bottomIds.length === choice.cardIds.length &&
+    new Set([...selection.topIds, ...selection.bottomIds]).size === choice.cardIds.length &&
+    [...selection.topIds, ...selection.bottomIds].every(id => choice.cardIds.includes(id))
+    : selection.kind === 'conversion' ? !!choice.conversions?.some(option => option.skillId === selection.skillId &&
     option.materialCount === selection.materialIds.length && new Set(selection.materialIds).size === selection.materialIds.length &&
     selection.materialIds.every(id => option.materialIds.includes(id)))
     : selection.kind === 'cards' ? choice.kind === 'discard' && selection.cardIds.length === (choice.count ?? 1) && new Set(selection.cardIds).size === selection.cardIds.length && selection.cardIds.every(id => choice.cardIds.includes(id))
     : selection.kind === 'pass' ? choice.canPass
     : selection.kind === 'accept' ? choice.kind === 'trigger'
-      : (choice.kind !== 'discard' || (choice.count ?? 1) === 1) && choice.cardIds.includes(selection.cardId);
+      : choice.kind !== 'arrange-deck' && (choice.kind !== 'discard' || (choice.count ?? 1) === 1) && choice.cardIds.includes(selection.cardId);
   if (!valid) throw new Error(choice.kind === 'respond' || choice.kind === 'rescue' ? '请选择响应牌' : '所选操作无效');
   frame.selection = selection;
 }

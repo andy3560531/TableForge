@@ -71,7 +71,27 @@ export const qicai: SkillDefinition = {
   } },
 };
 
+export const guanxing: SkillDefinition = {
+  id: 'standard-guanxing', label: '观星', audioVariants: 2,
+  description: '准备阶段，你可以观看牌堆顶的X张牌，并将其以任意顺序置于牌堆顶或牌堆底。（X为存活角色数且至多为5）',
+  hooks: [{ on: 'phase', timing: 'before', scope: 'owner', optional: true,
+    when: (event, _owner, battle) => event.type === 'phase' && event.phase === 'prepare' && battle.deck.length + battle.discard.length > 0,
+    run: (_event, owner, battle) => ({ effects: [{ type: 'arrange-deck', targetId: owner.ownerId,
+      amount: Math.min(5, battle.seats.filter(seat => !seat.eliminated).length) }] }),
+  }],
+};
+
+export const kongcheng: SkillDefinition = {
+  id: 'standard-kongcheng', label: '空城', types: ['锁定技'],
+  description: '锁定技，当你没有手牌时，你不能成为杀或决斗的目标。',
+  modifiers: { forbidTarget(query, owner, battle) {
+    return query.targetId === owner.ownerId && ['standard-sha', 'strike', 'standard-juedou'].includes(query.definitionId) &&
+      battle.seats.find(seat => seat.id === owner.ownerId)?.hand.length === 0;
+  } },
+};
+
 export const standardHeroes: Hero[] = [
+  { id: 'standard-zhugeliang', label: '诸葛亮', gender: 'male', faction: 'shu', maxHp: 3, description: '蜀汉丞相，足智多谋，躬耕南阳而后辅佐刘备。', defaultSkillIds: [guanxing.id, kongcheng.id] },
   { id: 'standard-huangyueying', label: '黄月英', gender: 'female', faction: 'shu', maxHp: 3, description: '诸葛亮之妻，聪慧善谋。', defaultSkillIds: [jizhi.id, qicai.id] },
   { id: 'standard-huanggai', label: '黄盖', gender: 'male', faction: 'wu', maxHp: 4, description: '东吴老将，历经多次征战，赤壁之战中以苦肉计助周瑜破敌。', defaultSkillIds: [kurou.id] },
   { id: 'standard-zhangfei', label: '张飞', gender: 'male', faction: 'shu', maxHp: 4, description: '蜀汉名将，勇猛善战，与关羽并称万人敌。', defaultSkillIds: [paoxiao.id] },

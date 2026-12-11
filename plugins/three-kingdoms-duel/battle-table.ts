@@ -1,4 +1,6 @@
 import { createResponseHintFlight } from './response-hint-flight.ts';
+import { createDeckArrangementPicker } from './deck-arrangement.ts';
+import type { DeckArrangementDraft } from './deck-arrangement.ts';
 import { renderResponseHint } from './response-hint.ts';
 import { findJudgmentIcon, zoneFlightEndScale, ZONE_FLIGHT_EASING, ZONE_FLIGHT_MS } from './zone-flight.ts';
 import { createJudgmentDisplay } from './judgment-display.ts';
@@ -357,6 +359,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
   const selectedMaterials = new Set<string>();
   const selectedDiscards = new Set<string>();
   let choiceId: string | null = null;
+  let deckArrangement: DeckArrangementDraft | null = null;
   let actionSerial = 0;
   let refreshControls: (() => void) | null = null;
   let pending = false;
@@ -410,6 +413,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       handScroll = 0;
       shown = false;
       choiceId = null;
+      deckArrangement = null;
       actionSerial++;
       refreshControls = null;
       pending = false;
@@ -645,6 +649,18 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       table.append(banner);
 
       const heroButtons: HTMLButtonElement[] = [];
+      let deckPicker: ReturnType<typeof createDeckArrangementPicker> | null = null;
+      if (choice?.kind === 'arrange-deck' && ownChoice && battle.arrangeDeckCards) {
+        if (!deckArrangement || deckArrangement.choiceId !== ownChoice.id) {
+          deckArrangement = { choiceId: ownChoice.id, topIds: battle.arrangeDeckCards.map(card => card.id), bottomIds: [] };
+        }
+        deckPicker = createDeckArrangementPicker(battle.arrangeDeckCards, deckArrangement,
+          (element, card) => renderCardFace(element, card, props), (topIds, bottomIds) => {
+            if (!pending && !paused) void submit({ type: 'choose', turn: battle.turn, choiceId: ownChoice.id,
+              selection: 'arrange-deck', topIds, bottomIds });
+          });
+        table.append(deckPicker.element);
+      } else deckArrangement = null;
       if (battle.heroSelection) {
         const picker = el('div', 'duel-hero-picker duel-hero-selection');
         const chooser = battle.seats.find(seat => seat.id === battle.heroSelection!.playerId);
@@ -992,6 +1008,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         syncControls();
       }, true, 'quiet'));
       function syncControls() {
+        deckPicker?.setDisabled(paused || pending || finished);
         for (const button of heroButtons) button.disabled = paused || pending || finished;
         const card = selection();
         const skill = skillSelection();

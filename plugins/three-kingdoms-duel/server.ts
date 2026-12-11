@@ -142,6 +142,7 @@ const rules: GameRules = {
         return { ...publicCard(card), ...(optionId ? { optionId } : {}) };
       }),
       ...(waiting?.kind === 'shared-card' ? { sharedChooserId: waiting.playerId } : {}),
+      ...(ownChoice?.kind === 'arrange-deck' ? { arrangeDeckCards: ownChoice.cardIds.flatMap(id => { const card = battle.deck.find(item => item.id === id); return card ? [publicCard(card)] : []; }) } : {}),
       ...(ownChoice?.kind === 'debug-card' && battle.debugMode ? { debugCards: [...battle.deck.map(card => ({ zone: 'deck' as const, card: publicCard(card) })), ...battle.discard.map(card => ({ zone: 'discard' as const, card: publicCard(card) }))] } : {}),
       revealedCards: battle.frames.flatMap(frame => frame.kind === 'event' ? (frame.sharedCardIds ?? []) : [])
         .flatMap(id => battle.processing.filter(card => card.id === id))

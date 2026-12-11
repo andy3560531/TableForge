@@ -6,7 +6,7 @@ import { ask, describeCard, enqueueEvents, findPublicCard, record } from './fram
 import { responseCards, responseConversions, targetOptions } from './queries.ts';
 import { recordSkillResult } from './skill-results.ts';
 import { sameSkill, seatOrder, skillsInPlay } from './skills.ts';
-import { cardZoneOf, draw, moveCard, refillDeck, seatOf, shuffle } from './zones.ts';
+import { cardZoneOf, draw, ensureDeckCards, moveCard, refillDeck, seatOf, shuffle } from './zones.ts';
 import { skillVoice } from './skill-voice.ts';
 import { revealJudgmentPresentation } from './judgment-presentation.ts';
 
@@ -67,6 +67,17 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
           if (mode.discard.kind === 'hand-limit') enqueueEvents(battle, [{ type: 'discard-excess', targetId: owner.id }], id);
           break;
       }
+      break;
+    }
+    case 'arrange-deck': {
+      if (target!.eliminated || !Number.isSafeInteger(event.amount) || event.amount < 1) break;
+      ensureDeckCards(battle, event.amount);
+      const cardIds = battle.deck.slice(0, event.amount).map(card => card.id);
+      if (cardIds.length) ask(battle, {
+        eventId: id, playerId: target!.id, kind: 'arrange-deck',
+        text: '请将这些牌按顺序放到牌堆顶或牌堆底', cardIds, canPass: false,
+        wait: { action: '排列牌堆', showPlayer: true, ownTitle: '请排列牌堆顶和牌堆底' },
+      }, { kind: 'arrange-deck' });
       break;
     }
     case 'use-card': {

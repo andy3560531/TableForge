@@ -98,6 +98,15 @@ export function refillDeck(battle: Battle) {
   }
 }
 
+/** 查看牌堆顶时，剩余牌不足则将弃牌洗入牌堆底。 */
+export function ensureDeckCards(battle: Battle, count: number) {
+  if (battle.deck.length < count && battle.discard.length) {
+    const recycled = battle.discard.splice(0);
+    shuffle(battle, recycled);
+    battle.deck.push(...recycled);
+  }
+}
+
 export function draw(battle: Battle, targetId: string, count: number): string[] {
   const ids: string[] = [];
   for (let index = 0; index < count; index++) {

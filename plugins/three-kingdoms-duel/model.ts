@@ -172,6 +172,8 @@ export type Effect =
   | { type: 'move'; cardId: string; to: CardZone; reason?: 'discard' | 'equipment-spent' | 'shared-gain' | 'zone-selection'; zoneAction?: { actorId: string; targetId: string } }
   | { type: 'discard-hand-or-draw'; sourceId: string; targetId: string }
   | { type: 'choose-zone-card'; sourceId: string; targetId: string; destination: 'discard' | 'hand'; zones?: readonly ('hand' | 'equipment' | 'judgment')[]; equipmentSlots?: readonly (keyof Equipment)[] }
+  /** 私密查看并重新排列牌堆顶的牌。 */
+  | { type: 'arrange-deck'; targetId: string; amount: number }
   | { type: 'reveal-shared'; useCardEventId: string; amount: number }
   | { type: 'choose-shared'; useCardEventId: string; targetId: string }
   | { type: 'choose-forced-target'; sourceId: string; targetId: string }
@@ -241,7 +243,7 @@ export type Choice = {
   id: string;
   eventId: string;
   playerId: string;
-  kind: 'respond' | 'rescue' | 'discard' | 'trigger' | 'zone-card' | 'shared-card' | 'select-player' | 'forced-attack' | 'debug-card';
+  kind: 'respond' | 'rescue' | 'discard' | 'trigger' | 'zone-card' | 'shared-card' | 'select-player' | 'forced-attack' | 'debug-card' | 'arrange-deck';
   text: string;
   cardIds: string[];
   conversions?: ResponseConversionOption[];
@@ -253,7 +255,7 @@ export type Choice = {
   /** Public wording is independent of the private choice and may hide the actor. */
   wait?: { action: string; showPlayer?: boolean; ownTitle?: string };
 };
-export type Selection = { kind: 'card'; cardId: string } | { kind: 'cards'; cardIds: string[] } | { kind: 'conversion'; skillId: string; materialIds: string[] } | { kind: 'accept' } | { kind: 'pass' };
+export type Selection = { kind: 'arrange-deck'; topIds: string[]; bottomIds: string[] } | { kind: 'card'; cardId: string } | { kind: 'cards'; cardIds: string[] } | { kind: 'conversion'; skillId: string; materialIds: string[] } | { kind: 'accept' } | { kind: 'pass' };
 export type HookRef = SkillRef & { hookIndex: number };
 /** Serializable provenance shared by effects produced by any skill. */
 export type SkillCause = { ownerId: string; skillId: string; source: SkillSource };
@@ -288,6 +290,7 @@ export type Frame =
       | { kind: 'discard-or-draw'; sourceId: string }
       | { kind: 'zone-card'; sourceId: string; targetId?: string; destination: 'discard' | 'hand'; cards: Record<string, string> }
       | { kind: 'debug-card'; playerId: string }
+      | { kind: 'arrange-deck' }
       | { kind: 'force-target'; sourceId: string; actorId: string; players: Record<string, string> }
       | { kind: 'force-attack'; sourceId: string; actorId: string; targetId: string }
       | { kind: 'followup-attack'; actorId: string; targetId: string }
@@ -398,6 +401,8 @@ export type BattleView = {
   sharedCards?: { id: string; label: string; definitionId: string; description: string; category: CardDefinition['category']; suit?: string; rank?: number; optionId?: string }[];
   zoneCards?: { optionId: string; zone: 'hand' | 'equipment' | 'judgment'; card?: NonNullable<BattleView['processingCards']>[number] }[];
   debugCards?: { zone: 'deck' | 'discard'; card: NonNullable<BattleView['processingCards']>[number] }[];
+  /** 仅查看者可见的牌堆排序候选牌。 */
+  arrangeDeckCards?: PublicCard[];
   sharedChooserId?: string;
   seats: {
     id: string; nickname: string; hero: string; heroId?: string; identity: string;
