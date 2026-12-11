@@ -49,7 +49,30 @@ export const hujia: SkillDefinition = {
   },
 };
 
+export const jizhi: SkillDefinition = {
+  id: 'standard-jizhi', label: '集智', description: '当你使用普通锦囊牌时，你可以摸一张牌。', audioVariants: 2,
+  hooks: [
+    { on: 'use-card', timing: 'before', scope: 'source', optional: true,
+      when(event, _owner, _battle, registry) {
+        if (event.type !== 'use-card') return false;
+        const card = registry.cards.get(event.card.definitionId);
+        return card?.category === 'tactic' && card.counterable === true && !card.judgmentRuleId;
+      }, run: (_event, owner) => ({ effects: [{ type: 'draw', targetId: owner.ownerId, amount: 1 }] }) },
+    { on: 'respond', timing: 'before', scope: 'owner', optional: true,
+      when: event => event.type === 'respond' && event.definitionId === 'standard-wuxie' && event.continuation.kind === 'counter',
+      run: (_event, owner) => ({ effects: [{ type: 'draw', targetId: owner.ownerId, amount: 1 }] }) },
+  ],
+};
+
+export const qicai: SkillDefinition = {
+  id: 'standard-qicai', label: '奇才', types: ['锁定技'], description: '锁定技，你使用锦囊牌无距离限制。',
+  modifiers: { targets(rule, query, owner) {
+    return query.playerId === owner.ownerId && query.category === 'tactic' ? { ...rule, maxDistance: undefined } : { ...rule };
+  } },
+};
+
 export const standardHeroes: Hero[] = [
+  { id: 'standard-huangyueying', label: '黄月英', gender: 'female', faction: 'shu', maxHp: 3, description: '诸葛亮之妻，聪慧善谋。', defaultSkillIds: [jizhi.id, qicai.id] },
   { id: 'standard-huanggai', label: '黄盖', gender: 'male', faction: 'wu', maxHp: 4, description: '东吴老将，历经多次征战，赤壁之战中以苦肉计助周瑜破敌。', defaultSkillIds: [kurou.id] },
   { id: 'standard-zhangfei', label: '张飞', gender: 'male', faction: 'shu', maxHp: 4, description: '蜀汉名将，勇猛善战，与关羽并称万人敌。', defaultSkillIds: [paoxiao.id] },
   { id: 'standard-caocao', label: '曹操', gender: 'male', faction: 'wei', maxHp: 4, description: '东汉末年政治家、军事家，统一北方，奠定曹魏的基础。', defaultSkillIds: [jianxiong.id, hujia.id] },
