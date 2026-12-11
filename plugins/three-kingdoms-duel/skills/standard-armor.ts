@@ -19,3 +19,16 @@ export const qinggangSkill: SkillDefinition = {
     when: event => event.type === 'attack' && event.label === '杀', run: () => ({ ignoreArmor: true }),
   }],
 };
+
+
+export const renwangSkill: SkillDefinition = {
+  id: 'standard-renwang', label: '仁王盾',
+  hooks: [{ on: 'attack', timing: 'before', scope: 'target',
+    when(event, _owner, battle) {
+      if (event.type !== 'attack' || event.label !== '杀' || !event.originMaterialIds?.length) return false;
+      const materials = event.originMaterialIds.map(id => battle.processing.find(card => card.id === id));
+      return materials.every(card => card && (card.suit === 'spade' || card.suit === 'club'));
+    },
+    run: () => ({ cancel: true }),
+  }],
+};

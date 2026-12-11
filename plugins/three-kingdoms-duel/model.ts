@@ -128,6 +128,7 @@ export type SkillDefinition = {
     cardAllowed?(definitionId: string): boolean;
   };
   modifiers?: {
+    distance?(value: number, query: Readonly<Query>, owner: SkillRef, state: ReadonlyBattle): number;
     targets?(value: Readonly<TargetRule>, query: Readonly<Query>, owner: SkillRef, state: ReadonlyBattle): TargetRule;
     forbidTarget?(query: Readonly<Query>, owner: SkillRef, state: ReadonlyBattle): boolean;
     useLimit?(value: number, query: Readonly<Query>, owner: SkillRef, state: ReadonlyBattle): number;

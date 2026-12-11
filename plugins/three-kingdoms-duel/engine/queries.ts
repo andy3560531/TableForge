@@ -21,11 +21,15 @@ export function targetOptions(battle: Battle, registry: Registry, query: Query, 
     const change = registry.skills.get(skill.instance.id)!.modifiers?.targets;
     if (change) rule = change(rule, query, skill, battle);
   }
+  const distance = (targetId: string) => skills.reduce((value, skill) => {
+    const change = registry.skills.get(skill.instance.id)!.modifiers?.distance;
+    return change ? change(value, { ...query, targetId }, skill, battle) : value;
+  }, seatDistance(battle, query.playerId, targetId));
   const ids = battle.seats.filter(seat => !seat.eliminated && seat.hp > 0 &&
     (rule.relation === 'any' || (seat.id === query.playerId) === (rule.relation === 'self')) &&
     (!definition || definition.category === 'response' || definition.category === 'equipment' ||
       !definition.canTarget || (!!source && definition.canTarget(source, seat, battle, registry))) &&
-    (rule.maxDistance === undefined || seatDistance(battle, query.playerId, seat.id) <= rule.maxDistance) &&
+    (rule.maxDistance === undefined || Math.max(1, distance(seat.id)) <= rule.maxDistance) &&
     !skills.some(skill => registry.skills.get(skill.instance.id)!.modifiers?.forbidTarget?.(
       { ...query, targetId: seat.id }, skill, battle,
     )),

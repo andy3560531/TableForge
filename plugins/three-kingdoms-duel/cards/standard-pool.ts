@@ -23,6 +23,9 @@ const cards: ReadonlyArray<readonly [string, string, number]> = [
   ['wuxie', 'spade', 11], ['wuxie', 'club', 12], ['wuxie', 'club', 13], ['wuxie', 'diamond', 12],
   ['lebu', 'spade', 6], ['lebu', 'club', 6], ['lebu', 'heart', 6],
   ['shandian', 'spade', 1], ['shandian', 'heart', 12],
+  ['jueying', 'spade', 5], ['dilu', 'club', 5], ['zhuahuang', 'heart', 13],
+  ['chitu', 'heart', 5], ['dawan', 'spade', 13], ['zixin', 'diamond', 13],
+  ['renwang', 'club', 2],
   ['bagua', 'spade', 2], ['bagua', 'club', 2], ['qinggang', 'spade', 6],
 ];
 

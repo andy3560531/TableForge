@@ -366,3 +366,28 @@ test('one definition can come from separately selectable pool entries and retain
     assert.equal(card.rank, 3);
   }
 });
+
+
+test('坐骑按进攻与防御方向修正杀及顺手牵羊的距离', () => {
+  const four = [...players, { id: 'd', nickname: 'd' }];
+  const mode: ModeDefinition = { ...training, pool: { ...training.pool, entries: [
+    { id: 'standard-sha', defaultCount: 8 }, { id: 'standard-chitu', defaultCount: 1 }, { id: 'standard-jueying', defaultCount: 1 },
+  ] } };
+  const battle = createBattle(mode, registry, four, { cardCounts: { 'standard-sha': 8, 'standard-chitu': 1, 'standard-jueying': 1 } }, 0);
+  const actor = battle.seats.find(seat => seat.id === battle.activeId)!;
+  const opposite = battle.seats[(battle.seats.indexOf(actor) + 2) % 4];
+  const sha = registry.cards.get('standard-sha')!;
+  const shunshou = registry.cards.get('standard-shunshou')!;
+  opposite.hand.push({ id: 'test-target-card', definition: 'standard-sha', packId: 'standard' });
+  const mount = (id: string) => ({ id, definition: `standard-${id}`, packId: 'standard' });
+  assert.equal(cardOptions(battle, registry, actor, sha)!.ids.includes(opposite.id), false);
+  actor.equipment.accessory2 = mount('chitu');
+  assert.equal(cardOptions(battle, registry, actor, sha)!.ids.includes(opposite.id), true);
+  assert.equal(cardOptions(battle, registry, actor, shunshou)!.ids.includes(opposite.id), true);
+  opposite.equipment.accessory1 = mount('jueying');
+  assert.equal(cardOptions(battle, registry, actor, sha)!.ids.includes(opposite.id), false);
+  actor.equipment.accessory2 = null;
+  const neighbor = battle.seats[(battle.seats.indexOf(actor) + 1) % 4];
+  neighbor.equipment.accessory1 = mount('dilu');
+  assert.equal(cardOptions(battle, registry, actor, sha)!.ids.includes(neighbor.id), false);
+});

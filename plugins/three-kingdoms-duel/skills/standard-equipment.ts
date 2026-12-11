@@ -23,3 +23,14 @@ export const zhugeSkill: SkillDefinition = {
     },
   },
 };
+
+
+/** 坐骑修正所有受距离限制的目标查询。 */
+export const mountSkills: SkillDefinition[] = [
+  ...['jueying', 'dilu', 'zhuahuang'].map(id => ({ id: `standard-${id}`, label: id,
+    modifiers: { distance: (distance: number, query: import('../model.ts').Query, owner: import('../model.ts').SkillRef) =>
+      query.targetId === owner.ownerId && query.playerId !== owner.ownerId ? distance + 1 : distance } })),
+  ...['chitu', 'dawan', 'zixin'].map(id => ({ id: `standard-${id}`, label: id,
+    modifiers: { distance: (distance: number, query: import('../model.ts').Query, owner: import('../model.ts').SkillRef) =>
+      query.playerId === owner.ownerId && query.targetId !== owner.ownerId ? distance - 1 : distance } })),
+];

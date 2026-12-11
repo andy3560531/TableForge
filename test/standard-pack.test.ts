@@ -361,3 +361,21 @@ test('a countered borrowed sword leaves the weapon in place', () => {
   assert.equal(battle.seats[1].equipment.weapon?.id, weapon.id);
   assert.equal(battle.seats[0].hp, 4);
 });
+
+
+test('仁王盾抵御黑杀但不抵御红杀，青釭剑可无视防具', () => {
+  for (const [suit, qinggang, blocked] of [['spade', false, true], ['heart', false, false], ['club', true, false]] as const) {
+    const mode = { ...duel, openingHand: 0, firstTurnDraw: 0, firstPlayer: () => 'a', result: () => null,
+      pool: { ...standardPool, entries: [{ id: 'standard-sha', defaultCount: 1 }, { id: 'standard-shan', defaultCount: 1 }] } };
+    const battle = createBattle(mode, registry, [{ id: 'a', nickname: 'a' }, { id: 'b', nickname: 'b' }],
+      { cardCounts: { 'standard-sha': 1, 'standard-shan': 1 } }, 0);
+    const sha = battle.deck.find(card => card.definition === 'standard-sha')!; sha.suit = suit; sha.rank = 7;
+    moveCard(battle, sha.id, { kind: 'hand', playerId: 'a' });
+    battle.seats[1].equipment.armor = { id: 'armor', definition: 'standard-renwang', packId: 'standard' };
+    if (qinggang) battle.seats[0].equipment.weapon = { id: 'sword', definition: 'standard-qinggang', packId: 'standard' };
+    applyAction(battle, mode, registry, 'a', { type: 'play-card', turn: 1, cardId: sha.id, targetId: 'b' });
+    const choice = waitingChoice(battle)?.choice;
+    if (choice) applyAction(battle, mode, registry, 'b', { type: 'choose', turn: 1, choiceId: choice.id, selection: 'pass' });
+    assert.equal(battle.seats[1].hp, blocked ? 4 : 3);
+  }
+});
