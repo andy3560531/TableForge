@@ -40,15 +40,23 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
   const activePool = (room.gameOptions as CardPoolOptions | undefined) ?? defaultPool(currentRules);
   if (activePool.debugMode) body.append(element('p', '调试模式已开启：出牌阶段可从牌堆或弃牌堆取牌。'));
   const players = element('ul');
+  players.className = 'lobby-room-players';
   for (const seat of room.members) {
     const status = !seat.online ? '等待重连' : seat.ready ? '已准备' : '待准备';
-    const row = element('li', `${seat.nickname}${seat.id === room.hostId ? '（房主）' : ''}${seat.bot ? '（机器人）' : ''} · ${status} `);
+    const row = element('li');
+    const avatar = element('span', Array.from(seat.nickname)[0] ?? '玩');
+    avatar.className = 'lobby-room-avatar'; avatar.setAttribute('aria-hidden', 'true');
+    const info = element('span'); info.className = 'lobby-room-player-info';
+    info.append(element('strong', seat.nickname), element('small', seat.id === room.hostId ? '房主' : seat.bot ? '机器人' : '玩家'));
+    const state = element('span', status); state.className = 'lobby-room-player-status';
+    if (seat.ready && seat.online) state.classList.add('ready');
+    row.append(avatar, info, state);
     if (host && seat.bot) row.append(button('移除', () => controls.removeBot(seat.id), !connected));
     players.append(row);
   }
   body.append(players);
   const actions = element('div');
-  actions.className = 'actions';
+  actions.className = 'actions lobby-room-actions';
   actions.append(button(member.ready ? '取消准备' : '准备', () => controls.ready(!member.ready), !connected));
   if (host) {
     const canStart = connected && !!mode && room.count >= mode.minPlayers &&
@@ -290,11 +298,13 @@ export const mountRoom: GameRoom = target => {
         return;
       }
       const header = element('header');
+      header.className = 'lobby-room-header';
       const selected = game.modes.find(mode => mode.id === room.modeId);
       const title = element('div');
       title.append(element('h1', room.name), element('p', `${game.name} · ${selected?.label ?? ''} · ${room.count}/${room.capacity} 人`));
       header.append(title, button(player.id === room.hostId ? '解散房间' : '退出房间', controls.leave, !connected));
       const content = element('div');
+      content.className = 'lobby-room-content';
       if (message) {
         const notice = element('p', message);
         notice.setAttribute('role', 'status');

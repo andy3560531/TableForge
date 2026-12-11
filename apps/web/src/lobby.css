@@ -1,0 +1,89 @@
+/* 多游戏大厅：视觉与布局独立于游戏插件和对局界面。 */
+body:has(.lobby-page) { background:#f8f7f2; color-scheme:light; }
+main.lobby-page { --ink:#272b38; --muted:#737685; min-height:100dvh; max-width:none; width:100%; margin:0; padding:0; background:#f8f7f2; color:var(--ink); font-family:system-ui,-apple-system,"Microsoft YaHei",sans-serif; }
+.lobby-page .lobby-top { height:68px; display:flex; justify-content:initial; align-items:center; gap:36px; margin:0; padding:0 34px; border-bottom:1px solid #eeedf0; background:#fff; }
+.lobby-page .lobby-logo { display:flex; align-items:center; gap:10px; color:#29283b; font-size:20px; font-weight:750; letter-spacing:-.5px; white-space:nowrap; }
+.lobby-page .lobby-logo span { width:30px; height:30px; border-radius:10px; background:#6e57d9; color:#fff; display:grid; place-items:center; font-size:17px; transform:rotate(-8deg); }
+.lobby-page .lobby-top nav { height:100%; display:flex; align-items:center; }
+.lobby-page .lobby-nav-current { display:flex; align-items:center; height:100%; border-bottom:3px solid #7158dc; color:#302c45; font-size:14px; font-weight:650; }
+.lobby-page .lobby-top-right { margin-left:auto; display:flex; align-items:center; gap:16px; color:#656676; font-size:14px; white-space:nowrap; }
+.lobby-page .lobby-online::before,.lobby-page .lobby-offline::before { content:''; display:inline-block; width:7px; height:7px; border-radius:50%; background:#56bc88; margin-right:6px; vertical-align:middle; }
+.lobby-page .lobby-offline::before { background:#d38668; }
+.lobby-page .lobby-identity { position:relative; margin:0; }
+.lobby-page .lobby-identity summary { display:flex; align-items:center; gap:9px; list-style:none; }
+.lobby-page .lobby-identity summary::-webkit-details-marker { display:none; }
+.lobby-page .lobby-avatar { display:grid; place-items:center; width:34px; height:34px; background:#ffdfb6; border-radius:12px; color:#91603f; font-weight:700; }
+.lobby-page .lobby-identity-panel { position:absolute; z-index:5; top:46px; right:0; width:min(320px,90vw); padding:16px; border:1px solid #e5e2eb; border-radius:12px; background:#fff; color:#353746; white-space:normal; overflow-wrap:anywhere; box-shadow:0 12px 35px #24202b22; }
+.lobby-page .lobby-identity-panel p { margin:8px 0 0; font-size:13px; line-height:1.5; }
+.lobby-page .lobby-top-right > button.secondary { width:auto; min-height:38px; padding:6px 10px; color:#747687; border:0; background:transparent; }
+.lobby-page .settings { top:60px; right:16px; width:min(390px,calc(100vw - 32px)); padding:20px; border:1px solid #e5e2eb; border-radius:14px; background:#fff; color:#353746; white-space:normal; box-shadow:0 12px 35px #24202b33; }
+.lobby-page .settings input,.lobby-page .settings select { color:#353746; background:#fafafa; border-color:#e3e3e5; }
+.lobby-page .settings button { color:#fff; background:#7059d7; }
+.lobby-page .settings button.secondary { color:#6c55cf; background:#eeeafd; border:0; }
+.lobby-page .settings .notice { color:#6d492b; background:#fff1df; }
+.lobby-page .lobby-shell { max-width:1200px; margin:auto; padding:35px 38px 38px; }
+.lobby-page .lobby-notice { margin:0 0 14px; padding:10px 14px; border-radius:10px; background:#fff0d9; color:#80572b; }
+.lobby-page .lobby-welcome { min-height:128px; padding:23px 28px; display:flex; align-items:center; justify-content:space-between; gap:20px; overflow:hidden; border-radius:18px; background:#ece8ff; }
+.lobby-page .lobby-welcome h1 { color:#272b38; font-size:27px; font-weight:750; letter-spacing:-.6px; }
+.lobby-page .lobby-welcome p { margin-top:8px; color:#6f6a85; font-size:14px; }
+.lobby-page .lobby-shapes { display:flex; align-items:center; gap:9px; margin-right:35px; transform:rotate(-5deg); }
+.lobby-page .lobby-shapes span { display:grid; place-items:center; width:56px; height:68px; border-radius:12px; background:#fff; color:#e77677; box-shadow:0 7px 16px #6d57a51e; font-size:30px; font-weight:700; transform:rotate(-11deg); }
+.lobby-page .lobby-shapes span:nth-child(2) { height:56px; border-radius:17px; background:#a9dcc5; color:#28664e; transform:rotate(9deg); }
+.lobby-page .lobby-shapes span:nth-child(3) { width:53px; height:67px; background:#ffce8f; color:#89572e; transform:rotate(14deg); }
+.lobby-page .lobby-content { display:grid; grid-template-columns:minmax(0,1fr) 285px; gap:32px; margin:31px 0 0; }
+.lobby-page .lobby-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
+.lobby-page h2 { font-size:20px; font-weight:700; letter-spacing:-.3px; }
+.lobby-page .lobby-heading h2 span { margin-left:7px; color:#94949c; font-size:13px; font-weight:500; }
+.lobby-page .lobby-toolbar { display:flex; align-items:center; gap:10px; margin-bottom:14px; }
+.lobby-page .lobby-search { position:relative; flex:1; min-width:0; }
+.lobby-page .lobby-search span { position:absolute; left:13px; top:5px; color:#9899a4; font-size:24px; }
+.lobby-page input,.lobby-page select { min-height:43px; border:1px solid #e3e3e5; border-radius:10px; background:#fff; color:#353746; padding:9px 12px; }
+.lobby-page .lobby-search input { padding-left:40px; }
+.lobby-page .lobby-toolbar select { width:auto; max-width:140px; }
+.lobby-page .lobby-rooms { margin:0; padding:0; list-style:none; overflow:hidden; border:1px solid #efedf0; border-radius:16px; background:#fff; }
+.lobby-page .lobby-room { display:grid; grid-template-columns:45px minmax(0,1fr) auto auto; gap:14px; align-items:center; padding:16px 18px; }
+.lobby-page .lobby-room + .lobby-room { border-top:1px solid #f0eff0; }
+.lobby-page .lobby-room-icon { width:43px; height:43px; display:grid; place-items:center; border-radius:14px; background:#eeeaff; color:#725bd4; font:700 22px serif; }
+.lobby-page .lobby-room:nth-child(2) .lobby-room-icon { background:#fff0d9; color:#c58137; }
+.lobby-page .lobby-room:nth-child(3n) .lobby-room-icon { background:#e4f2ea; color:#4c9873; }
+.lobby-page .lobby-room-info { min-width:0; overflow-wrap:anywhere; }
+.lobby-page .lobby-room-info strong { font-size:15px; color:#30313c; }
+.lobby-page .lobby-room-info p { margin-top:5px; color:#8c8c98; font-size:13px; line-height:1.4; }
+.lobby-page .lobby-seats { color:#6f7080; font-size:13px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.lobby-page .lobby-join { display:flex; align-items:center; gap:7px; }
+.lobby-page .lobby-join input { width:110px; min-height:38px; font-size:13px; }
+.lobby-page .lobby-join button { min-height:38px; padding:9px 14px; border:0; border-radius:9px; color:#6c55cf; background:#eeeafd; font-size:13px; font-weight:650; white-space:nowrap; }
+.lobby-page .lobby-join button:hover:not(:disabled) { background:#ded6fb; }
+.lobby-page .lobby-join button:disabled { color:#9e9ea8; background:#f2f2f3; opacity:1; }
+.lobby-page .lobby-empty { padding:30px; color:#888; text-align:center; }
+.lobby-page .lobby-create { align-self:start; padding:22px; border:1px solid #eceaee; border-radius:17px; background:#fff; box-shadow:0 9px 32px #3f365207; }
+.lobby-page .lobby-create > p { margin:6px 0 18px; color:#90919d; font-size:13px; line-height:1.5; }
+.lobby-page .lobby-create-form { display:grid; gap:12px; }
+.lobby-page .lobby-create-form label { display:grid; gap:6px; color:#696a79; font-size:13px; font-weight:550; }
+.lobby-page .lobby-create-form input,.lobby-page .lobby-create-form select { background:#fafafa; }
+.lobby-page .lobby-hint { margin-top:-5px; color:#9695a1; font-size:12px; }
+.lobby-page button.lobby-primary { width:100%; min-height:44px; margin-top:3px; border:0; border-radius:10px; background:#7059d7; color:#fff; font-weight:700; }
+.lobby-page button.lobby-primary:hover { background:#5e47c6; }
+.lobby-page .lobby-footer { display:flex; justify-content:space-between; gap:12px; margin-top:31px; color:#a0a0a6; font-size:13px; }
+@media (max-width:700px) {
+ .lobby-page .lobby-top { padding:0 18px; gap:20px; } .lobby-page .lobby-online,.lobby-page .lobby-offline,.lobby-page .lobby-username { display:none; }
+ .lobby-page .lobby-shell { padding:24px 18px 30px; } .lobby-page .lobby-welcome { min-height:120px; padding:20px; } .lobby-page .lobby-welcome h1 { font-size:23px; }
+ .lobby-page .lobby-shapes { margin-right:0; gap:4px; transform:scale(.75) rotate(-5deg); transform-origin:right center; }
+ .lobby-page .lobby-content { grid-template-columns:1fr; gap:23px; margin-top:25px; }
+ .lobby-page .lobby-room { grid-template-columns:40px minmax(0,1fr) auto; gap:10px; padding:14px; } .lobby-page .lobby-seats { grid-column:2; } .lobby-page .lobby-join { grid-column:3; grid-row:1 / 3; flex-wrap:wrap; justify-content:end; } .lobby-page .lobby-join input { width:100px; }
+ .lobby-page .lobby-toolbar { flex-wrap:wrap; } .lobby-page .lobby-search { flex-basis:100%; } .lobby-page .lobby-footer { flex-wrap:wrap; }
+}
+@media (max-width:410px) { .lobby-page .lobby-shapes { display:none; } .lobby-page .lobby-create { padding:18px; } }
+/* 设置入口使用图标，保留按钮本身的无障碍名称。 */
+.lobby-page .lobby-top-right > button.secondary { font-size:0; }
+.lobby-page .lobby-top-right > button.secondary::before { content:'⚙'; font-size:21px; }
+
+/* 等待房间与大厅共享背景；对局牌桌保持独立。 */
+body:has(.plugin-waiting-shell) { background:#f8f7f2; color-scheme:light; }
+main.plugin-waiting-shell { width:100%; max-width:none; min-height:100dvh; padding:35px 38px; background:#f8f7f2; }
+@media (max-width:700px) { main.plugin-waiting-shell { padding:24px 18px; } }
+@media (max-width:410px) {
+ .lobby-page .lobby-top { padding:0 12px; gap:12px; }
+ .lobby-page .lobby-logo { gap:7px; font-size:18px; }
+ .lobby-page .lobby-top-right { gap:8px; }
+}

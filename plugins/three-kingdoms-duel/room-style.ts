@@ -264,4 +264,36 @@ button.quiet { background: #293b31; color: #ead9ae; border: 1px solid #597060; }
 @media (max-height: 530px) and (min-width: 801px) {
   .at-table .duel-table { block-size: auto; min-block-size: 100dvh; }
 }
+
+/* 等待房间与多游戏大厅统一，牌桌样式不受影响。 */
+article:not(.at-table) { max-width:1040px; margin:0 auto; padding:28px; border:1px solid #eceaee; border-radius:18px; background:#fff; color:#272b38; font-family:system-ui,-apple-system,"Microsoft YaHei",sans-serif; box-shadow:0 9px 32px #3f365209; }
+article:not(.at-table) .lobby-room-header { margin:0 0 24px; padding:20px 22px; border-radius:15px; background:#ece8ff; }
+article:not(.at-table) .lobby-room-header h1 { color:#272b38; font:750 25px/1.3 system-ui,-apple-system,"Microsoft YaHei",sans-serif; }
+article:not(.at-table) .lobby-room-header p { margin:7px 0 0; color:#6f6a85; font-size:14px; }
+article:not(.at-table) :is(.lobby-room-header,.lobby-room-players,.lobby-room-actions,.room-options) button { min-height:42px; padding:9px 16px; border:0; border-radius:10px; background:#eeeafd; color:#6c55cf; font:650 14px system-ui,-apple-system,"Microsoft YaHei",sans-serif; }
+article:not(.at-table) :is(.lobby-room-header,.lobby-room-players,.lobby-room-actions,.room-options) button:hover:not(:disabled) { background:#ded6fb; }
+article:not(.at-table) :is(.lobby-room-header,.lobby-room-players,.lobby-room-actions,.room-options) :is(button,input,select):focus-visible { outline:3px solid #8a78ec; outline-offset:2px; }
+article:not(.at-table) .lobby-room-content { display:grid; gap:16px; }
+article:not(.at-table) .lobby-room-content > p { margin:0; color:#777486; font-size:14px; line-height:1.5; }
+article:not(.at-table) .lobby-room-players { display:grid; gap:0; margin:0; padding:0; list-style:none; border:1px solid #efedf0; border-radius:14px; overflow:hidden; }
+article:not(.at-table) .lobby-room-players li { display:flex; align-items:center; gap:12px; min-height:68px; padding:12px 16px; background:#fff; }
+article:not(.at-table) .lobby-room-players li + li { border-top:1px solid #f0eff0; }
+article:not(.at-table) .lobby-room-avatar { display:grid; place-items:center; flex:none; width:42px; height:42px; border-radius:14px; background:#eeeaff; color:#725bd4; font-weight:700; }
+article:not(.at-table) .lobby-room-players li:nth-child(3n+2) .lobby-room-avatar { background:#fff0d9; color:#c58137; }
+article:not(.at-table) .lobby-room-players li:nth-child(3n) .lobby-room-avatar { background:#e4f2ea; color:#4c9873; }
+article:not(.at-table) .lobby-room-player-info { flex:1; min-width:0; display:grid; gap:4px; overflow-wrap:anywhere; }
+article:not(.at-table) .lobby-room-player-info strong { font-size:15px; }
+article:not(.at-table) .lobby-room-player-info small { color:#93939e; font-size:13px; }
+article:not(.at-table) .lobby-room-player-status { color:#92919e; font-size:13px; white-space:nowrap; }
+article:not(.at-table) .lobby-room-player-status.ready { color:#37976d; }
+article:not(.at-table) .lobby-room-actions { justify-content:flex-start; gap:10px; margin:0; }
+article:not(.at-table) .lobby-room-actions button:nth-child(2) { color:#fff; background:#7059d7; }
+article:not(.at-table) .lobby-room-actions button:nth-child(2):hover:not(:disabled) { background:#5e47c6; }
+article:not(.at-table) .room-options { margin:0; padding:16px; border:1px solid #efedf0; border-radius:14px; background:#fafafa; }
+article:not(.at-table) .room-options summary { color:#6c55cf; font-weight:650; }
+article:not(.at-table) .room-options form { display:grid; gap:10px; }
+article:not(.at-table) .room-options label { color:#696a79; font-size:13px; }
+article:not(.at-table) .room-options input:not([type="checkbox"]), article:not(.at-table) .room-options select { min-height:43px; padding:9px 12px; border:1px solid #e3e3e5; border-radius:10px; color:#353746; background:#fff; }
+article:not(.at-table) .pool-editor { border-color:#e3e3e5; }
+@media(max-width:700px) { article:not(.at-table) { padding:18px; } article:not(.at-table) .lobby-room-header { padding:17px; } article:not(.at-table) .lobby-room-header h1 { font-size:21px; } article:not(.at-table) .lobby-room-players li { padding:11px; } }
 `;

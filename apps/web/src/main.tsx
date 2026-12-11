@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { io } from 'socket.io-client';
 import type { GameClient, GameInfo, Json, Reply, RoomSummary, Session, Snapshot } from '@tableforge/protocol';
 import './style.css';
+import './lobby.css';
 import { Maintenance } from './Maintenance.tsx';
 import { PluginRoom } from './PluginRoom.tsx';
 
@@ -75,6 +76,63 @@ function Table({ game, room, send }: { game: GameInfo; room: NonNullable<Snapsho
     }
   }, [client, game.assetBase, game.assetRevision, room.view, room.phase, room.matchId, send]);
   return <>{error && <p role="alert">{error}</p>}{!client && !error && <p>正在加载牌桌…</p>}<div ref={element}/></>;
+}
+
+function LobbyCreate({ game, games, setGameId, onSave }: {
+  game: GameInfo; games: GameInfo[]; setGameId: (id: string) => void; onSave: (payload: Record<string, unknown>) => void;
+}) {
+  const initial = game.id === 'three-kingdoms-duel' && game.modes.some(mode => mode.id === 'identity') ? 'identity' : game.modes[0].id;
+  const [modeId, setModeId] = useState(initial);
+  const selected = game.modes.find(mode => mode.id === modeId);
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    onSave({ gameId: game.id, name: fields.get('name'), modeId, password: fields.get('password') });
+  }
+  return <form className="lobby-create-form" onSubmit={submit}>
+    <label>房间名称<input name="name" defaultValue="我的房间" maxLength={50} required /></label>
+    <label>游戏<select value={game.id} onChange={event => setGameId(event.target.value)}>{games.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+    <label>游戏模式<select value={modeId} onChange={event => setModeId(event.target.value)}>{game.modes.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+    {selected && <span className="lobby-hint">{selected.minPlayers === selected.maxPlayers ? selected.maxPlayers : `${selected.minPlayers} 至 ${selected.maxPlayers}`} 名玩家{game.botSupported ? '，可添加机器人' : ''}</span>}
+    <label>房间密码（选填）<input name="password" type="password" maxLength={128} autoComplete="new-password" placeholder="留空则公开" /></label>
+    <button className="lobby-primary" type="submit">创建房间</button>
+  </form>;
+}
+
+function Lobby({ snapshot, session, connected, signedIn, message, game, setGameId, send }: {
+  snapshot: Snapshot; session: Session; connected: boolean; signedIn: boolean; message: string;
+  game: GameInfo | undefined; setGameId: (id: string) => void; send: Send;
+}) {
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [status, setStatus] = useState('all');
+  const modes = snapshot.games.flatMap(item => item.modes.map(mode => ({ key: `${item.id}:${mode.id}`, label: mode.label })));
+  const rooms = snapshot.rooms.filter(item => item.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()) &&
+    (filter === 'all' || `${item.gameId}:${item.modeId}` === filter) && (status === 'all' || item.phase === 'waiting'));
+  return <main className="lobby-page">
+    <header className="lobby-top"><div className="lobby-logo"><span aria-hidden="true">✦</span>TableForge</div>
+      <nav aria-label="主导航"><span className="lobby-nav-current">游戏大厅</span></nav>
+      <div className="lobby-top-right"><span className={connected ? 'lobby-online' : 'lobby-offline'}>{connected ? '已连接' : '连接中'}</span>
+        <details className="lobby-identity"><summary><span className="lobby-avatar" aria-hidden="true">{Array.from(session.nickname)[0]}</span><span className="lobby-username">{session.nickname}</span></summary>
+          <div className="lobby-identity-panel"><strong>游客身份</strong><p>游客 ID：<code>{session.id}</code></p><p>{session.recoveryEnabled ? '请保存游客 ID，可配合密码在其他设备找回。' : '此游客依靠当前浏览器的会话凭证恢复。'}</p></div>
+        </details><Maintenance connected={connected} games={snapshot.games} login={password => request<string>('maintenance:auth', password)} logout={() => { if (socket.connected) void request('maintenance:logout', null).catch(() => {}); }}/>
+      </div></header>
+    <div className="lobby-shell">{message && <p className="lobby-notice" role="status">{message}</p>}
+      <div className="lobby-welcome"><div><h1>来，找个房间一起玩！</h1><p>约上朋友，或者加入正在等待的牌桌。</p></div><div className="lobby-shapes" aria-hidden="true"><span>♥</span><span>中</span><span>♠</span></div></div>
+      <fieldset disabled={!signedIn} className="lobby-content"><section className="lobby-list"><div className="lobby-heading"><h2>正在等待的房间 <span>{rooms.length} 间</span></h2></div>
+        <div className="lobby-toolbar"><label className="lobby-search"><span aria-hidden="true">⌕</span><input type="search" placeholder="搜索房间" aria-label="搜索房间" value={search} onChange={event => setSearch(event.target.value)} /></label>
+          <select aria-label="游戏模式" value={filter} onChange={event => setFilter(event.target.value)}><option value="all">全部模式</option>{modes.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}</select>
+          <select aria-label="房间状态" value={status} onChange={event => setStatus(event.target.value)}><option value="all">全部状态</option><option value="waiting">等待中</option></select></div>
+        <ul className="lobby-rooms">{rooms.length === 0 ? <li className="lobby-empty">{snapshot.rooms.length ? '暂时没有符合条件的房间。' : '还没有房间，来开第一桌吧。'}</li> : rooms.map((item, index) => {
+          const selected = snapshot.games.find(entry => entry.id === item.gameId);
+          return <li className="lobby-room" key={item.id}><span className="lobby-room-icon" aria-hidden="true">{['♠', '♥', '♣'][index % 3]}</span><div className="lobby-room-info"><strong>{item.name}</strong><p>{selected?.name ?? item.gameId} · {selected?.modes.find(entry => entry.id === item.modeId)?.label ?? item.modeId}{item.locked ? ' · 密码房' : ''}</p></div>
+            <span className="lobby-seats">{item.count} / {item.capacity}</span><form className="lobby-join" onSubmit={event => { event.preventDefault(); void send('room:join', { id: item.id, password: new FormData(event.currentTarget).get('password') ?? '' }); }}>
+              {item.locked && item.phase === 'waiting' && item.count < item.capacity && <input aria-label={`${item.name}的密码`} name="password" required type="password" placeholder="房间密码" maxLength={128} />}
+              <button disabled={item.phase !== 'waiting' || item.count >= item.capacity}>{item.phase === 'waiting' ? item.count >= item.capacity ? '已满' : '加入' : item.phase === 'paused' ? '已暂停' : '游戏中'}</button></form></li>;
+        })}</ul></section>
+        <aside className="lobby-create"><h2>自己开一桌</h2><p>选好玩法，邀请朋友加入。</p>{game ? <LobbyCreate key={game.id} game={game} games={snapshot.games} setGameId={setGameId} onSave={payload => void send('room:create', payload)} /> : <p>服务器尚未加载游戏插件。</p>}</aside>
+      </fieldset><footer className="lobby-footer"><span>好游戏，从这一桌开始。</span><span>TableForge</span></footer>
+    </div></main>;
 }
 
 function App() {
@@ -173,7 +231,7 @@ function App() {
   const waiting = room?.phase === 'waiting';
   const canStart = !!room && !!mode && room.count >= mode.minPlayers && room.members.every(item => item.ready && item.online);
   if (room && roomGame?.roomUi === 'plugin' && snapshot) {
-    return <main className={room.phase === 'waiting' ? undefined : 'plugin-table-shell'}><PluginRoom key={room.id} room={room} game={roomGame} player={snapshot.me}
+    return <main className={room.phase === 'waiting' ? 'plugin-waiting-shell' : 'plugin-table-shell'}><PluginRoom key={room.id} room={room} game={roomGame} player={snapshot.me}
       connected={signedIn} message={message}
       asset={filename => assetUrl(roomGame, filename)} controls={{
         configure: settings => { void send('room:configure', settings); },
@@ -187,6 +245,7 @@ function App() {
         play: action => send('match:action', { matchId: room.matchId, action }),
       }}/></main>;
   }
+  if (snapshot && session && !room) return <Lobby snapshot={snapshot} session={session} connected={connected} signedIn={signedIn} message={message} game={game} setGameId={setGameId} send={send} />;
   return <main>
     <header><div className="brand">TableForge</div><div className="header-actions">
       <span className={connected ? 'online' : 'offline'}>{connected ? '已连接' : '连接中'}</span>
