@@ -301,6 +301,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
   let lastProps: GameRoomProps | null = null;
   const activeFlights = new Map<string, Set<HTMLElement>>();
   const flightDestinations = new Map<string, DOMRect>();
+  const materialFlights = new Set<string>();
   const activeDiscards = new Map<string, Set<HTMLElement>>();
   const activeZones = new Map<string, Set<HTMLElement>>();
   const priorEquipment = new Map<string, HTMLElement>();
@@ -351,6 +352,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
   let shown = false;
   let selectedCard: string | null = null;
   let selectedSkill: string | null = null;
+  let selectedResponseSkill: string | null = null;
   const selectedTargets = new Set<string>();
   const selectedMaterials = new Set<string>();
   const selectedDiscards = new Set<string>();
@@ -363,6 +365,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
   function clearSelection() {
     selectedCard = null;
     selectedSkill = null;
+    selectedResponseSkill = null;
     selectedTargets.clear();
     selectedMaterials.clear();
     selectedDiscards.clear();
@@ -394,6 +397,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       lastPanels.clear();
       activeFlights.clear();
       flightDestinations.clear();
+      materialFlights.clear();
       activeDiscards.clear();
       activeZones.clear();
       priorEquipment.clear();
@@ -427,7 +431,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       const isMyTurn = !finished && !paused && !choice && !battle.heroSelection && !judgmentBusy && battle.phase === 'play' && active.id === self.id;
       const nextChoiceId = ownChoice?.id ?? null;
       const nextMatch = !!props.room.matchId && matchId !== props.room.matchId;
-      if (nextMatch) { responseHintFlight.reset(); judgmentDisplay.reset(); heldJudgmentDiscard = null; lastJudgmentDiscardHeldId = null; heroDetailId = null; animatedZoneChoice = null; motionGeneration++; pendingMotions = 0; activeFlights.clear(); flightDestinations.clear(); activeDiscards.clear(); activeZones.clear(); priorEquipment.clear(); chosenZoneOrigin = null; chosenZoneChoiceId = null; delayedPickers.clear(); discardPresentation.reset(); playLayer.replaceChildren(); }
+      if (nextMatch) { responseHintFlight.reset(); judgmentDisplay.reset(); heldJudgmentDiscard = null; lastJudgmentDiscardHeldId = null; heroDetailId = null; animatedZoneChoice = null; motionGeneration++; pendingMotions = 0; activeFlights.clear(); flightDestinations.clear(); materialFlights.clear(); activeDiscards.clear(); activeZones.clear(); priorEquipment.clear(); chosenZoneOrigin = null; chosenZoneChoiceId = null; delayedPickers.clear(); discardPresentation.reset(); playLayer.replaceChildren(); }
       const flights = battle.cardFlights ?? [];
       const animateFlights = shown && !nextMatch && props.connected && !matchMedia('(prefers-reduced-motion: reduce)').matches;
       const newFlights = flightTracker.update(flights, animateFlights);
@@ -450,6 +454,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         const origin = flight.playerId === self.id ? lastHandCards.get(flight.card.id) ?? lastTable?.querySelector<HTMLElement>('.duel-hand')
           : lastPanels.get(flight.playerId)?.querySelector<HTMLElement>('.duel-hand-count') ?? lastPanels.get(flight.playerId);
         if (origin?.isConnected) flightOrigins.set(flight.seq, origin.getBoundingClientRect());
+        if (flight.materialGroup) materialFlights.add(flight.card.id); else materialFlights.delete(flight.card.id);
         if (!activeFlights.has(flight.card.id)) activeFlights.set(flight.card.id, new Set());
       }
       const discardOrigins = new Map<number, DOMRect>();
@@ -851,16 +856,32 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       south.append(equipment, handArea, own);
       afterMount(hand, () => { hand.scrollLeft = handScroll; });
       table.append(south);
+      const toggleDiscard = (cardId: string) => {
+        if (!ownChoice || choice?.kind !== 'discard' || !ownChoice.cardIds.includes(cardId) || pending) return;
+        if (selectedDiscards.has(cardId)) selectedDiscards.delete(cardId);
+        else {
+          const count = ownChoice.count ?? 1;
+          if (count === 1) selectedDiscards.clear();
+          if (selectedDiscards.size < count) selectedDiscards.add(cardId);
+        }
+        syncControls();
+      };
+      const equipmentChoices = [...equipment.querySelectorAll<HTMLElement>('.duel-slot[data-card-id]')].filter(slot =>
+        !!ownChoice && choice?.kind === 'discard' && ownChoice.cardIds.includes(slot.dataset.cardId!));
+      for (const slot of equipmentChoices) {
+        slot.setAttribute('role', 'button'); slot.tabIndex = 0; slot.classList.add('selectable');
+        slot.onclick = () => toggleDiscard(slot.dataset.cardId!);
+        slot.onkeydown = event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleDiscard(slot.dataset.cardId!); } };
+      }
       const cardButtons = new Map<string, HTMLButtonElement>();
       for (const card of self.hand) {
         const tile = control('', () => {
           if (ownChoice && choice?.kind === 'discard') {
-            if (selectedDiscards.has(card.id)) selectedDiscards.delete(card.id);
-            else if (ownChoice.cardIds.includes(card.id)) {
-              const count = ownChoice.count ?? 1;
-              if (count === 1) selectedDiscards.clear();
-              if (selectedDiscards.size < count) selectedDiscards.add(card.id);
-            }
+            toggleDiscard(card.id);
+          } else if (selectedResponseSkill) {
+            const conversion = responseSelection();
+            if (selectedMaterials.has(card.id)) selectedMaterials.delete(card.id);
+            else if (conversion?.materialIds.includes(card.id) && selectedMaterials.size < conversion.materialCount) selectedMaterials.add(card.id);
           } else if (selectedSkill) {
             const skill = skillSelection();
             if (selectedMaterials.has(card.id)) selectedMaterials.delete(card.id);
@@ -893,6 +914,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       }
       const selection = () => self.hand.find(card => card.id === selectedCard);
       const skillSelection = () => battle.skills.find(skill => skill.id === selectedSkill);
+      const responseSelection = () => ownChoice?.conversions?.find(option => option.skillId === selectedResponseSkill);
       const targetSpec = () => skillSelection()?.targets ?? selection()?.targets ?? null;
       function currentTargets() {
         const spec = targetSpec();
@@ -919,7 +941,10 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         const skill = skillSelection();
         if (pending) return;
         if (ownChoice) {
-          if (choice?.kind === 'discard' && selectedDiscards.size === (ownChoice.count ?? 1)) {
+          const conversion = responseSelection();
+          if (conversion && selectedMaterials.size === conversion.materialCount) {
+            void submit({ type: 'choose', turn: battle.turn, choiceId: ownChoice.id, selection: 'conversion', skillId: conversion.skillId, materialIds: [...selectedMaterials] });
+          } else if (choice?.kind === 'discard' && selectedDiscards.size === (ownChoice.count ?? 1)) {
             void submit({ type: 'choose', turn: battle.turn, choiceId: ownChoice.id, selection: 'cards', cardIds: [...selectedDiscards] });
           } else if (choice?.kind === 'trigger') choose('accept');
           else if (card?.canUse) choose('card', card.id);
@@ -960,10 +985,17 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         if (toggle) selectedSkill = skill.id;
         syncControls();
       }, true, 'quiet'));
+      const responseSkills = (ownChoice?.conversions ?? []).map(option => control(option.label, () => {
+        const toggle = selectedResponseSkill !== option.skillId;
+        clearSelection();
+        if (toggle) selectedResponseSkill = option.skillId;
+        syncControls();
+      }, true, 'quiet'));
       function syncControls() {
         for (const button of heroButtons) button.disabled = paused || pending || finished;
         const card = selection();
         const skill = skillSelection();
+        const conversion = responseSelection();
         const canAct = (isMyTurn || !!ownChoice) && !pending;
         const spec = targetSpec();
         const chosen = currentTargets();
@@ -978,14 +1010,14 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         }
         const trigger = choice?.kind === 'trigger';
         const selectingDiscard = discarding || choice?.kind === 'discard';
-        confirm.textContent = trigger ? '发动' : selectingDiscard ? '确认弃牌' : ownChoice ? '确认响应'
+        confirm.textContent = trigger ? '发动' : selectingDiscard ? '确认弃牌' : conversion ? `确认以${conversion.materialCount}张牌出杀` : ownChoice ? '确认响应'
           : skill ? '确认发动' : '确认出牌';
         const enoughTargets = !!spec && chosen.length >= spec.min && chosen.length <= spec.max;
-        const valid = ownChoice ? (choice?.kind === 'discard' ? selectedDiscards.size === (ownChoice.count ?? 1) : trigger || card?.canUse) : discarding ? !!card
+        const valid = ownChoice ? (conversion ? selectedMaterials.size === conversion.materialCount : choice?.kind === 'discard' ? selectedDiscards.size === (ownChoice.count ?? 1) : trigger || card?.canUse) : discarding ? !!card
           : enoughTargets && (skill ? selectedMaterials.size === skill.materialCount : card?.canUse);
         confirm.disabled = !canAct || !valid;
-        cancel.disabled = (!card && !discarding && !skill && !selectedDiscards.size) || pending;
-        discard.textContent = ownChoice ? (trigger ? '不发动' : '放弃响应')
+        cancel.disabled = (!card && !discarding && !skill && !conversion && !selectedDiscards.size) || pending;
+        discard.textContent = ownChoice ? (ownChoice.passLabel ?? (trigger ? '不发动' : choice?.kind === 'forced-attack' ? '交出武器' : '放弃响应'))
           : !battle.optionalDiscard ? '结束出牌' : discarding ? '跳过弃牌' : '弃牌';
         discard.hidden = !!ownChoice && !ownChoice.canPass;
         discard.disabled = !canAct || (!!ownChoice && !ownChoice.canPass);
@@ -993,12 +1025,22 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           button.disabled = !isMyTurn || pending;
           button.setAttribute('aria-pressed', String(battle.skills[index].id === selectedSkill));
         }
+        for (const [index, button] of responseSkills.entries()) {
+          button.disabled = !ownChoice || pending;
+          button.setAttribute('aria-pressed', String(ownChoice?.conversions?.[index].skillId === selectedResponseSkill));
+        }
+        for (const slot of equipmentChoices) {
+          slot.setAttribute('aria-pressed', String(selectedDiscards.has(slot.dataset.cardId!)));
+          slot.setAttribute('aria-disabled', String(!canAct));
+          slot.tabIndex = canAct ? 0 : -1;
+        }
         for (const handCard of self.hand) {
           const tile = cardButtons.get(handCard.id)!;
-          tile.disabled = !canAct || (!discarding && !(skill ? skill.materialIds.includes(handCard.id) : handCard.canUse));
+          tile.disabled = !canAct || (!discarding && !(conversion ? conversion.materialIds.includes(handCard.id) : skill ? skill.materialIds.includes(handCard.id) : handCard.canUse));
           tile.setAttribute('aria-pressed', String(handCard.id === selectedCard || selectedMaterials.has(handCard.id) || selectedDiscards.has(handCard.id)));
         }
         const hintText = props.message || (finished ? status : paused ? '等待连接恢复' : pending ? '正在结算…' :
+          conversion ? `请选择 ${conversion.materialCount} 张手牌当杀使用或打出（已选 ${selectedMaterials.size} 张）` :
           waitingInfo ? (('detail' in waitingInfo && waitingInfo.detail) || waitingInfo.title) : ownChoice ? ownChoice.text : choice ? '等待玩家完成选择' : !isMyTurn ? '等待对手行动' :
           discarding ? '选择一张牌弃掉，或跳过弃牌' : skill && selectedMaterials.size < skill.materialCount ? '请选择技能材料' :
           canTarget && !enoughTargets ? `请选择 ${spec.min}–${spec.max} 个目标` :
@@ -1006,7 +1048,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         renderResponseHint(hint, hintText);
       }
       refreshControls = syncControls;
-      toolbar.append(confirm, cancel, discard, ...skills);
+      toolbar.append(confirm, cancel, discard, ...skills, ...responseSkills);
       const menu = el('details', 'duel-menu');
       menu.append(el('summary', '', '菜单'));
       menu.open = menuOpen;
@@ -1289,10 +1331,8 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           const center = current.querySelector<HTMLElement>('.duel-center');
           if (!center) { finish(); return; }
           const target = [...center.querySelectorAll<HTMLElement>('[data-card-id]')].find(tile => tile.dataset.cardId === flight.card.id);
-          const destination = (target ?? center).getBoundingClientRect();
-          flightDestinations.set(flight.card.id, destination);
-          if (flightDestinations.size > 128) flightDestinations.delete(flightDestinations.keys().next().value!);
-          const fallback = lastPanels.get(flight.playerId)?.getBoundingClientRect() ?? destination;
+          const targetBox = (target ?? center).getBoundingClientRect();
+          const fallback = lastPanels.get(flight.playerId)?.getBoundingClientRect() ?? targetBox;
           const from = flightOrigins.get(flight.seq) ?? fallback;
           const styles = getComputedStyle(current);
           for (const name of ['--hand-card-width', '--hand-card-height', '--card-background', '--card-base-title', '--card-trick-title', '--card-equipment-title']) {
@@ -1303,6 +1343,15 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           playLayer.append(tile);
           const width = tile.getBoundingClientRect().width || 130;
           const height = tile.getBoundingClientRect().height || 180;
+          // 牌已结算而处理区没有实体节点时，仍让同组牌分别落在交锋区两侧。
+          const spacing = targetBox.width > 0 ? Math.min(width + 4, targetBox.width / (flight.materialGroup?.count ?? 1)) : width + 4;
+          const offset = !target && flight.materialGroup ? (flight.materialGroup.index - (flight.materialGroup.count - 1) / 2) * spacing : 0;
+          const destination = !target && flight.materialGroup ? {
+            left: targetBox.left + targetBox.width / 2 + offset - width / 2,
+            top: targetBox.top + targetBox.height / 2 - height / 2, width, height,
+          } as DOMRect : targetBox;
+          flightDestinations.set(flight.card.id, destination);
+          if (flightDestinations.size > 128) flightDestinations.delete(flightDestinations.keys().next().value!);
           const point = (box: DOMRect, scale: number) => `translate(${box.left + box.width / 2}px, ${box.top + box.height / 2}px) translate(-50%, -50%) scale(${scale})`;
           const startScale = flight.playerId === self.id ? Math.min(1, from.width / width) : .55;
           const endScale = target ? Math.min(destination.width / width, destination.height / height) : 1;
@@ -1334,7 +1383,9 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           const center = current?.querySelector<HTMLElement>('.duel-center');
           const pile = current?.querySelector<HTMLElement>('.duel-pile.discard');
           if (!current?.isConnected || !playLayer.isConnected || !center || !pile) { finish(); return; }
-          const from = discardOrigins.get(flight.seq) ?? center.getBoundingClientRect();
+          const arrived = delayedDiscards.has(flight.seq) && materialFlights.has(flight.card.id) ? flightDestinations.get(flight.card.id) : undefined;
+          const from = discardOrigins.get(flight.seq) ?? arrived ?? center.getBoundingClientRect();
+          if (arrived) { flightDestinations.delete(flight.card.id); materialFlights.delete(flight.card.id); }
           const destination = pile.getBoundingClientRect();
           const styles = getComputedStyle(current);
           for (const name of ['--hand-card-width', '--hand-card-height', '--card-background', '--card-base-title', '--card-trick-title', '--card-equipment-title']) {
@@ -1346,7 +1397,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           const width = tile.getBoundingClientRect().width || 130;
           const height = tile.getBoundingClientRect().height || 180;
           const point = (box: DOMRect, scale: number) => `translate(${box.left + box.width / 2}px, ${box.top + box.height / 2}px) translate(-50%, -50%) scale(${scale})`;
-          const startScale = discardOrigins.has(flight.seq) ? Math.min(from.width / width, from.height / height) : 1;
+          const startScale = discardOrigins.has(flight.seq) || arrived ? Math.min(from.width / width, from.height / height) : 1;
           const endScale = Math.min(destination.width / width, destination.height / height);
           const animation = tile.animate([{ transform: point(from, startScale), opacity: 1 }, { transform: point(destination, endScale), opacity: 1 }],
             { duration: 500, easing: 'cubic-bezier(.22,.75,.25,1)', fill: 'forwards' });

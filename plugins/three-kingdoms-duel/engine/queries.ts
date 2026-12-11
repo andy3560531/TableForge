@@ -29,7 +29,7 @@ export function targetOptions(battle: Battle, registry: Registry, query: Query, 
     (rule.relation === 'any' || (seat.id === query.playerId) === (rule.relation === 'self')) &&
     (!definition || definition.category === 'response' || definition.category === 'equipment' ||
       !definition.canTarget || (!!source && definition.canTarget(source, seat, battle, registry))) &&
-    (rule.maxDistance === undefined || Math.max(1, distance(seat.id)) <= rule.maxDistance) &&
+    (query.ignoreDistance || rule.maxDistance === undefined || Math.max(1, distance(seat.id)) <= rule.maxDistance) &&
     !skills.some(skill => registry.skills.get(skill.instance.id)!.modifiers?.forbidTarget?.(
       { ...query, targetId: seat.id }, skill, battle,
     )),
@@ -99,6 +99,29 @@ export function availableSkills(battle: Battle, registry: Registry, actor: Seat,
     if (!options) return [];
     seen.add(owner.instance.id);
     return [{ owner, ...options }];
+  });
+}
+
+/** 可用的视为响应技能；只公开给需要响应的玩家。 */
+export function responseConversions(battle: Battle, registry: Registry, seat: Seat, window: ResponseWindow, targetId?: string, ignoreDistance = false) {
+  return skillsInPlay(battle, registry).flatMap(owner => {
+    if (owner.ownerId !== seat.id) return [];
+    const skill = registry.skills.get(owner.instance.id)!;
+    const conversion = skill.responseAsCard;
+    if (!conversion || conversion.window !== window || !(conversion.canUse?.(owner, battle) ?? true)) return [];
+    const definition = registry.cards.get(conversion.definitionId);
+    if (!definition || definition.category === 'equipment') return [];
+    const response = definition.category === 'response' ? definition : definition.response;
+    if (!response || response.window !== window) return [];
+    const materialIds = seat.hand.filter(card => conversion.materials.filter?.(card, battle) ?? true).map(card => card.id);
+    if (materialIds.length < conversion.materials.count || conversion.materials.count < 1) return [];
+    if (targetId) {
+      if (definition.category !== 'attack' && definition.category !== 'tactic') return [];
+      const targets = targetOptions(battle, registry, { playerId: seat.id, definitionId: definition.id, category: definition.category, ignoreDistance }, definition.targets);
+      if (!targets.ids.includes(targetId) || !(definition.canUse?.(seat, battle) ?? true)) return [];
+    }
+    return [{ skillId: skill.id, label: skill.label, definitionId: definition.id,
+      materialCount: conversion.materials.count, materialIds, owner }];
   });
 }
 

@@ -64,7 +64,7 @@ const rules: GameRules = {
       return { id: card.id, label: definition.label, definitionId: definition.id, description: definition.description, category: definition.category, suit: card.suit, rank: card.rank, ...(definition.category === 'equipment' && definition.attackRange !== undefined ? { attackRange: definition.attackRange } : {}) };
     };
     const responseTarget = resume?.kind === 'zone-card' && ownChoice?.kind === 'zone-card' ? resume.targetId
-      : resume && (resume.kind === 'rescue' || resume.kind === 'counter' || resume.kind === 'duel' || resume.kind === 'force-attack') ? resume.targetId
+      : resume && (resume.kind === 'rescue' || resume.kind === 'counter' || resume.kind === 'duel' || resume.kind === 'force-attack' || resume.kind === 'followup-attack') ? resume.targetId
       : resume && (resume.kind === 'attack' || resume.kind === 'respond-or-damage') ? resume.damage.targetId
       : resume && (resume.kind === 'assist-response' || resume.kind === 'ask-assist') ? resume.original.damage.targetId : undefined;
     const canPlay = !pendingJudgmentStage(battle) && playWindow(battle, playerId);
@@ -153,6 +153,8 @@ const rules: GameRules = {
           id: ownChoice.id, text: ownChoice.text, canPass: ownChoice.canPass, cardIds: ownChoice.cardIds, ...(ownChoice.count === undefined ? {} : { count: ownChoice.count }),
           ...(responseTarget && responseTarget !== playerId ? { targetId: responseTarget } : {}),
           ...(ownChoice.options ? { options: ownChoice.options } : {}),
+          ...(ownChoice.conversions?.length ? { conversions: ownChoice.conversions } : {}),
+          ...(ownChoice.passLabel ? { passLabel: ownChoice.passLabel } : {}),
         } : null,
       } : null,
       waiting: battle.heroSelection ? {

@@ -21,7 +21,7 @@ export type JudgmentPresentation = {
 };
 export type JudgmentPresentationView = Omit<JudgmentPresentation, 'delayed' | 'revealed'> & { delayed?: PublicCard; revealed?: PublicCard };
 
-export type CardFlight = { seq: number; playerId: string; card: PublicCard };
+export type CardFlight = { seq: number; playerId: string; card: PublicCard; materialGroup?: { index: number; count: number } };
 export type DiscardFlight = { seq: number; card: Card };
 export type ZoneFlight = { seq: number; card: Card; from: CardZone; to: CardZone };
 export type Seat = Player & {
@@ -39,7 +39,9 @@ export type Seat = Player & {
 export type Phase = 'prepare' | 'judge' | 'draw' | 'play' | 'discard' | 'end';
 export type ResponseWindow = 'attack' | 'rescue' | 'counter' | 'sha';
 export type Result = { winnerIds: string[]; reason: string };
-export type Impact = { turn: number; sourceId: string | null; targetId: string; label: string; amount: number };
+/** 伤害进入事件队列时未指定属性视为普通伤害。 */
+export type DamageNature = 'normal' | 'fire' | 'thunder';
+export type Impact = { turn: number; sourceId: string | null; targetId: string; label: string; amount: number; nature?: DamageNature };
 export type CardZone =
   | { kind: 'deck' | 'discard' | 'processing' }
   | { kind: 'hand'; playerId: string }
@@ -70,7 +72,7 @@ export type CardPoolRules = {
 export type TargetRule = { relation: 'self' | 'opponent' | 'any'; min: number; max: number; maxDistance?: number; all?: boolean };
 export type UsageRule = { key: string; limit: number };
 export type VirtualCard = { definitionId: string; materialIds: string[]; skillId?: string };
-export type Play = { sourceId: string; card: VirtualCard; targetIds: string[] };
+export type Play = { sourceId: string; card: VirtualCard; targetIds: string[]; ignoreUsage?: boolean };
 
 type CardInfo = { id: string; label: string; description: string; source: CardSource };
 export type CardDefinition = CardInfo & (
@@ -100,7 +102,7 @@ export type Hook = {
   priority?: number;
   optional?: boolean;
   audioGroup?: string;
-  when?(event: ReadonlyEvent, owner: SkillRef, state: ReadonlyBattle): boolean;
+  when?(event: ReadonlyEvent, owner: SkillRef, state: ReadonlyBattle, registry: Registry): boolean;
   run(event: ReadonlyEvent, owner: SkillRef, state: ReadonlyBattle): SkillOutcome;
 };
 
@@ -111,6 +113,7 @@ export type Query = {
   materialIds?: readonly string[];
   category: CardDefinition['category'] | 'skill';
   targetId?: string;
+  ignoreDistance?: boolean;
   usageKey?: string;
 };
 export type SkillDefinition = {
@@ -121,6 +124,15 @@ export type SkillDefinition = {
   types?: readonly ('锁定技' | '限定技' | '主公技' | '觉醒技' | '转换技')[];
   audioVariants?: number;
   stackable?: boolean;
+  /** 在指定响应窗口，将若干实体手牌视为一张牌。 */
+  responseAsCard?: {
+    window: 'sha';
+    definitionId: string;
+    materials: { count: number; filter?(card: Readonly<Card>, state: ReadonlyBattle): boolean };
+    canUse?(owner: SkillRef, state: ReadonlyBattle): boolean;
+  };
+  /** 响应其他角色请求时，可用一次判定提供指定的响应牌。 */
+  responseJudgment?: { window: ResponseWindow; definitionId: string; ruleId: string };
   responseAssist?: {
     window: ResponseWindow;
     canRequest(owner: SkillRef, battle: ReadonlyBattle): boolean;
@@ -146,16 +158,20 @@ export type SkillDefinition = {
   );
 };
 
-export type Damage = { type: 'damage'; sourceId?: string; targetId: string; amount: number; label: string; originMaterialIds?: readonly string[]; ignoreArmor?: boolean };
+export type Damage = { type: 'damage'; sourceId?: string; targetId: string; amount: number; label: string; nature?: DamageNature; originMaterialIds?: readonly string[]; ignoreArmor?: boolean };
 export type Effect =
   | Damage
   | (Omit<Damage, 'type'> & { type: 'attack' })
-  | { type: 'cancel-attack'; targetId: string }
+  | { type: 'cancel-attack'; targetId: string; reason?: 'dodge' }
+  | { type: 'slash-dodged'; sourceId: string; targetId: string; damage: Damage }
+  | { type: 'choose-followup-attack'; sourceId: string; targetId: string }
+  | { type: 'choose-damage-cost'; sourceId: string; targetId: string; damage: Damage; excludeCardIds: string[] }
   | (Omit<Damage, 'type'> & { type: 'respond-or-damage'; window: 'sha' | 'attack' })
   | { type: 'duel'; sourceId: string; targetId: string; originMaterialIds?: readonly string[] }
   | { type: 'heal' | 'draw' | 'lose-hp'; targetId: string; amount: number; label?: string; originMaterialIds?: readonly string[] }
   | { type: 'move'; cardId: string; to: CardZone; reason?: 'discard' | 'equipment-spent' | 'shared-gain' | 'zone-selection'; zoneAction?: { actorId: string; targetId: string } }
-  | { type: 'choose-zone-card'; sourceId: string; targetId: string; destination: 'discard' | 'hand' }
+  | { type: 'discard-hand-or-draw'; sourceId: string; targetId: string }
+  | { type: 'choose-zone-card'; sourceId: string; targetId: string; destination: 'discard' | 'hand'; zones?: readonly ('hand' | 'equipment' | 'judgment')[]; equipmentSlots?: readonly (keyof Equipment)[] }
   | { type: 'reveal-shared'; useCardEventId: string; amount: number }
   | { type: 'choose-shared'; useCardEventId: string; targetId: string }
   | { type: 'choose-forced-target'; sourceId: string; targetId: string }
@@ -163,7 +179,7 @@ export type Effect =
   | { type: 'equip'; targetId: string; cardId: string }
   | { type: 'add-skill' | 'remove-skill'; targetId: string; skill: SkillInstance }
   | { type: 'skip-phase'; targetId: string; phase: Phase }
-  | { type: 'judge'; targetId: string; ruleId: string; delayedCardId?: string };
+  | { type: 'judge'; targetId: string; ruleId: string; delayedCardId?: string; assistFor?: { eventId: string; helperId: string } };
 
 export type ResponseContinuation = { kind: 'attack'; damage: Damage } | { kind: 'respond-or-damage'; damage: Damage } | { kind: 'rescue'; targetId: string }
   | { kind: 'counter'; targetId: string; counterId: string } | { kind: 'duel'; targetId: string; duelId: string };
@@ -175,18 +191,20 @@ export type RuleEvent = Effect
   | { type: 'turn-start' | 'turn-end'; playerId: string }
   | { type: 'discard-excess'; targetId: string }
   | { type: 'dying' | 'death'; targetId: string; sourceId?: string }
-  | { type: 'judged'; targetId: string; ruleId: string; card: Card; delayedCardId?: string }
+  | { type: 'judged'; targetId: string; ruleId: string; card: Card; delayedCardId?: string; assistFor?: { eventId: string; helperId: string } }
   | { type: 'use-skill'; owner: SkillRef; targetIds: string[]; materialIds: string[]; asCard?: string }
-  | { type: 'respond'; playerId: string; targetId: string; cardId: string; definitionId: string; amount: number; negatesAttack?: boolean; continuation: ResponseContinuation };
+  | { type: 'respond'; playerId: string; targetId: string; cardId?: string; materialIds?: string[]; skillId?: string; definitionId: string; amount: number; negatesAttack?: boolean; continuation: ResponseContinuation };
 
 export type JudgmentRule = {
   id: string;
   isEffective?(card: Readonly<Card>): boolean;
+  responseSuccess?(card: Readonly<Card>): boolean;
   describeResult?(card: Readonly<Card>): string;
   resolve(card: Readonly<Card>, targetId: string, state: ReadonlyBattle, delayedCardId?: string): readonly Effect[];
   onCounter?(targetId: string, delayedCardId: string, state: ReadonlyBattle): readonly Effect[];
 };
-export type Hero = { id: string; label: string; maxHp: number; gender?: 'male' | 'female'; faction?: string; description?: string; defaultSkillIds?: readonly string[] };
+export type Gender = 'male' | 'female';
+export type Hero = { id: string; label: string; maxHp: number; gender?: Gender; faction?: string; description?: string; defaultSkillIds?: readonly string[] };
 export type Registry = {
   cards: ReadonlyMap<string, CardDefinition>;
   skills: ReadonlyMap<string, SkillDefinition>;
@@ -212,6 +230,10 @@ export type ModeDefinition = {
   result(battle: ReadonlyBattle): Result | null;
 };
 
+export type ResponseConversionOption = {
+  skillId: string; label: string; definitionId: string; materialCount: number; materialIds: string[];
+};
+
 export type Choice = {
   id: string;
   eventId: string;
@@ -219,14 +241,16 @@ export type Choice = {
   kind: 'respond' | 'rescue' | 'discard' | 'trigger' | 'zone-card' | 'shared-card' | 'select-player' | 'forced-attack' | 'debug-card';
   text: string;
   cardIds: string[];
+  conversions?: ResponseConversionOption[];
   count?: number;
   options?: { id: string; label: string }[];
   canPass: boolean;
+  passLabel?: string;
   attack?: Damage;
   /** Public wording is independent of the private choice and may hide the actor. */
   wait?: { action: string; showPlayer?: boolean; ownTitle?: string };
 };
-export type Selection = { kind: 'card'; cardId: string } | { kind: 'cards'; cardIds: string[] } | { kind: 'accept' } | { kind: 'pass' };
+export type Selection = { kind: 'card'; cardId: string } | { kind: 'cards'; cardIds: string[] } | { kind: 'conversion'; skillId: string; materialIds: string[] } | { kind: 'accept' } | { kind: 'pass' };
 export type HookRef = SkillRef & { hookIndex: number };
 /** Serializable provenance shared by effects produced by any skill. */
 export type SkillCause = { ownerId: string; skillId: string; source: SkillSource };
@@ -249,17 +273,22 @@ export type Frame =
   | { kind: 'play'; playerId: string }
   | { kind: 'hooks'; eventId: string; remaining: HookRef[] }
   | { kind: 'assist'; eventId: string; playerIds: string[]; skillId: string; skillCause?: SkillCause; original: Extract<ResponseContinuation, { kind: 'attack' | 'respond-or-damage' }> }
+  | { kind: 'assist-judgment'; eventId: string; helperId: string; skill: SkillRef; success: boolean }
   | { kind: 'counter'; eventId: string; targetId: string; order: string[]; cursor: number; passes: number; negated: boolean; lastResponseId: string | null }
   | { kind: 'duel'; eventId: string; currentId: string; opponentId: string; originMaterialIds?: readonly string[] }
   | RescueFrame
   | { kind: 'choice'; choice: Choice; selection: Selection | null; resume: ResponseContinuation
       | { kind: 'ask-assist'; owner: SkillRef; playerIds: string[]; original: Extract<ResponseContinuation, { kind: 'attack' | 'respond-or-damage' }> }
       | { kind: 'assist-response'; original: Extract<ResponseContinuation, { kind: 'attack' | 'respond-or-damage' }> }
+      | { kind: 'assist-judgment-offer'; skill: SkillRef }
       | { kind: 'discard'; targetId: string }
+      | { kind: 'discard-or-draw'; sourceId: string }
       | { kind: 'zone-card'; sourceId: string; targetId?: string; destination: 'discard' | 'hand'; cards: Record<string, string> }
       | { kind: 'debug-card'; playerId: string }
       | { kind: 'force-target'; sourceId: string; actorId: string; players: Record<string, string> }
       | { kind: 'force-attack'; sourceId: string; actorId: string; targetId: string }
+      | { kind: 'followup-attack'; actorId: string; targetId: string }
+      | { kind: 'discard-for-damage'; damage: Damage }
       | { kind: 'trigger'; hook: HookRef } }
   | { kind: 'cleanup'; cardIds: string[]; eventId: string };
 
@@ -270,6 +299,7 @@ export type HistoryEntry = {
   parentId?: string | null;
   ids?: string[];
   amount?: number;
+  nature?: DamageNature;
   cardIds?: string[];
   visibleTo?: string;
   skillCause?: SkillCause;
@@ -343,7 +373,7 @@ export type BattleView = {
   pendingAttack: { sourceId: string | null; targetId: string; label: string; damage: number } | null;
   choice: {
     kind: Choice['kind'] | 'waiting';
-    own: (Pick<Choice, 'id' | 'text' | 'cardIds' | 'canPass' | 'options' | 'count'> & { targetId?: string }) | null;
+    own: (Pick<Choice, 'id' | 'text' | 'cardIds' | 'canPass' | 'options' | 'count' | 'conversions' | 'passLabel'> & { targetId?: string }) | null;
   } | null;
   waiting?: { title: string; detail?: string; own: boolean } | null;
   deckCount: number; discardCount: number; log: string[]; logTimes?: string[]; logEpochs?: (number | null)[]; logIdentities?: Record<string, string>; logPlayers?: { start: number; length: number; playerId: string }[][]; logGroups?: string[]; logCatalog?: { cards: string[]; skills: string[] };

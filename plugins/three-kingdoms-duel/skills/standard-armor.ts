@@ -2,6 +2,7 @@ import type { SkillDefinition } from '../model.ts';
 
 export const baguaSkill: SkillDefinition = {
   id: 'standard-bagua', label: '八卦阵',
+  responseJudgment: { window: 'attack', definitionId: 'standard-shan', ruleId: 'standard-bagua' },
   hooks: [{ on: 'attack', timing: 'before', scope: 'target', optional: true,
     when: event => event.type === 'attack' && event.amount > 0,
     run: (_, owner) => ({ effects: [{ type: 'judge', targetId: owner.ownerId, ruleId: 'standard-bagua' }] }),

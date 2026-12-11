@@ -134,6 +134,9 @@ function playSkill(battle: Battle, registry: Registry, actor: Seat, action: Acti
 
 function selectionFrom(action: ActionInput): Selection {
   switch (action.selection) {
+    case 'conversion':
+      if (typeof action.skillId === 'string') return { kind: 'conversion', skillId: action.skillId, materialIds: ids(action.materialIds, '技能材料无效') };
+      break;
     case 'cards':
       if (Array.isArray(action.cardIds) && action.cardIds.every(id => typeof id === 'string')) return { kind: 'cards', cardIds: action.cardIds as string[] };
       break;

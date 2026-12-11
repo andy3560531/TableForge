@@ -379,3 +379,113 @@ test('仁王盾抵御黑杀但不抵御红杀，青釭剑可无视防具', () =>
     assert.equal(battle.seats[1].hp, blocked ? 4 : 3);
   }
 });
+
+
+test('麒麟弓伤害后可选择弃置目标坐骑，不暴露其他牌', () => {
+  const mode = { ...duel, openingHand: 0, firstTurnDraw: 0, firstPlayer: () => 'a', result: () => null,
+    pool: { ...standardPool, entries: [{ id: 'standard-sha', defaultCount: 2 }, { id: 'standard-shan', defaultCount: 1 }] } };
+  const battle = createBattle(mode, registry, [{ id: 'a', nickname: 'a' }, { id: 'b', nickname: 'b' }],
+    { cardCounts: { 'standard-sha': 2, 'standard-shan': 1 } }, 0);
+  const sha = battle.deck.find(card => card.definition === 'standard-sha')!;
+  moveCard(battle, sha.id, { kind: 'hand', playerId: 'a' });
+  battle.seats[0].equipment.weapon = { id: 'bow', definition: 'standard-qilin', packId: 'standard' };
+  battle.seats[1].equipment.accessory1 = { id: 'horse', definition: 'standard-jueying', packId: 'standard' };
+  battle.seats[1].equipment.armor = { id: 'armor', definition: 'standard-bagua', packId: 'standard' };
+  applyAction(battle, mode, registry, 'a', { type: 'play-card', turn: 1, cardId: sha.id, targetId: 'b' });
+  let choice = waitingChoice(battle)!.choice;
+  if (choice.kind === 'trigger') { applyAction(battle, mode, registry, 'b', { type: 'choose', turn: 1, choiceId: choice.id, selection: 'pass' }); choice = waitingChoice(battle)!.choice; }
+  if (choice.kind === 'respond') { applyAction(battle, mode, registry, 'b', { type: 'choose', turn: 1, choiceId: choice.id, selection: 'pass' }); choice = waitingChoice(battle)!.choice; }
+  assert.equal(choice.playerId, 'a'); assert.equal(choice.kind, 'trigger');
+  applyAction(battle, mode, registry, 'a', { type: 'choose', turn: 1, choiceId: choice.id, selection: 'accept' });
+  choice = waitingChoice(battle)!.choice;
+  assert.equal(choice.kind, 'zone-card'); assert.equal(choice.cardIds.length, 1);
+  applyAction(battle, mode, registry, 'a', { type: 'choose', turn: 1, choiceId: choice.id, selection: 'card', cardId: choice.cardIds[0] });
+  assert.equal(battle.seats[1].equipment.accessory1, null);
+  assert.equal(battle.seats[1].equipment.armor?.id, 'armor');
+  assert.ok(battle.discard.some(card => card.id === 'horse'));
+});
+
+
+test('寒冰剑防止伤害并依次选择弃置手牌或装备，不选判定牌', () => {
+  const mode = { ...duel, openingHand: 0, firstTurnDraw: 0, firstPlayer: () => 'a', result: () => null,
+    pool: { ...standardPool, entries: [{ id: 'standard-sha', defaultCount: 2 }, { id: 'standard-shan', defaultCount: 1 }] } };
+  const battle = createBattle(mode, registry, [{ id: 'a', nickname: 'a' }, { id: 'b', nickname: 'b' }],
+    { cardCounts: { 'standard-sha': 2, 'standard-shan': 1 } }, 0);
+  const sha = battle.deck.find(card => card.definition === 'standard-sha')!;
+  moveCard(battle, sha.id, { kind: 'hand', playerId: 'a' });
+  battle.seats[0].equipment.weapon = { id: 'sword', definition: 'standard-hanbing', packId: 'standard' };
+  battle.seats[1].equipment.weapon = { id: 'weapon', definition: 'standard-zhuge', packId: 'standard' };
+  battle.seats[1].hand.push({ id: 'hand', definition: 'standard-shan', packId: 'standard' });
+  battle.seats[1].judgments.push({ card: { id: 'judgment', definition: 'standard-lebu', packId: 'standard' }, ruleId: 'standard-lebu' });
+  applyAction(battle, mode, registry, 'a', { type: 'play-card', turn: 1, cardId: sha.id, targetId: 'b' });
+  let choice = waitingChoice(battle)!.choice;
+  assert.equal(choice.kind, 'respond');
+  applyAction(battle, mode, registry, 'b', { type: 'choose', turn: 1, choiceId: choice.id, selection: 'pass' });
+  choice = waitingChoice(battle)!.choice;
+  assert.equal(choice.kind, 'trigger'); assert.equal(choice.playerId, 'a');
+  applyAction(battle, mode, registry, 'a', { type: 'choose', turn: 1, choiceId: choice.id, selection: 'accept' });
+  for (const count of [2, 1]) {
+    choice = waitingChoice(battle)!.choice;
+    assert.equal(choice.kind, 'zone-card'); assert.equal(choice.cardIds.length, count);
+    applyAction(battle, mode, registry, 'a', { type: 'choose', turn: 1, choiceId: choice.id, selection: 'card', cardId: choice.cardIds[0] });
+  }
+  assert.equal(battle.seats[1].hp, 4);
+  assert.equal(battle.seats[1].judgments[0].card.id, 'judgment');
+  assert.equal(battle.seats[1].hand.length, 0); assert.equal(battle.seats[1].equipment.weapon, null);
+});
+
+
+test('雌雄双股剑只对异性发动，目标可弃手牌或令使用者摸牌', () => {
+  for (const scenario of ['discard', 'draw', 'empty', 'decline', 'same', 'unknown'] as const) {
+    const mode = { ...duel, openingHand: 0, firstTurnDraw: 0, firstPlayer: () => 'a', result: () => null,
+      pool: { ...standardPool, entries: [{ id: 'standard-sha', defaultCount: 2 }, { id: 'standard-tao', defaultCount: 2 }] } };
+    const hero = { id: 'test-hero', label: '测试武将', maxHp: 4,
+      ...(scenario === 'same' ? { gender: 'male' as const } : scenario === 'unknown' ? {} : { gender: 'female' as const }) };
+    const local = { ...registry, heroes: new Map([...registry.heroes, [hero.id, hero]]) };
+    const battle = createBattle(mode, local, [{ id: 'a', nickname: 'a' }, { id: 'b', nickname: 'b' }],
+      { cardCounts: { 'standard-sha': 2, 'standard-tao': 2 } }, 0);
+    battle.seats[1].heroId = hero.id;
+    const sha = battle.deck.find(card => card.definition === 'standard-sha')!;
+    moveCard(battle, sha.id, { kind: 'hand', playerId: 'a' });
+    if (scenario !== 'empty') battle.seats[1].hand.push({ id: 'target-card', definition: 'standard-tao', packId: 'standard' });
+    battle.seats[0].equipment.weapon = { id: 'sword', definition: 'standard-cixiong', packId: 'standard' };
+    applyAction(battle, mode, local, 'a', { type: 'play-card', turn: 1, cardId: sha.id, targetId: 'b' });
+    const first = waitingChoice(battle)?.choice;
+    if (scenario === 'same' || scenario === 'unknown') {
+      assert.notEqual(first?.kind, 'trigger');
+      assert.equal(battle.seats[0].hand.length, 0);
+      continue;
+    }
+    assert.equal(first?.kind, 'trigger'); assert.equal(first?.playerId, 'a');
+    applyAction(battle, mode, local, 'a', { type: 'choose', turn: 1, choiceId: first!.id, selection: scenario === 'decline' ? 'pass' : 'accept' });
+    if (scenario === 'discard' || scenario === 'draw') {
+      const choice = waitingChoice(battle)!.choice;
+      assert.equal(choice.kind, 'discard'); assert.equal(choice.playerId, 'b'); assert.equal(choice.canPass, true);
+      applyAction(battle, mode, local, 'b', scenario === 'discard'
+        ? { type: 'choose', turn: 1, choiceId: choice.id, selection: 'cards', cardIds: ['target-card'] }
+        : { type: 'choose', turn: 1, choiceId: choice.id, selection: 'pass' });
+    }
+    assert.equal(battle.seats[0].hand.length, scenario === 'draw' || scenario === 'empty' ? 1 : 0, scenario);
+    assert.equal(battle.seats[1].hand.some(card => card.id === 'target-card'), scenario !== 'discard' && scenario !== 'empty', scenario);
+    assert.equal(battle.seats[1].hp, 3, '杀继续结算');
+  }
+});
+
+
+test('丈八蛇矛使用两张实体手牌作为杀，奸雄获得这两张实体牌', () => {
+  const mode = { ...duel, openingHand: 0, firstTurnDraw: 0, firstPlayer: () => 'a', result: () => null,
+    pool: { ...standardPool, entries: [{ id: 'standard-tao', defaultCount: 3 }, { id: 'standard-sha', defaultCount: 1 }] } };
+  const battle = createBattle(mode, registry, [{ id: 'a', nickname: 'a' }, { id: 'b', nickname: 'b' }],
+    { cardCounts: { 'standard-tao': 3, 'standard-sha': 1 } }, 0);
+  const materials = battle.deck.filter(card => card.definition === 'standard-tao').slice(0, 2);
+  for (const card of materials) moveCard(battle, card.id, { kind: 'hand', playerId: 'a' });
+  battle.seats[0].equipment.weapon = { id: 'spear', definition: 'standard-zhangba', packId: 'standard' };
+  battle.seats[1].heroId = 'standard-caocao';
+  battle.seats[1].skills.push({ id: 'standard-jianxiong', source: { kind: 'hero', id: 'standard-caocao' } });
+  applyAction(battle, mode, registry, 'a', { type: 'use-skill', turn: 1, skillId: 'standard-zhangba', materialIds: materials.map(card => card.id), targetId: 'b' });
+  const choice = waitingChoice(battle)!.choice;
+  assert.equal(choice.kind, 'trigger'); assert.equal(choice.playerId, 'b');
+  applyAction(battle, mode, registry, 'b', { type: 'choose', turn: 1, choiceId: choice.id, selection: 'accept' });
+  assert.deepEqual(battle.seats[1].hand.map(card => card.id).sort(), materials.map(card => card.id).sort());
+  assert.equal(battle.seats[1].hp, 3); assert.equal(battle.usage.attack, 1);
+});

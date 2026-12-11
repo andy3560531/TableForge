@@ -66,5 +66,5 @@ export function applicableHook(battle: Battle, registry: Registry, event: RuleEv
   if (!skillsInPlay(battle, registry, event.type === 'death' ? event.targetId : undefined).some(active => active.ownerId === ref.ownerId && sameSkill(active.instance, ref.instance))) {
     return null;
   }
-  return (hook.when?.(event, ref, battle) ?? true) ? hook : null;
+  return (hook.when?.(event, ref, battle, registry) ?? true) ? hook : null;
 }

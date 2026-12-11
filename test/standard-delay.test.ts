@@ -65,3 +65,54 @@ test('lightning deals sourceless damage on spade 2–9 and otherwise passes to t
     else assert.ok(battle.seats.some(seat => seat.id !== actor.id && seat.judgments.some(entry => entry.card.id === lightning.id)));
   }
 });
+
+import { enqueueEvents } from '../plugins/three-kingdoms-duel/engine/frames.ts';
+import { drain } from '../plugins/three-kingdoms-duel/engine/schedule.ts';
+import type { SkillDefinition } from '../plugins/three-kingdoms-duel/model.ts';
+
+test('闪电的无来源雷电伤害可被属性技能识别，伤害渠道仍是闪电实体牌', () => {
+  let observedSource: string | undefined = 'unset';
+  let observedOrigin: readonly string[] | undefined;
+  const resistance: SkillDefinition = { id: 'thunder-test', label: '雷电测试', hooks: [{
+    on: 'damage', timing: 'before', scope: 'target',
+    when(event) {
+      if (event.type !== 'damage' || event.nature !== 'thunder') return false;
+      observedSource = event.sourceId; observedOrigin = event.originMaterialIds;
+      return true;
+    },
+    run: () => ({ amountDelta: -1 }),
+  }] };
+  const local = { ...registry, skills: new Map([...registry.skills, [resistance.id, resistance]]) };
+  const battle = createBattle(mode, local, ['a', 'b', 'c'].map(id => ({ id, nickname: id })),
+    { cardCounts: Object.fromEntries(entries.map(entry => [entry.id, entry.defaultCount])) }, 0);
+  const target = battle.seats.find(seat => seat.id === 'b')!;
+  target.skills.push({ id: resistance.id, source: { kind: 'effect', id: 'test' } });
+  const lightning = battle.deck.find(card => card.poolEntryId === 'lightning')!;
+  moveCard(battle, lightning.id, { kind: 'judgment', playerId: target.id, ruleId: 'standard-shandian' });
+  top(battle, 'spade');
+  enqueueEvents(battle, [{ type: 'judge', targetId: target.id, ruleId: 'standard-shandian', delayedCardId: lightning.id }]);
+  drain(battle, mode, local);
+  assert.equal(target.hp, 2); assert.equal(observedSource, undefined); assert.deepEqual(observedOrigin, [lightning.id]);
+  assert.equal(battle.impact?.nature, 'thunder'); assert.equal(battle.impact?.sourceId, null);
+  assert.equal(battle.history.find(entry => entry.type === 'hp-lost' && entry.ids?.includes(target.id))?.nature, 'thunder');
+  assert.ok(battle.log.some(line => line.includes('受到 2 点雷电伤害')));
+});
+
+test('普通伤害默认 normal，其他属性能穿过响应与伤害结算', () => {
+  for (const nature of ['normal', 'fire', 'thunder'] as const) {
+    let observed = '';
+    const probe: SkillDefinition = { id: 'nature-test', label: '属性测试', hooks: [{
+      on: 'damage', timing: 'before', scope: 'target', when(event) { if (event.type === 'damage') observed = event.nature ?? ''; return false; }, run: () => ({}),
+    }] };
+    const local = { ...registry, skills: new Map([...registry.skills, [probe.id, probe]]) };
+    const battle = createBattle(mode, local, ['a', 'b', 'c'].map(id => ({ id, nickname: id })),
+      { cardCounts: Object.fromEntries(entries.map(entry => [entry.id, entry.defaultCount])) }, 0);
+    battle.seats[1].skills.push({ id: probe.id, source: { kind: 'effect', id: 'test' } });
+    enqueueEvents(battle, [{ type: 'respond-or-damage', sourceId: 'a', targetId: 'b', amount: 1,
+      label: '属性测试', window: 'sha', ...(nature === 'normal' ? {} : { nature }) }]);
+    drain(battle, mode, local);
+    assert.equal(observed, nature); assert.equal(battle.seats[1].hp, 3);
+    assert.equal(battle.history.find(entry => entry.type === 'hp-lost' && entry.ids?.includes('b'))?.nature, nature);
+    assert.equal(battle.impact?.nature, nature === 'normal' ? undefined : nature);
+  }
+});

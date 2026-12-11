@@ -24,8 +24,10 @@ export function enqueueEvents(battle: Battle, events: readonly RuleEvent[], pare
   const inheritedLogGroup = logGroup ?? (parent?.kind === 'event' ? parent.skillLogGroup : undefined);
   // The rightmost entry runs first, so sibling effects are pushed in reverse.
   for (let index = events.length - 1; index >= 0; index--) {
+    const event = events[index];
     battle.frames.push({
-      kind: 'event', id: 'event-' + battle.nextId++, parentId, event: events[index],
+      kind: 'event', id: 'event-' + battle.nextId++, parentId,
+      event: event.type === 'damage' ? { ...event, nature: event.nature ?? 'normal' } : event,
       step: 'before', cancelled: false, ...(inherited ? { skillCause: inherited } : {}),
       ...(inheritedLogGroup ? { skillLogGroup: inheritedLogGroup } : {}),
     });

@@ -43,7 +43,7 @@ export const standardJudgments: JudgmentRule[] = [
     isEffective: lightningEffective,
     describeResult: card => `判定结果：${judgmentSuit(card)}${judgmentRank(card)}，${lightningEffective(card) ? '结算3点雷电伤害' : '不造成雷电伤害'}`,
     resolve: (card, targetId, battle, delayedCardId) => lightningEffective(card)
-      ? [{ type: 'damage', targetId, amount: 3, label: '闪电' }]
+      ? [{ type: 'damage', targetId, amount: 3, label: '闪电', nature: 'thunder' }]
       : delayedCardId ? passLightning(targetId, delayedCardId, battle) : [],
     onCounter: (targetId, cardId, battle) => passLightning(targetId, cardId, battle),
   },
