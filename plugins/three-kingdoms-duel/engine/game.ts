@@ -17,7 +17,7 @@ export function createBattle(
   seed = crypto.getRandomValues(new Uint32Array(1))[0],
   presentJudgments = false,
 ): Battle {
-  const heroPoolIds = options.heroPackIds ? heroIdsForPacks(options.heroPackIds, registry) : undefined;
+  const heroPoolIds = options.heroPackIds ? heroIdsForPacks(options.heroPackIds, registry, options.heroPackYears) : undefined;
   const initialHero = heroPoolIds ? registry.heroes.get(heroPoolIds[0]) : undefined;
   const seats = mode.setup(players, registry, initialHero);
   if (seats.length === 0 || new Set(seats.map(seat => seat.id)).size !== seats.length || !mode.phases.includes('play')) {

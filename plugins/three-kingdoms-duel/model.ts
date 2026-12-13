@@ -56,7 +56,10 @@ export type CardSource = {
   packName: string;
   reference?: { project: string; cardId: string; revision?: string };
 };
-export type CardPoolOptions = { cardCounts: Record<string, number>; cardPackIds?: string[]; heroPackIds?: string[]; debugMode?: boolean };
+/** 不限制的武将包无需列入年份筛选；null 表示未标注发行年份。 */
+export type HeroReleaseYear = number | null;
+export type HeroPackYears = Record<string, HeroReleaseYear[]>;
+export type CardPoolOptions = { cardCounts: Record<string, number>; cardPackIds?: string[]; heroPackIds?: string[]; heroPackYears?: HeroPackYears; debugMode?: boolean };
 export type CardPoolEntry = {
   id: string;
   defaultCount: number;

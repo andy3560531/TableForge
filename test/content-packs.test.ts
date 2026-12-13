@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Json } from '../packages/protocol/index.ts';
-import { cardPacks, heroPacks, cardPoolForPacks, defaultPackOptions, validatePackOptions } from '../plugins/three-kingdoms-duel/content-packs.ts';
+import { cardPacks, heroPacks, cardPoolForPacks, defaultPackOptions, heroPackYearGroups, validatePackOptions } from '../plugins/three-kingdoms-duel/content-packs.ts';
 import { defaultPool } from '../plugins/three-kingdoms-duel/cards/pool.ts';
 import { applyAction, createBattle, heroOptions } from '../plugins/three-kingdoms-duel/engine/game.ts';
 import { duel } from '../plugins/three-kingdoms-duel/modes/duel.ts';
@@ -115,4 +115,58 @@ test('身份局牌池不足以发起始手牌时拒绝开局', () => {
   assert.throws(() => createBattle(identity, registry, eight, sample, 1), /只有 30 张.*至少需要 32 张/);
   const mixed = validatePackOptions(identity, registry, { cardPackIds: ['standard', 'example'], heroPackIds: ['example'] });
   assert.ok(createBattle(identity, registry, eight, mixed, 1).heroSelection);
+});
+
+test('按发行年份筛选武将包，结果用于开局与选将，并兼容未标注年份', () => {
+  const heroes = new Map(registry.heroes);
+  const caocao = heroes.get('standard-caocao')!;
+  const diaochan = heroes.get('standard-diaochan')!;
+  const { releaseYear: _year, ...unknownYear } = diaochan;
+  heroes.set(caocao.id, { ...caocao, releaseYear: 2013 });
+  heroes.set(diaochan.id, unknownYear);
+  const catalog = { ...registry, heroes };
+  const groups = heroPackYearGroups('standard', catalog);
+  assert.deepEqual(groups.map(group => group.year), [2008, 2013, null]);
+  assert.deepEqual(groups.find(group => group.year === 2013)!.heroes.map(hero => hero.id), [caocao.id]);
+  assert.deepEqual(groups.find(group => group.year === null)!.heroes.map(hero => hero.id), [diaochan.id]);
+
+  const options = validatePackOptions(identity, catalog, { cardPackIds: ['standard'], heroPackIds: ['standard', 'example'],
+    heroPackYears: { standard: [2013, null], example: [null] } });
+  assert.deepEqual(options.heroPackYears, { standard: [2013, null], example: [null] });
+  const battle = createBattle(identity, catalog, players.slice(0, 4), options, 6);
+  assert.deepEqual(new Set(battle.heroPoolIds), new Set([caocao.id, diaochan.id, 'frontier-captain']));
+  assert.deepEqual(new Set(heroOptions(battle, catalog).map(hero => hero.id)), new Set(battle.heroPoolIds));
+  assert.throws(() => applyAction(battle, identity, catalog, battle.heroSelection!.pendingIds[0],
+    { type: 'choose-hero', turn: 1, heroId: 'standard-luxun' }), /不可选择/);
+  while (battle.heroSelection) {
+    const chooser = battle.heroSelection.pendingIds[0];
+    applyAction(battle, identity, catalog, chooser, { type: 'choose-hero', turn: 1, heroId: heroOptions(battle, catalog)[0].id });
+  }
+  assert.ok(battle.seats.every(seat => [caocao.id, diaochan.id, 'frontier-captain'].includes(seat.heroId)));
+});
+
+test('整包自动包含后续年份，明确勾选的年份在新增武将后仍保持原范围', () => {
+  const full = validatePackOptions(identity, registry, { cardPackIds: ['standard'], heroPackIds: ['standard'] });
+  const filtered = validatePackOptions(identity, registry, { cardPackIds: ['standard'], heroPackIds: ['standard'], heroPackYears: { standard: [2008] } });
+  assert.equal(full.heroPackYears, undefined);
+  assert.deepEqual(filtered.heroPackYears, { standard: [2008] });
+  const heroes = new Map(registry.heroes);
+  heroes.set('standard-caocao', { ...heroes.get('standard-caocao')!, releaseYear: 2013 });
+  const updated = { ...registry, heroes };
+  assert.ok(createBattle(identity, updated, players.slice(0, 4), full, 7).heroPoolIds!.includes('standard-caocao'));
+  assert.ok(!createBattle(identity, updated, players.slice(0, 4), filtered, 7).heroPoolIds!.includes('standard-caocao'));
+});
+
+test('服务端拒绝未知、重复、空的年份以及未选武将包的年份', () => {
+  const invalid: Json[] = [
+    { standard: [] }, { standard: [2008, 2008] }, { standard: ['2008'] },
+    { standard: [2013] }, { standard: [null] }, { example: [null] },
+    { unknown: [2008] }, { standard: 2008 }, [], null,
+  ];
+  for (const heroPackYears of invalid) {
+    assert.throws(() => validatePackOptions(identity, registry,
+      { cardPackIds: ['standard'], heroPackIds: ['standard'], heroPackYears }));
+  }
+  assert.equal(validatePackOptions(identity, registry,
+    { cardPackIds: ['standard'], heroPackIds: ['standard'], heroPackYears: {} }).heroPackYears, undefined);
 });

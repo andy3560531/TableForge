@@ -1,5 +1,5 @@
 import type { Json } from '../../packages/protocol/index.ts';
-import type { CardPoolOptions, CardPoolRules, ModeDefinition, Registry } from './model.ts';
+import type { CardPoolOptions, CardPoolRules, Hero, HeroPackYears, HeroReleaseYear, ModeDefinition, Registry } from './model.ts';
 import { defaultPool, validatePool } from './cards/pool.ts';
 import { standardPool } from './cards/standard-pool.ts';
 import { examplePool } from './cards/example-pool.ts';
@@ -34,16 +34,47 @@ export function cardPoolForPacks(mode: ModeDefinition, ids: readonly string[]): 
   return { ...mode.pool, entries, maxCards: Math.max(mode.pool.maxCards, total) };
 }
 
-export function heroIdsForPacks(ids: readonly string[], registry: Registry): string[] {
-  const heroes = [...new Set(ids.flatMap(id => {
-    const pack = heroPacks.find(item => item.id === id);
-    if (!pack) throw new Error('未知武将包：' + id);
-    return [...pack.heroIds];
-  }))];
-  if (!heroes.length || heroes.some(id => !registry.heroes.has(id) ||
-      (registry.heroes.get(id)!.defaultSkillIds ?? []).some(skillId => !registry.skills.has(skillId)))) {
-    throw new Error('武将包包含未注册的武将或技能');
+/** 同一个武将包可包含多个发行年份，缺失年份单独分组。 */
+export function heroPackYearGroups(id: string, registry: Registry): { year: HeroReleaseYear; heroes: Hero[] }[] {
+  const pack = heroPacks.find(item => item.id === id);
+  if (!pack) throw new Error('未知武将包：' + id);
+  const groups = new Map<HeroReleaseYear, Hero[]>();
+  for (const heroId of pack.heroIds) {
+    const hero = registry.heroes.get(heroId);
+    if (!hero || (hero.defaultSkillIds ?? []).some(skillId => !registry.skills.has(skillId))) throw new Error('武将包包含未注册的武将或技能');
+    const year = hero.releaseYear ?? null;
+    const heroes = groups.get(year) ?? [];
+    heroes.push(hero); groups.set(year, heroes);
   }
+  return [...groups].map(([year, heroes]) => ({ year, heroes })).sort((a, b) =>
+    a.year === null ? (b.year === null ? 0 : 1) : b.year === null ? -1 : a.year - b.year);
+}
+
+function validateHeroPackYears(value: unknown, ids: readonly string[], registry: Registry): HeroPackYears | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('武将包年份配置格式无效');
+  const selected: HeroPackYears = {};
+  for (const [packId, years] of Object.entries(value)) {
+    if (!ids.includes(packId) || !Array.isArray(years) || years.length === 0 ||
+        years.some(year => year !== null && (typeof year !== 'number' || !Number.isSafeInteger(year))) || new Set(years).size !== years.length) {
+      throw new Error('请选择有效的武将包发行年份，且不能重复');
+    }
+    const available = heroPackYearGroups(packId, registry).map(group => group.year);
+    if (years.some(year => !available.includes(year))) throw new Error('武将包发行年份不存在');
+    selected[packId] = [...years] as HeroReleaseYear[];
+  }
+  return Object.keys(selected).length ? selected : undefined;
+}
+
+export function heroIdsForPacks(ids: readonly string[], registry: Registry, years?: HeroPackYears): string[] {
+  const filters = validateHeroPackYears(years, ids, registry);
+  const heroes = [...new Set(ids.flatMap(id => {
+    const groups = heroPackYearGroups(id, registry);
+    const allowed = filters?.[id];
+    const selected = new Set(groups.filter(group => !allowed || allowed.includes(group.year)).flatMap(group => group.heroes.map(hero => hero.id)));
+    return heroPacks.find(pack => pack.id === id)!.heroIds.filter(heroId => selected.has(heroId));
+  }))];
+  if (!heroes.length) throw new Error('至少需要选择一名武将');
   return heroes;
 }
 
@@ -61,14 +92,15 @@ export function validatePackOptions(mode: ModeDefinition, registry: Registry, va
     return defaults;
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('牌包配置格式无效');
-  const allowed = new Set(['cardCounts', 'cardPackIds', 'heroPackIds', 'debugMode']);
+  const allowed = new Set(['cardCounts', 'cardPackIds', 'heroPackIds', 'heroPackYears', 'debugMode']);
   if (Object.keys(value).some(key => !allowed.has(key)) || (value.debugMode !== undefined && typeof value.debugMode !== 'boolean')) throw new Error('牌包配置格式无效');
-  if (value.cardPackIds === undefined && value.heroPackIds === undefined && value.cardCounts !== undefined) return validatePool(mode.pool, registry, value);
+  if (value.cardPackIds === undefined && value.heroPackIds === undefined && value.heroPackYears === undefined && value.cardCounts !== undefined) return validatePool(mode.pool, registry, value);
   const cardPackIds = selectedIds(value.cardPackIds, cardPacks, mode.defaultCardPackIds ?? ['example'], '手牌包');
   const heroPackIds = selectedIds(value.heroPackIds, heroPacks, mode.defaultHeroPackIds ?? ['example'], '武将包');
-  heroIdsForPacks(heroPackIds, registry);
+  const heroPackYears = validateHeroPackYears(value.heroPackYears, heroPackIds, registry);
+  heroIdsForPacks(heroPackIds, registry, heroPackYears);
   const pool = cardPoolForPacks(mode, cardPackIds);
   const counts = defaultPool(pool).cardCounts;
   const checked = validatePool(pool, registry, { cardCounts: value.cardCounts ?? counts, debugMode: value.debugMode ?? true });
-  return { ...checked, cardPackIds, heroPackIds };
+  return { ...checked, cardPackIds, heroPackIds, ...(heroPackYears ? { heroPackYears } : {}) };
 }

@@ -1,6 +1,7 @@
 import type { GameRoom, GameRoomProps } from '../../packages/protocol/index.ts';
-import type { BattleView, CardPoolOptions } from './model.ts';
-import { cardPacks, heroPacks, defaultPackOptions } from './content-packs.ts';
+import type { BattleView, CardPoolOptions, HeroReleaseYear } from './model.ts';
+import { cardPacks, heroPacks, heroPackYearGroups, defaultPackOptions } from './content-packs.ts';
+import { registry } from './registry.ts';
 import { getMode } from './modes/index.ts';
 import { createBattleTable } from './battle-table.ts';
 import { roomStyle } from './room-style.ts';
@@ -26,7 +27,7 @@ function appendLabel(parent: HTMLElement, text: string, input: HTMLElement) {
   parent.append(label);
 }
 
-function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string, CardPoolOptions>) {
+function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string, CardPoolOptions>, heroViews: Map<string, string>) {
   const { room, game, player, connected, controls } = props;
   const host = player.id === room.hostId;
   const member = room.members.find(member => member.id === player.id)!;
@@ -36,7 +37,12 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
   const selectedCards = activePool.cardPackIds ?? modeRules.defaultCardPackIds ?? ['example'];
   const selectedHeroes = activePool.heroPackIds ?? (modeRules.chooseHeroes ? heroPacks.map(pack => pack.id) : modeRules.defaultHeroPackIds ?? ['example']);
   const names = (ids: readonly string[], packs: readonly { id: string; label: string }[]) => ids.map(id => packs.find(pack => pack.id === id)?.label ?? id).join('、');
-  const packSummary = element('p', `手牌包：${names(selectedCards, cardPacks)}；武将包：${names(selectedHeroes, heroPacks)}`);
+  const heroSummary = selectedHeroes.map(id => {
+    const name = heroPacks.find(pack => pack.id === id)?.label ?? id;
+    const years = activePool.heroPackYears?.[id];
+    return years ? `${name}（${years.map(year => year === null ? '未标注年份' : `${year} 年`).join('、')}）` : name;
+  }).join('、');
+  const packSummary = element('p', `手牌包：${names(selectedCards, cardPacks)}；武将包：${heroSummary}`);
   packSummary.className = 'room-pack-summary';
   body.append(packSummary);
   const totalCards = Object.values(activePool.cardCounts).reduce((total, count) => total + count, 0);
@@ -111,7 +117,7 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
     function populateEditor() {
       const pending = draft(select.value);
       editor.replaceChildren();
-      const cardGroup = element('fieldset'); cardGroup.className = 'pack-group'; cardGroup.append(element('legend', '手牌包'));
+      const cardGroup = element('fieldset'); cardGroup.className = 'pack-group pack-card-group'; cardGroup.append(element('legend', '手牌包'));
       const exampleNotice = element('p', '示例牌沿用原有定义，没有花色和点数；与标准牌混用时，判定会按无花色处理。');
       exampleNotice.className = 'pack-notice';
       const updateExampleNotice = () => { exampleNotice.hidden = !pending.cardPackIds!.includes('example') || !pending.cardPackIds!.includes('standard'); };
@@ -136,18 +142,103 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
         label.append(input, text); cardGroup.append(label);
       }
       cardGroup.append(exampleNotice);
-      const heroGroup = element('fieldset'); heroGroup.className = 'pack-group'; heroGroup.append(element('legend', '武将包'));
-      for (const pack of heroPacks) {
-        const input = element('input'); input.type = 'checkbox'; input.dataset.heroPack = pack.id;
-        input.checked = pending.heroPackIds!.includes(pack.id);
-        input.onchange = () => {
-          const selected = pending.heroPackIds!;
-          pending.heroPackIds = input.checked ? [...selected.filter(id => id !== pack.id), pack.id] : selected.filter(id => id !== pack.id);
-          error.hidden = true;
-        };
-        const label = element('label'); label.className = 'pack-option';
-        label.append(input, element('span', `${pack.label}（${pack.heroIds.length} 名武将）`)); heroGroup.append(label);
+      const heroGroup = element('fieldset'); heroGroup.className = 'pack-group pack-hero-group'; heroGroup.append(element('legend', '武将包'));
+      const hint = element('p', '左侧选择武将包，右侧可以按发行年份选择。选择整包会包含以后新增的年份。');
+      hint.className = 'pack-hero-hint'; heroGroup.append(hint);
+      const browser = element('div'); browser.className = 'pack-hero-browser';
+      const nav = element('div'); nav.className = 'pack-hero-nav'; nav.setAttribute('aria-label', '武将包');
+      const detail = element('div'); detail.className = 'pack-hero-detail';
+      browser.append(nav, detail); heroGroup.append(browser);
+      const groups = new Map<string, ReturnType<typeof heroPackYearGroups>>(heroPacks.map(pack => [pack.id, heroPackYearGroups(pack.id, registry)]));
+      const rows = new Map<string, { checkbox: HTMLInputElement; tab: HTMLButtonElement; count: HTMLElement }>();
+      let displayedPack = heroViews.get(select.value) ?? pending.heroPackIds![0] ?? heroPacks[0].id;
+      if (!groups.has(displayedPack)) displayedPack = heroPacks[0].id;
+      let yearInputs: { year: HeroReleaseYear; checkbox: HTMLInputElement }[] = [];
+      let detailStatus: HTMLElement;
+      let selectAll: HTMLButtonElement;
+      function yearsFor(id: string): HeroReleaseYear[] {
+        if (!pending.heroPackIds!.includes(id)) return [];
+        return pending.heroPackYears?.[id] ?? groups.get(id)!.map(group => group.year);
       }
+      function removeFilter(id: string) {
+        if (!pending.heroPackYears) return;
+        delete pending.heroPackYears[id];
+        if (!Object.keys(pending.heroPackYears).length) delete pending.heroPackYears;
+      }
+      function setPack(id: string, checked: boolean) {
+        if (checked && !pending.heroPackIds!.includes(id)) pending.heroPackIds!.push(id);
+        if (!checked) pending.heroPackIds = pending.heroPackIds!.filter(selected => selected !== id);
+        removeFilter(id);
+        error.hidden = true;
+      }
+      function setYear(id: string, year: HeroReleaseYear, checked: boolean) {
+        const current = yearsFor(id);
+        const next = checked ? [...current.filter(value => value !== year), year] : current.filter(value => value !== year);
+        if (!next.length) { setPack(id, false); return; }
+        if (!pending.heroPackIds!.includes(id)) pending.heroPackIds!.push(id);
+        const ordered = groups.get(id)!.map(group => group.year).filter(value => next.includes(value));
+        (pending.heroPackYears ??= {})[id] = ordered;
+        error.hidden = true;
+      }
+      function syncHeroSelector() {
+        for (const pack of heroPacks) {
+          const row = rows.get(pack.id)!;
+          const packGroups = groups.get(pack.id)!;
+          const selectedYears = yearsFor(pack.id);
+          const count = packGroups.filter(group => selectedYears.includes(group.year)).reduce((sum, group) => sum + group.heroes.length, 0);
+          row.checkbox.checked = count === pack.heroIds.length && count > 0;
+          row.checkbox.indeterminate = count > 0 && count < pack.heroIds.length;
+          row.tab.setAttribute('aria-pressed', String(displayedPack === pack.id));
+          row.tab.classList.toggle('active', displayedPack === pack.id);
+          row.count.textContent = `已选 ${count} / ${pack.heroIds.length} 名`;
+        }
+        const selectedYears = yearsFor(displayedPack);
+        const allGroups = groups.get(displayedPack)!;
+        const fullPack = pending.heroPackIds!.includes(displayedPack) && !pending.heroPackYears?.[displayedPack];
+        detailStatus.textContent = fullPack ? '已选择整包，包含后续新增年份' : `按年份选择：${selectedYears.length} / ${allGroups.length} 组`;
+        selectAll.disabled = fullPack;
+        for (const input of yearInputs) input.checkbox.checked = selectedYears.includes(input.year);
+      }
+      function showPack(id: string) {
+        displayedPack = id; heroViews.set(select.value, id);
+        const pack = heroPacks.find(item => item.id === id)!;
+        const heading = element('div'); heading.className = 'pack-hero-detail-heading';
+        const title = element('div');
+        const headingName = element('strong', pack.label);
+        detailStatus = element('p'); detailStatus.className = 'pack-hero-status';
+        title.append(headingName, detailStatus);
+        selectAll = button('选择整包', () => { setPack(id, true); syncHeroSelector(); });
+        selectAll.className = 'pack-hero-select-all';
+        heading.append(title, selectAll);
+        const list = element('div'); list.className = 'pack-year-list';
+        yearInputs = [];
+        for (const group of groups.get(id)!) {
+          const section = element('section'); section.className = 'pack-year';
+          const label = element('label'); label.className = 'pack-option pack-year-toggle';
+          const checkbox = element('input'); checkbox.type = 'checkbox'; checkbox.dataset.heroPackYear = id;
+          checkbox.dataset.year = group.year === null ? 'unknown' : String(group.year);
+          const yearLabel = group.year === null ? '未标注年份' : `${group.year} 年`;
+          checkbox.setAttribute('aria-label', `选择${pack.label}的${yearLabel}`);
+          checkbox.onchange = () => { setYear(id, group.year, checkbox.checked); syncHeroSelector(); };
+          label.append(checkbox, element('strong', yearLabel), element('span', `${group.heroes.length} 名武将`));
+          const heroes = element('ul'); heroes.className = 'pack-hero-names';
+          for (const hero of group.heroes) heroes.append(element('li', hero.label));
+          section.append(label, heroes); list.append(section);
+          yearInputs.push({ year: group.year, checkbox });
+        }
+        detail.replaceChildren(heading, list);
+        syncHeroSelector();
+      }
+      for (const pack of heroPacks) {
+        const row = element('div'); row.className = 'pack-hero-row';
+        const checkbox = element('input'); checkbox.type = 'checkbox'; checkbox.dataset.heroPack = pack.id;
+        checkbox.setAttribute('aria-label', `选择${pack.label}整包`);
+        checkbox.onchange = () => { setPack(pack.id, checkbox.checked); syncHeroSelector(); };
+        const tab = button('', () => showPack(pack.id)); tab.className = 'pack-hero-tab'; tab.dataset.heroPackView = pack.id;
+        const count = element('small'); tab.append(element('strong', pack.label), count);
+        row.append(checkbox, tab); nav.append(row); rows.set(pack.id, { checkbox, tab, count });
+      }
+      showPack(displayedPack);
       editor.append(cardGroup, heroGroup, error);
     }
     select.onchange = populateEditor;
@@ -211,6 +302,7 @@ export const mountRoom: GameRoom = target => {
   let uiFont: FontFace | null = null;
   let uiFontUrl = '';
   const drafts = new Map<string, CardPoolOptions>();
+  const heroViews = new Map<string, string>();
   const musicAudio = new Audio();
   let voiceAsset: GameRoomProps['asset'] | null = null;
   let voiceMatch: string | null = null;
@@ -344,7 +436,7 @@ export const mountRoom: GameRoom = target => {
         notice.setAttribute('role', 'status');
         content.append(notice);
       }
-      waitingRoom(content, props, drafts);
+      waitingRoom(content, props, drafts, heroViews);
       const current = room.lastResult;
       if (current) content.prepend(table.render(props, current as BattleView));
       else table.reset();

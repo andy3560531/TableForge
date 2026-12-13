@@ -99,3 +99,84 @@ test('起始牌不足时房间提示并禁用开局，补充牌包后可开局',
     assert.equal(start().disabled, false);
   } finally { cleanup(); }
 });
+
+test('武将包左侧切换，右侧按年份展示武将，可独立选择与保存多个年份', () => {
+  const heroes = registry.heroes as Map<string, NonNullable<ReturnType<typeof registry.heroes.get>>>;
+  const originalCao = heroes.get('standard-caocao')!;
+  const originalDiao = heroes.get('standard-diaochan')!;
+  const { releaseYear: _year, ...unknownDiao } = originalDiao;
+  heroes.set(originalCao.id, { ...originalCao, releaseYear: 2013 });
+  heroes.set(originalDiao.id, unknownDiao);
+  const { dom, root, props, settings, room, cleanup } = setup();
+  try {
+    const checkbox = (selector: string) => root.querySelector<HTMLInputElement>(selector)!;
+    const change = (input: HTMLInputElement, checked: boolean) => { input.checked = checked; input.dispatchEvent(new dom.window.Event('change')); };
+    const view = (pack: string) => root.querySelector<HTMLButtonElement>(`[data-hero-pack-view="${pack}"]`)!.click();
+    const year = (value: string) => checkbox(`[data-hero-pack-year="standard"][data-year="${value}"]`);
+    const form = root.querySelector<HTMLFormElement>('details.room-options form')!;
+    view('standard');
+    assert.match(root.querySelector('.pack-hero-detail')!.textContent!, /2008 年/);
+    assert.match(root.querySelector('.pack-hero-detail')!.textContent!, /2013 年/);
+    assert.match(root.querySelector('.pack-hero-detail')!.textContent!, /未标注年份/);
+    assert.match(root.querySelector('.pack-hero-detail')!.textContent!, /曹操/);
+    assert.match(root.querySelector('.pack-hero-detail')!.textContent!, /貂蝉/);
+    assert.equal(year('2008').checked, false);
+    change(year('2008'), true);
+    change(year('2013'), true);
+    assert.equal(checkbox('[data-hero-pack="standard"]').indeterminate, true);
+    assert.equal(year('unknown').checked, false);
+    assert.match(root.querySelector('.pack-hero-status')!.textContent!, /2 \/ 3/);
+
+    const mode = form.querySelector('select')!;
+    mode.value = 'identity'; mode.dispatchEvent(new dom.window.Event('change'));
+    mode.value = 'duel'; mode.dispatchEvent(new dom.window.Event('change'));
+    assert.equal(year('2008').checked, true);
+    assert.equal(year('2013').checked, true);
+    assert.equal(year('unknown').checked, false);
+    form.dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
+    const saved = settings[0].gameOptions as { heroPackIds: string[]; heroPackYears: Record<string, (number | null)[]> };
+    assert.deepEqual(new Set(saved.heroPackIds), new Set(['example', 'standard']));
+    assert.deepEqual(saved.heroPackYears, { standard: [2008, 2013] });
+    props.room.gameOptions = validatePackOptions(duel, registry, settings[0].gameOptions);
+    room.update(props);
+    assert.match(root.querySelector('.room-pack-summary')!.textContent!, /标准武将包（2008 年、2013 年）/);
+    assert.equal(year('unknown').checked, false);
+
+    change(year('2008'), false);
+    change(year('unknown'), true);
+    // 保存后界面重新渲染，提交应使用新表单。
+    root.querySelector<HTMLFormElement>('details.room-options form')!.dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
+    assert.deepEqual((settings.at(-1)!.gameOptions as { heroPackYears: unknown }).heroPackYears, { standard: [2013, null] });
+    root.querySelector<HTMLButtonElement>('.pack-hero-select-all')!.click();
+    assert.equal(checkbox('[data-hero-pack="standard"]').checked, true);
+    assert.equal(checkbox('[data-hero-pack="standard"]').indeterminate, false);
+    assert.match(root.querySelector('.pack-hero-status')!.textContent!, /后续新增年份/);
+    root.querySelector<HTMLFormElement>('details.room-options form')!.dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
+    assert.equal((settings.at(-1)!.gameOptions as { heroPackYears?: unknown }).heroPackYears, undefined);
+    change(checkbox('[data-hero-pack="standard"]'), false);
+    assert.equal(year('2013').checked, false);
+    assert.equal(year('unknown').checked, false);
+    view('example');
+    assert.match(root.querySelector('.pack-hero-detail')!.textContent!, /未标注年份/);
+    assert.match(root.querySelector('.pack-hero-detail')!.textContent!, /烽台校尉/);
+  } finally {
+    cleanup(); heroes.set(originalCao.id, originalCao); heroes.set(originalDiao.id, originalDiao);
+  }
+});
+
+test('取消全部武将后不能保存，可从未选武将包的年份重新选择', () => {
+  const { dom, root, settings, cleanup } = setup();
+  try {
+    const pack = root.querySelector<HTMLInputElement>('[data-hero-pack="example"]')!;
+    pack.checked = false; pack.dispatchEvent(new dom.window.Event('change'));
+    const form = root.querySelector<HTMLFormElement>('details.room-options form')!;
+    form.dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
+    assert.equal(settings.length, 0);
+    assert.match(root.querySelector('[role="alert"]')!.textContent!, /至少选择/);
+    const year = root.querySelector<HTMLInputElement>('[data-hero-pack-year="example"][data-year="unknown"]')!;
+    year.checked = true; year.dispatchEvent(new dom.window.Event('change'));
+    form.dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
+    assert.deepEqual((settings[0].gameOptions as { heroPackYears: unknown }).heroPackYears, { example: [null] });
+    assert.equal(pack.checked, true);
+  } finally { cleanup(); }
+});
