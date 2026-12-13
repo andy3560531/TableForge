@@ -14,10 +14,11 @@ export function startJudgmentPresentation(battle: Battle, eventId: string, playe
   if (battle.judgmentPresentation) (battle.judgmentPresentationStack ??= []).push(battle.judgmentPresentation);
   battle.judgmentPresentation = { eventId, playerId, ...(card ? { delayed: { ...card } } : {}), stage: card ? 'enter' : 'waiting' };
 }
-export function revealJudgmentPresentation(battle: Battle, eventId: string, card: Card, resultText: string) {
+export function revealJudgmentPresentation(battle: Battle, eventId: string, card: Card, resultText: string, replacedBy?: string) {
   const current = battle.judgmentPresentation;
   if (current?.eventId !== eventId) return;
   current.revealed = { ...card };
+  if (replacedBy) current.replacedBy = replacedBy; else delete current.replacedBy;
   current.resultText = resultText;
   current.stage = 'reveal';
 }

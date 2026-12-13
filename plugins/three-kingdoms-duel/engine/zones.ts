@@ -1,5 +1,5 @@
 import type { Player } from '../../../packages/protocol/index.ts';
-import type { Battle, Card, CardZone, Hero, Seat } from '../model.ts';
+import type { Battle, Card, CardLoss, CardZone, Hero, Seat } from '../model.ts';
 
 export function seatOf(battle: Battle, id: string): Seat {
   const seat = battle.seats.find(seat => seat.id === id);
@@ -37,13 +37,16 @@ export function cardZoneOf(battle: Battle, id: string): CardZone | null {
   for (const kind of ['deck', 'discard', 'processing'] as const) {
     if (battle[kind].some(card => card.id === id)) return { kind };
   }
+  for (const [pileId, pile] of Object.entries(battle.privatePiles ?? {})) {
+    if (pile.cards.some(card => card.id === id)) return { kind: 'private', playerId: pile.ownerId, pileId };
+  }
   for (const seat of battle.seats) {
     if (seat.hand.some(card => card.id === id)) return { kind: 'hand', playerId: seat.id };
     for (const slot of Object.keys(seat.equipment) as (keyof Seat['equipment'])[]) {
       if (seat.equipment[slot]?.id === id) return { kind: 'equipment', playerId: seat.id, slot };
     }
     const judgment = seat.judgments.find(entry => entry.card.id === id);
-    if (judgment) return { kind: 'judgment', playerId: seat.id, ruleId: judgment.ruleId };
+    if (judgment) return { kind: 'judgment', playerId: seat.id, ruleId: judgment.ruleId, ...(judgment.definitionId ? { definitionId: judgment.definitionId } : {}) };
   }
   return null;
 }
@@ -51,9 +54,15 @@ export function cardZoneOf(battle: Battle, id: string): CardZone | null {
 export function moveCard(battle: Battle, id: string, to: CardZone): Card {
   const owner = 'playerId' in to ? seatOf(battle, to.playerId) : null;
   if (to.kind === 'equipment' && owner!.equipment[to.slot]) throw new Error('装备槽已占用');
+  if (to.kind === 'private' && battle.privatePiles?.[to.pileId]?.ownerId !== to.playerId) throw new Error('私密牌区不存在');
   const from = cardZoneOf(battle, id);
+  if (to.kind === 'judgment' && !to.definitionId && from?.kind === 'judgment' && from.definitionId) to = { ...to, definitionId: from.definitionId };
   const processingCard = to.kind === 'discard' ? battle.processing.find(card => card.id === id) : undefined;
   let card = takeFrom(battle.deck, id) ?? takeFrom(battle.discard, id) ?? takeFrom(battle.processing, id);
+  if (!card) for (const pile of Object.values(battle.privatePiles ?? {})) {
+    card = takeFrom(pile.cards, id);
+    if (card) break;
+  }
   for (const seat of battle.seats) {
     if (card) break;
     card = takeFrom(seat.hand, id);
@@ -71,7 +80,7 @@ export function moveCard(battle: Battle, id: string, to: CardZone): Card {
   }
   if (!card) throw new Error('牌不在对局中');
   if (from && ((from.kind === 'processing' && (to.kind === 'equipment' || to.kind === 'judgment' || to.kind === 'hand')) ||
-      (to.kind === 'hand' && (from.kind === 'deck' || from.kind === 'equipment' || from.kind === 'judgment' ||
+      (to.kind === 'hand' && (from.kind === 'deck' || from.kind === 'private' || from.kind === 'equipment' || from.kind === 'judgment' ||
         (from.kind === 'hand' && from.playerId !== to.playerId))))) {
     const flights = battle.zoneFlights ??= [];
     flights.push({ seq: battle.zoneFlightSeq = (battle.zoneFlightSeq ?? 0) + 1, card: { ...card }, from: { ...from }, to: { ...to } });
@@ -85,9 +94,27 @@ export function moveCard(battle: Battle, id: string, to: CardZone): Card {
   switch (to.kind) {
     case 'hand': owner!.hand.push(card); break;
     case 'equipment': owner!.equipment[to.slot] = card; break;
-    case 'judgment': owner!.judgments.push({ card, ruleId: to.ruleId }); break;
+    case 'judgment': {
+      const definitionId = to.definitionId ?? (from?.kind === 'judgment' ? from.definitionId : undefined);
+      owner!.judgments.push({ card, ruleId: to.ruleId, ...(definitionId ? { definitionId } : {}) });
+      break;
+    }
+    case 'private': battle.privatePiles![to.pileId].cards.push(card); break;
     default: battle[to.kind].push(card);
   }
+  return card;
+}
+
+/** 只记录真正离开手牌区或装备区的实体牌；同一批移动按原持有者合并。 */
+export function moveCardWithLoss(battle: Battle, id: string, to: CardZone, losses: CardLoss[]): Card {
+  const from = cardZoneOf(battle, id);
+  const card = moveCard(battle, id, to);
+  if (!from || (from.kind !== 'hand' && from.kind !== 'equipment')) return card;
+  if (from.kind === 'hand' && to.kind === 'hand' && from.playerId === to.playerId) return card;
+  if (from.kind === 'equipment' && to.kind === 'equipment' && from.playerId === to.playerId && from.slot === to.slot) return card;
+  let loss = losses.find(item => item.targetId === from.playerId);
+  if (!loss) { loss = { targetId: from.playerId, handCardIds: [], equipmentCardIds: [] }; losses.push(loss); }
+  (from.kind === 'hand' ? loss.handCardIds : loss.equipmentCardIds).push(card.id);
   return card;
 }
 

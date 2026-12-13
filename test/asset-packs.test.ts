@@ -178,3 +178,23 @@ test('card and UI fonts survive asset pack import and reload', async () => {
     assert.match(recovered.resolve('game', 'game.font.ui.ttf')!, /ui\.ttf$/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test('游戏专属素材包可导入简短名称以及与字体同名的样式并在重启后解析', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'tableforge-short-assets-'));
+  try {
+    const packs = new AssetPacks(root, () => ['game', 'other']); await packs.load();
+    await packs.install(await archive([
+      ['manifest.json', manifest], ['font/card.ttf', 'card font'], ['layout/card/card.css', 'card css'],
+      ['font/ui.ttf', 'ui font'], ['layout/ui/ui.css', 'ui css'], ['image/group/wei.png', 'faction'],
+      ['layout/life/h1.png', 'health'], ['layout/ui/button_bg.png', 'button'],
+    ]));
+    await packs.select('game', 'test-pack');
+    const restored = new AssetPacks(root, () => ['game', 'other']); await restored.load();
+    for (const [name, expected] of [
+      ['game.font.card.ttf','card font'], ['game.layout.card.card.css','card css'], ['game.font.ui.ttf','ui font'],
+      ['ui.css','ui css'], ['wei.png','faction'], ['h1.png','health'], ['button_bg.png','button'],
+    ]) assert.equal(await readFile(restored.resolve('game', name)!, 'utf8'), expected);
+    assert.equal(restored.resolve('other','wei.png'),undefined);
+    await assert.rejects(packs.install(await archive([['manifest.json', JSON.stringify({id:'bad',name:'bad',gameId:'game',version:'1.0.0'})],['other.hero.png','x']])),/归属不一致/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

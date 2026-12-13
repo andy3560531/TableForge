@@ -1,5 +1,5 @@
 import { getCard } from '../cards/index.ts';
-import type { Battle, Card, Choice, Frame, HistoryEntry, Registry, RuleEvent, SkillCause } from '../model.ts';
+import type { Battle, Card, CardLoss, Choice, Damage, Frame, HistoryEntry, Registry, RuleEvent, SkillCause } from '../model.ts';
 import { moveCard } from './zones.ts';
 
 export function describeCard(card: Card, registry: Registry, label = getCard(card.definition, registry.cards).label) {
@@ -22,9 +22,24 @@ export function enqueueEvents(battle: Battle, events: readonly RuleEvent[], pare
   const inherited = cause ?? (parent?.kind === 'event' ? parent.skillCause
     : parentId ? battle.history.findLast(entry => entry.eventId === parentId)?.skillCause : undefined);
   const inheritedLogGroup = logGroup ?? (parent?.kind === 'event' ? parent.skillLogGroup : undefined);
-  // The rightmost entry runs first, so sibling effects are pushed in reverse.
+  // 连续的移动效果属于同一批：先完成所有移动，再统一触发各角色的失牌技能。
+  // 栈帧均可序列化，以便选择、断线恢复时保留尚未结算的失牌信息。
   for (let index = events.length - 1; index >= 0; index--) {
     const event = events[index];
+    let lossBatchId: string | undefined;
+    if (event.type === 'move') {
+      let first = index;
+      while (first > 0 && events[first - 1].type === 'move') first--;
+      lossBatchId = 'loss-batch-' + battle.nextId++;
+      battle.frames.push({ kind: 'card-loss-batch', id: lossBatchId, parentId, losses: [] });
+      for (; index >= first; index--) {
+        battle.frames.push({ kind: 'event', id: 'event-' + battle.nextId++, parentId,
+          event: events[index], step: 'before', cancelled: false, lossBatchId,
+          ...(inherited ? { skillCause: inherited } : {}), ...(inheritedLogGroup ? { skillLogGroup: inheritedLogGroup } : {}) });
+      }
+      index++;
+      continue;
+    }
     battle.frames.push({
       kind: 'event', id: 'event-' + battle.nextId++, parentId,
       event: event.type === 'damage' ? { ...event, nature: event.nature ?? 'normal' } : event,
@@ -32,6 +47,19 @@ export function enqueueEvents(battle: Battle, events: readonly RuleEvent[], pare
       ...(inheritedLogGroup ? { skillLogGroup: inheritedLogGroup } : {}),
     });
   }
+}
+
+export function enqueueCardLosses(battle: Battle, losses: readonly CardLoss[], parentId: string | null = null) {
+  enqueueEvents(battle, losses.map(loss => ({ type: 'cards-lost', ...loss })), parentId);
+}
+
+/** 一次闪避成功只满足一个响应名额，全部满足后才视为杀被闪避。 */
+export function continueAttackResponse(battle: Battle, damage: Damage, remaining: number, eventId: string, attackEventId?: string) {
+  const parentId = attackEventId ?? eventId;
+  if (remaining > 1) enqueueEvents(battle, [{ type: 'attack-response', targetId: damage.targetId,
+    damage, remaining: remaining - 1, ...(attackEventId ? { attackEventId } : {}), ...(damage.ignoreArmor ? { ignoreArmor: true } : {}) }], parentId);
+  else if (damage.label === '杀' && damage.sourceId) enqueueEvents(battle,
+    [{ type: 'slash-dodged', sourceId: damage.sourceId, targetId: damage.targetId, damage }], parentId);
 }
 
 export function ask(

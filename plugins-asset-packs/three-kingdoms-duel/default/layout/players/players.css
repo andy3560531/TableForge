@@ -12,6 +12,7 @@
 .duel-seat.eliminated .duel-portrait { filter: grayscale(1); opacity: .55; }
 .duel-eliminated { position: absolute; right: 5px; top: 35px; background: #26221ddf; color: #e6d8c4; padding: 3px 5px; border-radius: 3px; font-size: .72rem; }
 .duel-seat.targeted { border-color: #ffe68d; box-shadow: inset 0 0 0 4px #ffd45a, 0 0 0 3px #ad351f, 0 0 22px 6px #ffb02ca8; }
+.duel-target-overlay[data-target-label]::after { content: attr(data-target-label); position: absolute; left: 50%; top: 48%; transform: translate(-50%, -50%); padding: 4px 6px; border-radius: 4px; background: #302018df; color: #ffecba; font: bold .8rem TableForgeUI, sans-serif; white-space: nowrap; }
 .duel-portrait { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; object-position: center 39%; border-radius: inherit; }
 .duel-camp { position: absolute; inset: 5px auto auto 5px; font-size: .73rem; font-weight: 700; color: #e5faf1; background: #315853; padding: 2px 5px; border-radius: 3px; white-space: nowrap; }
 .duel-camp.duel-identity-image { width: 26px; height: 26px; padding: 0; background: transparent; }

@@ -4,13 +4,13 @@ import type { Json, Player } from '../../../packages/protocol/index.ts';
 import { createDeck } from '../cards/pool.ts';
 import { cardPoolForPacks, heroIdsForPacks } from '../content-packs.ts';
 import type {
-  ActionInput, Battle, CardPoolOptions, ModeDefinition, Play, Registry, Seat, Selection,
+  ActionInput, Battle, CardLoss, CardPoolOptions, ModeDefinition, Play, Registry, Seat, Selection,
 } from '../model.ts';
-import { ask, enqueueEvents, playWindow, record } from './frames.ts';
+import { ask, enqueueCardLosses, enqueueEvents, playWindow, record } from './frames.ts';
 import { availableSkills, cardOptions, countUse } from './queries.ts';
 import { answer, drain, parentEvent, waitingChoice } from './schedule.ts';
 import { seatOrder } from './skills.ts';
-import { draw, moveCard, randomIndex, seatOf, shuffle } from './zones.ts';
+import { draw, moveCardWithLoss, randomIndex, seatOf, shuffle } from './zones.ts';
 
 export function createBattle(
   mode: ModeDefinition, registry: Registry, players: Player[], options: CardPoolOptions,
@@ -94,17 +94,20 @@ function ids(value: Json | undefined, error: string): string[] {
   return value as string[];
 }
 
-function targets(battle: Battle, action: ActionInput, options: { ids: string[]; min: number; max: number }) {
+function targets(battle: Battle, action: ActionInput, options: { ids: string[]; min: number; max: number }, ordered = false) {
   const requested = ids(action.targetIds ?? (typeof action.targetId === 'string' ? [action.targetId] : []), '目标无效');
   if (requested.length < options.min || requested.length > options.max || requested.some(id => !options.ids.includes(id))) {
     throw new Error('目标无效');
   }
-  return seatOrder(battle).filter(seat => requested.includes(seat.id)).map(seat => seat.id);
+  return ordered ? requested : seatOrder(battle).filter(seat => requested.includes(seat.id)).map(seat => seat.id);
 }
 
 function enqueuePlay(battle: Battle, play: Play) {
-  for (const id of play.card.materialIds) moveCard(battle, id, { kind: 'processing' });
-  enqueueEvents(battle, [{ type: 'use-card', ...play }], parentEvent(battle)?.id);
+  const losses: CardLoss[] = [];
+  for (const id of play.card.materialIds) moveCardWithLoss(battle, id, { kind: 'processing' }, losses);
+  const parentId = parentEvent(battle)?.id;
+  enqueueEvents(battle, [{ type: 'use-card', ...play }], parentId);
+  enqueueCardLosses(battle, losses, parentId);
 }
 
 function playCard(battle: Battle, registry: Registry, actor: Seat, action: ActionInput) {
@@ -122,26 +125,38 @@ function playSkill(battle: Battle, registry: Registry, actor: Seat, action: Acti
   if (!options) throw new Error('当前无法发动该技能');
   const { active, owner } = options;
   const materialIds = ids(action.materialIds ?? [], '技能材料无效');
-  if (materialIds.length !== options.materialCount || materialIds.some(id => !options.materialIds.includes(id))) {
+  if ((materialIds.length < options.materialCount || materialIds.length > options.materialMax) || materialIds.some(id => !options.materialIds.includes(id))) {
     throw new Error('技能材料无效');
   }
   const selectedOptions = availableSkills(battle, registry, actor, materialIds).find(skill => skill.owner.instance.id === action.skillId);
   if (!selectedOptions) throw new Error('当前无法发动该技能');
-  const targetIds = targets(battle, action, selectedOptions.targets);
+  const targetIds = targets(battle, action, selectedOptions.targets, !!selectedOptions.orderedTargets);
+  if (selectedOptions.orderedTargets && (targetIds.length !== 2 || !selectedOptions.orderedTargets.pairs[targetIds[0]]?.includes(targetIds[1]))) throw new Error('目标顺序或目标组合无效');
   countUse(battle, options.usage);
   const asCard = 'asCard' in active ? active.asCard : null;
   if (asCard) {
     const definition = getCard(asCard, registry.cards);
     if (definition.category === 'tactic' || definition.category === 'attack') countUse(battle, definition.usage);
   }
-  for (const id of materialIds) moveCard(battle, id, { kind: 'processing' });
+  const losses: CardLoss[] = [];
+  if (!active.materials?.retain) for (const id of materialIds) moveCardWithLoss(battle, id, { kind: 'processing' }, losses);
+  const parentId = parentEvent(battle)?.id;
   enqueueEvents(battle, [{
     type: 'use-skill', owner, targetIds, materialIds, ...(asCard ? { asCard } : {}),
-  }], parentEvent(battle)?.id);
+  }], parentId);
+  enqueueCardLosses(battle, losses, parentId);
 }
 
 function selectionFrom(action: ActionInput): Selection {
   switch (action.selection) {
+    case 'card-target':
+      if (typeof action.cardId === 'string' && typeof action.playerId === 'string') return { kind: 'card-target', cardId: action.cardId, playerId: action.playerId };
+      break;
+    case 'distribution':
+      if (Array.isArray(action.assignments) && action.assignments.every(item => item && typeof item === 'object' && !Array.isArray(item) && typeof item.cardId === 'string' && typeof item.playerId === 'string')) {
+        return { kind: 'distribution', assignments: action.assignments.map(item => ({ cardId: (item as { cardId: string }).cardId, playerId: (item as { playerId: string }).playerId })) };
+      }
+      break;
     case 'arrange-deck':
       return { kind: 'arrange-deck', topIds: ids(action.topIds, '牌堆顺序无效'), bottomIds: ids(action.bottomIds, '牌堆顺序无效') };
     case 'conversion':
@@ -150,6 +165,8 @@ function selectionFrom(action: ActionInput): Selection {
     case 'cards':
       if (Array.isArray(action.cardIds) && action.cardIds.every(id => typeof id === 'string')) return { kind: 'cards', cardIds: action.cardIds as string[] };
       break;
+    case 'players':
+      return { kind: 'players', playerIds: ids(action.playerIds, '目标无效') };
     case 'card':
       if (typeof action.cardId === 'string') return { kind: 'card', cardId: action.cardId };
       break;

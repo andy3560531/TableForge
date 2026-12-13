@@ -65,10 +65,14 @@ const rules: GameRules = {
       const definition = getCard(card.definition, registry.cards);
       return { id: card.id, label: definition.label, definitionId: definition.id, description: definition.description, category: definition.category, suit: card.suit, rank: card.rank, ...(definition.category === 'equipment' && definition.attackRange !== undefined ? { attackRange: definition.attackRange } : {}) };
     };
-    const responseTarget = resume?.kind === 'zone-card' && ownChoice?.kind === 'zone-card' ? resume.targetId
+    const judgmentCard = (card: Card, definitionId?: string) => publicCard(definitionId ? { ...card, definition: definitionId } : card);
+    const responseTarget = resume?.kind === 'suit-card' && ownChoice?.kind === 'zone-card' ? resume.sourceId
+      : resume?.kind === 'zone-card' && ownChoice?.kind === 'zone-card' ? resume.targetId
       : resume && (resume.kind === 'rescue' || resume.kind === 'counter' || resume.kind === 'duel' || resume.kind === 'force-attack' || resume.kind === 'followup-attack') ? resume.targetId
       : resume && (resume.kind === 'attack' || resume.kind === 'respond-or-damage') ? resume.damage.targetId
-      : resume && (resume.kind === 'assist-response' || resume.kind === 'ask-assist') ? resume.original.damage.targetId : undefined;
+      : resume && (resume.kind === 'assist-response' || resume.kind === 'ask-assist') ?
+        (resume.original.kind === 'attack' || resume.original.kind === 'respond-or-damage' ? resume.original.damage.targetId
+          : resume.original.kind === 'use-card-assist' ? resume.original.targetIds[0] : resume.original.targetId) : undefined;
     const canPlay = !pendingJudgmentStage(battle) && playWindow(battle, playerId);
     const logs = battle.log.map((message, index) => {
       const variant = battle.logVariants?.[index];
@@ -92,7 +96,7 @@ const rules: GameRules = {
     const result: BattleView = {
       heroSelection: battle.heroSelection ? {
         playerId: battle.heroSelection.pendingIds[0],
-        options: battle.heroSelection.pendingIds[0] === playerId ? heroOptions(battle, registry).map(hero => ({ id: hero.id, label: hero.label })) : [],
+        options: battle.heroSelection.pendingIds[0] === playerId ? heroOptions(battle, registry).map(hero => ({ id: hero.id, label: hero.label, ...(hero.releaseYear !== undefined ? { releaseYear: hero.releaseYear } : {}) })) : [],
       } : null,
       activeId: battle.activeId, turn: battle.turn, phase: battle.phase,
       canAttack: !battle.result && usesLeft(battle, registry, {
@@ -105,6 +109,7 @@ const rules: GameRules = {
         eventId: battle.judgmentPresentation.eventId,
         playerId: battle.judgmentPresentation.playerId,
         stage: battle.judgmentPresentation.stage,
+        ...(battle.judgmentPresentation.replacedBy ? { replacedBy: battle.judgmentPresentation.replacedBy } : {}),
         ...(battle.judgmentPresentation.resultText ? { resultText: battle.judgmentPresentation.resultText } : {}),
         ...(battle.judgmentPresentation.destinations ? { destinations: battle.judgmentPresentation.destinations } : {}),
         ...(battle.judgmentPresentation.delayed ? { delayed: publicCard(battle.judgmentPresentation.delayed) } : {}),
@@ -115,8 +120,8 @@ const rules: GameRules = {
       discardFlights: (battle.discardFlights ?? []).map(flight => ({ seq: flight.seq, card: publicCard(flight.card) })),
       zoneFlights: (battle.zoneFlights ?? []).map(flight => ({ seq: flight.seq, from: flight.from, to: flight.to,
         ...((flight.from.kind === 'processing' || flight.from.kind === 'equipment' || flight.from.kind === 'judgment' ||
-          (flight.from.kind === 'hand' && flight.from.playerId === playerId) ||
-          (flight.to.kind === 'hand' && flight.to.playerId === playerId)) ? { card: publicCard(flight.card) } : {}),
+          ((flight.from.kind === 'hand' || flight.from.kind === 'private') && flight.from.playerId === playerId) ||
+          (flight.to.kind === 'hand' && flight.to.playerId === playerId)) ? { card: flight.to.kind === 'judgment' ? judgmentCard(flight.card, flight.to.definitionId) : publicCard(flight.card) } : {}),
       })),
       skillVoices: battle.skillVoices ?? [],
       damageSounds: battle.damageSounds ?? [],
@@ -124,7 +129,7 @@ const rules: GameRules = {
       recoveryEffects: battle.recoveryEffects ?? [],
       logCatalog: { cards: [...new Set([...registry.cards.values()].map(card => card.label))], skills: [...new Set([...registry.skills.values()].map(skill => skill.label))] },
       processingCards: battle.processing.filter(card => !sharedIds.has(card.id)).map(publicCard),
-      ...(ownChoice?.kind === 'zone-card' && resume?.kind === 'zone-card' ? {
+      ...(ownChoice?.kind === 'zone-card' && (resume?.kind === 'zone-card' || resume?.kind === 'suit-card') ? {
         zoneCards: (ownChoice.options ?? []).flatMap<NonNullable<BattleView['zoneCards']>[number]>(option => {
           const cardId = resume.cards[option.id];
           for (const seat of battle.seats) {
@@ -132,7 +137,7 @@ const rules: GameRules = {
             const equipment = Object.values(seat.equipment).find(card => card?.id === cardId);
             if (equipment) return [{ optionId: option.id, zone: 'equipment' as const, card: publicCard(equipment) }];
             const judgment = seat.judgments.find(entry => entry.card.id === cardId);
-            if (judgment) return [{ optionId: option.id, zone: 'judgment' as const, card: publicCard(judgment.card) }];
+            if (judgment) return [{ optionId: option.id, zone: 'judgment' as const, card: judgmentCard(judgment.card, judgment.definitionId) }];
           }
           return [];
         }),
@@ -143,6 +148,7 @@ const rules: GameRules = {
       }),
       ...(waiting?.kind === 'shared-card' ? { sharedChooserId: waiting.playerId } : {}),
       ...(ownChoice?.kind === 'arrange-deck' ? { arrangeDeckCards: ownChoice.cardIds.flatMap(id => { const card = battle.deck.find(item => item.id === id); return card ? [publicCard(card)] : []; }) } : {}),
+      ...(ownChoice?.kind === 'distribute-private' && resume?.kind === 'distribute-private' ? { distributionCards: (battle.privatePiles?.[resume.pileId]?.cards ?? []).map(publicCard) } : {}),
       ...(ownChoice?.kind === 'debug-card' && battle.debugMode ? { debugCards: [...battle.deck.map(card => ({ zone: 'deck' as const, card: publicCard(card) })), ...battle.discard.map(card => ({ zone: 'discard' as const, card: publicCard(card) }))] } : {}),
       revealedCards: battle.frames.flatMap(frame => frame.kind === 'event' ? (frame.sharedCardIds ?? []) : [])
         .flatMap(id => battle.processing.filter(card => card.id === id))
@@ -154,6 +160,10 @@ const rules: GameRules = {
         kind: ownChoice?.kind ?? 'waiting',
         own: ownChoice ? {
           id: ownChoice.id, text: ownChoice.text, canPass: ownChoice.canPass, cardIds: ownChoice.cardIds, ...(ownChoice.count === undefined ? {} : { count: ownChoice.count }),
+          ...(ownChoice.playerIds ? { playerIds: ownChoice.playerIds } : {}),
+          ...(ownChoice.cardTargets ? { cardTargets: ownChoice.cardTargets } : {}),
+          ...(ownChoice.min === undefined ? {} : { min: ownChoice.min }),
+          ...(ownChoice.max === undefined ? {} : { max: ownChoice.max }),
           ...(responseTarget && responseTarget !== playerId ? { targetId: responseTarget } : {}),
           ...(ownChoice.options ? { options: ownChoice.options } : {}),
           ...(ownChoice.conversions?.length ? { conversions: ownChoice.conversions } : {}),
@@ -167,6 +177,7 @@ const rules: GameRules = {
       } : pendingJudgmentStage(battle) ? { title: '正在展示判定', own: false } : waitingView(waiting, playerId, battle.seats),
       seats: battle.seats.map(seat => ({
         id: seat.id, nickname: seat.nickname, hero: registry.heroes.get(seat.heroId)!.label, heroId: seat.heroId,
+        ...(registry.heroes.get(seat.heroId)!.releaseYear !== undefined ? { heroReleaseYear: registry.heroes.get(seat.heroId)!.releaseYear } : {}),
         identity: (mode.identityVisible?.(seat, playerId, battle) ?? true) ? seat.identity : '未知',
         hp: seat.hp, maxHp: seat.maxHp, eliminated: seat.eliminated, handCount: seat.hand.length,
         hand: seat.id === playerId ? seat.hand.map(card => {
@@ -191,11 +202,11 @@ const rules: GameRules = {
           accessory1: seat.equipment.accessory1 ? publicCard(seat.equipment.accessory1) : null,
           accessory2: seat.equipment.accessory2 ? publicCard(seat.equipment.accessory2) : null,
         },
-        judgmentCards: seat.judgments.filter(entry => entry.card.id !== battle.judgmentPresentation?.delayed?.id).map(entry => publicCard(entry.card)),
+        judgmentCards: seat.judgments.filter(entry => entry.card.id !== battle.judgmentPresentation?.delayed?.id).map(entry => judgmentCard(entry.card, entry.definitionId)),
       })),
-      skills: canPlay ? [...availableSkills(battle, registry, seatOf(battle, playerId)).map(({ owner, materialCount, materialIds, targets }) => ({
+      skills: canPlay ? [...availableSkills(battle, registry, seatOf(battle, playerId)).map(({ owner, materialCount, materialMax, materialIds, targets, orderedTargets }) => ({
         id: owner.instance.id, label: registry.skills.get(owner.instance.id)!.label,
-        materialCount, materialIds, targets: { ids: targets.ids, min: targets.min, max: targets.max },
+        materialCount, ...(materialMax !== materialCount ? { materialMax } : {}), materialIds, targets: { ids: targets.ids, min: targets.min, max: targets.max }, ...(orderedTargets ? { orderedTargets } : {}),
       })), ...(battle.debugMode ? [{ id: 'debug-take-card', label: '调试取牌', materialCount: 0, materialIds: [], targets: { ids: [], min: 0, max: 0 } }] : [])] : [],
     };
     return result;

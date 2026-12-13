@@ -126,3 +126,29 @@ test('判定结果仅给花色及其点数着色', () => {
     assert.equal(node.querySelector('.red')?.textContent, '♦');
   } finally { globalThis.document = previous; dom.window.close(); }
 });
+
+test('改判时替换展示中的牌并移除原判定结果', () => {
+  const dom = new JSDOM('<div id="layer"></div><div id="table"><div class="duel-center"></div><div class="duel-pile draw"></div><div class="duel-pile discard"></div><div class="duel-seat" data-player-id="sima"></div></div>');
+  const win = dom.window;
+  const previous = { document: globalThis.document, matchMedia: globalThis.matchMedia, getComputedStyle: globalThis.getComputedStyle };
+  globalThis.document = win.document;
+  globalThis.matchMedia = (() => ({ matches: true })) as unknown as typeof matchMedia;
+  globalThis.getComputedStyle = (() => ({ getPropertyValue: () => '' })) as unknown as typeof getComputedStyle;
+  try {
+    const layer=win.document.querySelector<HTMLElement>('#layer')!, table=win.document.querySelector<HTMLElement>('#table')!;
+    const display=createJudgmentDisplay(layer,(node,card)=>{node.textContent=card.label;},()=>{});
+    const card=(id:string,suit:string):PublicCard=>({id,label:id,definitionId:'standard-sha',description:'',category:'attack',suit,rank:5});
+    const original=card('原判定牌','spade'), replacement=card('鬼才手牌','heart');
+    const first:JudgmentPresentationView={eventId:'judge',playerId:'target',stage:'reveal',revealed:original,resultText:'判定结果：黑桃，跳过出牌阶段'};
+    display.update(first,table,null,{} as GameRoomProps,true);
+    assert.equal(layer.querySelector('.duel-play-card')?.textContent,'原判定牌');
+    display.update({...first,stage:'resolving'},table,null,{} as GameRoomProps);
+    assert.ok(layer.querySelector('.duel-judgment-result.leaving'));
+    display.update({...first,revealed:replacement,replacedBy:'sima',resultText:'判定结果：红桃，不跳过出牌阶段'},table,null,{} as GameRoomProps);
+    assert.equal(layer.querySelectorAll('.duel-play-card').length,1);
+    assert.equal(layer.querySelector('.duel-play-card')?.textContent,'鬼才手牌');
+    assert.equal(layer.querySelector('.duel-judgment-result.leaving'),null);
+    assert.equal(layer.querySelector('.duel-judgment-result')?.textContent,'判定结果：♥，不跳过出牌阶段');
+    display.reset();
+  } finally {globalThis.document=previous.document;globalThis.matchMedia=previous.matchMedia;globalThis.getComputedStyle=previous.getComputedStyle;win.close();}
+});

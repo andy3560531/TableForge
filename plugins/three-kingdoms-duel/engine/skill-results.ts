@@ -19,7 +19,7 @@ export function recordSkillAdjustment(battle: Battle, frame: EventFrame, cause: 
   // Equipment hooks already have their own card/equipment messages.
   if (cause.source.kind === 'equipment') return;
   const labels: Partial<Record<EventFrame['event']['type'], string>> = {
-    attack: '伤害', damage: '伤害', 'respond-or-damage': '伤害', draw: '摸牌数量',
+    attack: '伤害', damage: '伤害', 'respond-or-damage': '伤害', draw: '摸牌数量', 'phase-draw': '摸牌数量',
     heal: '回复量', 'lose-hp': '失去的体力', judge: '判定',
   };
   const label = labels[change.eventType] ?? '效果';
@@ -73,13 +73,13 @@ function writeSkillResult(battle: Battle, frame: EventFrame, result: SkillResult
   const destinationOwner = 'playerId' in to ? to.playerId : undefined;
   const publicZone = (zone: CardZone) => zone.kind === 'discard' || zone.kind === 'processing' || zone.kind === 'equipment' || zone.kind === 'judgment';
   const cardPublic = to.kind !== 'deck' && (publicZone(from) || publicZone(to));
-  const viewers = [...new Set([...(from.kind === 'hand' ? [from.playerId] : []), ...(to.kind === 'hand' ? [to.playerId] : [])])];
+  const viewers = [...new Set([...((from.kind === 'hand' || from.kind === 'private') ? [from.playerId] : []), ...(to.kind === 'hand' ? [to.playerId] : [])])];
   // The full history is server-side only; cardViewers records the visibility at this moment.
   record(battle, { type: 'card-moved', eventId: frame.id, parentId: frame.parentId, cardIds: [card.id],
     cardMove: { card: { ...card }, from: { ...from }, to: { ...to }, cardViewers: cardPublic ? 'public' : viewers } });
 
   if (result.alreadyLogged || (from.kind === 'hand' && to.kind === 'hand' && from.playerId === to.playerId)) return;
-  const name = describeCard(card, registry);
+  const name = describeCard(card, registry, to.kind === 'judgment' && to.definitionId ? registry.cards.get(to.definitionId)?.label : undefined);
   const subject = destinationOwner ? { playerId: destinationOwner } : { playerId: cause.ownerId };
   let publicParts: LogPart[];
   let detailedParts: LogPart[] | null = null;

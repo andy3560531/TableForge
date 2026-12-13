@@ -29,6 +29,7 @@ export function createJudgmentDisplay(layer: HTMLElement, renderCard: RenderCard
   let stage: JudgmentPresentationView['stage'] | null = null;
   let delayed: HTMLElement | null = null;
   let revealed: HTMLElement | null = null;
+  let revealedId: string | null = null;
   let resultLabel: HTMLElement | null = null;
   let departing = false;
   let currentTable: HTMLElement | null = null;
@@ -38,7 +39,7 @@ export function createJudgmentDisplay(layer: HTMLElement, renderCard: RenderCard
   function reset() {
     const previous = eventId;
     generation++;
-    root?.remove(); root = null; delayed = null; revealed = null; resultLabel = null; currentTable = null; arrivedInJudgment.clear();
+    root?.remove(); root = null; delayed = null; revealed = null; revealedId = null; resultLabel = null; currentTable = null; arrivedInJudgment.clear();
     eventId = null; stage = null;
     if (departing && previous) onDeparture(previous);
     departing = false;
@@ -113,7 +114,16 @@ export function createJudgmentDisplay(layer: HTMLElement, renderCard: RenderCard
     // 留出 0.6 秒正面展示；客户端动画不能超过服务端阶段时长。
     const drawMs = duration('--judgment-draw-duration', 450, JUDGMENT_REVEAL_MS - JUDGMENT_FACE_HOLD_MS - 2 * flipMs);
     const departMs = duration('--judgment-depart-duration', 550, 600);
-    if (previousStage === view.stage) {
+    const changedCard = !!view.revealed && !!revealedId && view.revealed.id !== revealedId;
+    if (changedCard) {
+      generation++;
+      revealed?.remove(); revealed = null; revealedId = null;
+      resultLabel?.remove(); resultLabel = null;
+      for (const label of layer.querySelectorAll<HTMLElement>('.duel-judgment-result.leaving')) {
+        if (label.dataset.judgmentEventId === view.eventId) label.remove();
+      }
+    }
+    if (previousStage === view.stage && !changedCard) {
       for (const cardId of arrivedInJudgment) {
         const icon = findJudgmentIcon(table, cardId);
         if (icon) { icon.style.visibility = ''; icon.removeAttribute('aria-hidden'); }
@@ -136,6 +146,7 @@ export function createJudgmentDisplay(layer: HTMLElement, renderCard: RenderCard
       if (stage !== 'reveal' || !root?.isConnected || !view.resultText || resultLabel) return;
       resultLabel = document.createElement('div');
       resultLabel.className = 'duel-judgment-result';
+      resultLabel.dataset.judgmentEventId = view.eventId;
       appendJudgmentResult(resultLabel, view.resultText, view.revealed);
       resultLabel.style.left = fieldCenter.x + 'px';
       resultLabel.style.top = (fieldCenter.y - height * scale / 2 - 12) + 'px';
@@ -150,13 +161,17 @@ export function createJudgmentDisplay(layer: HTMLElement, renderCard: RenderCard
     if (delayed) delayed.style.transform = leftTransform;
     if (view.revealed && !revealed) {
       const showFlight = view.stage === 'reveal' && (!newEvent || animateInitial);
-      revealed = tile(view.revealed, props, showFlight);
+      const fromPlayer = !!view.replacedBy;
+      revealed = tile(view.revealed, props, showFlight && !fromPlayer);
+      revealedId = view.revealed.id;
       if (showFlight) {
         const card = view.revealed;
         const element = revealed;
-        const start = center(draw.getBoundingClientRect());
+        const source = view.replacedBy ? [...table.querySelectorAll<HTMLElement>('.duel-seat[data-player-id]')].find(node => node.dataset.playerId === view.replacedBy) : undefined;
+        const start = center((source ?? draw).getBoundingClientRect());
         animate(element, transform(start.x, start.y, Math.min(scale, draw.getBoundingClientRect().width / width)), rightTransform, drawMs, easing, () => {
           if (!root?.isConnected || stage !== 'reveal') return;
+          if (fromPlayer) { showResult(); return; }
           if (matchMedia('(prefers-reduced-motion: reduce)').matches) { element.classList.remove('back'); renderCard(element, card, props); showResult(); return; }
           const first = element.animate([{ transform: rightTransform + ' scaleX(1)' }, { transform: rightTransform + ' scaleX(0)' }], { duration: flipMs, easing: 'ease-in' });
           const token = generation;

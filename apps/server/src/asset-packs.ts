@@ -81,7 +81,8 @@ export class AssetPacks {
         if (isDir) { if (!safeDirectory(path) || entry.uncompressedSize) throw new Error('素材包目录无效'); continue; }
         if (path !== 'manifest.json' && !safePath(path)) throw new Error('素材路径无效：' + path);
         if (files.has(path)) throw new Error('素材包存在重复路径');
-        if (path !== 'manifest.json') { const id = assetId(path); if (ids.has(id)) throw new Error('素材 ID 重复：' + id); ids.add(id); }
+        // 有些资源（例如字体与样式）同名，但完整语义 ID 依赖清单里的 gameId。
+        if (path !== 'manifest.json') ids.add(assetId(path));
         expanded += entry.uncompressedSize;
         if (expanded > 128 * 1024 * 1024) throw new Error('素材包解压后不能超过 128 MiB');
         const stream = await zip.openReadStreamPromise(entry);
@@ -103,7 +104,8 @@ export class AssetPacks {
       ids.add(id);
     }
     if (!validInfo(info) || !ids.size || !this.games().includes(info.gameId)) throw new Error('素材包清单无效或游戏未安装');
-    if ([...ids].some(id => !id.startsWith(info.gameId + '.'))) throw new Error('素材 ID 与游戏归属不一致');
+    // 具名游戏 ID 必须匹配清单；简短素材名在游戏专属目录内解析。
+    if ([...ids].some(id => id.includes('.') && !id.startsWith(info.gameId + '.'))) throw new Error('素材 ID 与游戏归属不一致');
     const key = info.gameId + '/' + info.id;
     const previous = this.packs.get(key);
     if (previous && !isNewerVersion(info.version, previous.info.version)) throw new Error('素材包版本必须高于已安装版本');

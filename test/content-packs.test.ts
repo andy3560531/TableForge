@@ -29,7 +29,7 @@ test('模式拥有独立默认配置，可以组合标准和示例牌包', () =>
   const battle = createBattle(identity, registry, players.slice(0, 4), mixed, 1);
   assert.equal(battle.deck.filter(card => card.packId === 'standard').length, 108);
   assert.equal(battle.deck.filter(card => card.packId === 'example').length, 30);
-  assert.deepEqual(new Set(battle.heroPoolIds), new Set(['frontier-captain', 'standard-huanggai', 'standard-zhangfei', 'standard-caocao', 'standard-huangyueying', 'standard-zhugeliang']));
+  assert.deepEqual(new Set(battle.heroPoolIds), new Set(['frontier-captain', 'standard-huanggai', 'standard-zhangfei', 'standard-caocao', 'standard-huangyueying', 'standard-zhugeliang', 'standard-liubei', 'standard-zhouyu', 'standard-guanyu', 'standard-zhaoyun', 'standard-machao', 'standard-simayi', 'standard-xiahoudun', 'standard-xuzhu', 'standard-zhangliao', 'standard-guojia', 'standard-zhenji', 'standard-sunquan', 'standard-lvmeng', 'standard-ganning', 'standard-daqiao', 'standard-huatuo', 'standard-lvbu', 'standard-diaochan', 'standard-luxun', 'standard-sunshangxiang']));
   assert.deepEqual(JSON.parse(JSON.stringify(battle)).cardPackIds, ['standard', 'example']);
   assert.equal(cardPoolForPacks(duel, ['standard', 'example']).maxCards >= 138, true);
 });

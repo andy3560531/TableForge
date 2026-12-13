@@ -1,5 +1,5 @@
 import { getCard } from '../cards/index.ts';
-import type { Battle, CardDefinition, Query, Registry, ResponseWindow, Seat, SkillRef, TargetRule, UsageRule } from '../model.ts';
+import type { Battle, CardDefinition, Query, Registry, ResponseAsCard, ResponseWindow, Seat, SkillRef, TargetRule, UsageRule } from '../model.ts';
 import { skillsInPlay } from './skills.ts';
 
 /** Distance around the table, excluding eliminated seats. */
@@ -12,10 +12,8 @@ export function seatDistance(battle: Battle, fromId: string, toId: string): numb
   return Math.min(steps, living.length - steps);
 }
 
-export function targetOptions(battle: Battle, registry: Registry, query: Query, defaults: TargetRule) {
-  const skills = skillsInPlay(battle, registry);
-  const definition = registry.cards.get(query.definitionId);
-  const source = battle.seats.find(seat => seat.id === query.playerId);
+function targetQuery(battle: Battle, registry: Registry, query: Query, defaults: TargetRule) {
+  const skills = skillsInPlay(battle, registry).filter(skill => skill.instance.source.kind !== 'equipment' || !query.materialIds?.includes(skill.instance.source.id));
   let rule = { ...defaults };
   for (const skill of skills) {
     const change = registry.skills.get(skill.instance.id)!.modifiers?.targets;
@@ -25,11 +23,24 @@ export function targetOptions(battle: Battle, registry: Registry, query: Query, 
     const change = registry.skills.get(skill.instance.id)!.modifiers?.distance;
     return change ? change(value, { ...query, targetId }, skill, battle) : value;
   }, seatDistance(battle, query.playerId, targetId));
+  const inRange = (targetId: string) => query.ignoreDistance || rule.maxDistance === undefined || Math.max(1, distance(targetId)) <= rule.maxDistance;
+  return { skills, rule, inRange };
+}
+
+/** 只检查距离；目标能否受到原牌影响由调用方按原使用者另行校验。 */
+export function targetInRange(battle: Battle, registry: Registry, query: Query, defaults: TargetRule, targetId: string) {
+  return targetQuery(battle, registry, query, defaults).inRange(targetId);
+}
+
+export function targetOptions(battle: Battle, registry: Registry, query: Query, defaults: TargetRule) {
+  const { skills, rule, inRange } = targetQuery(battle, registry, query, defaults);
+  const definition = registry.cards.get(query.definitionId);
+  const source = battle.seats.find(seat => seat.id === query.playerId);
   const ids = battle.seats.filter(seat => !seat.eliminated && seat.hp > 0 &&
     (rule.relation === 'any' || (seat.id === query.playerId) === (rule.relation === 'self')) &&
     (!definition || definition.category === 'response' || definition.category === 'equipment' ||
       !definition.canTarget || (!!source && definition.canTarget(source, seat, battle, registry))) &&
-    (query.ignoreDistance || rule.maxDistance === undefined || Math.max(1, distance(seat.id)) <= rule.maxDistance) &&
+    inRange(seat.id) &&
     !skills.some(skill => registry.skills.get(skill.instance.id)!.modifiers?.forbidTarget?.(
       { ...query, targetId: seat.id }, skill, battle,
     )),
@@ -42,6 +53,7 @@ export function usesLeft(battle: Battle, registry: Registry, query: Query, rule?
   if (!rule) return true;
   let limit = rule.limit;
   for (const skill of skillsInPlay(battle, registry)) {
+    if (skill.instance.source.kind === 'equipment' && query.materialIds?.includes(skill.instance.source.id)) continue;
     const modifier = registry.skills.get(skill.instance.id)!.modifiers?.useLimit;
     if (modifier) limit = modifier(limit, { ...query, usageKey: rule.key }, skill, battle);
   }
@@ -66,19 +78,31 @@ export function cardOptions(battle: Battle, registry: Registry, actor: Seat, def
   return { ...targets, allowed: allowed && targets.min <= targets.max };
 }
 
+function materialCards(actor: Seat, zones?: readonly ('hand' | 'equipment')[]) {
+  const allowed = zones ?? ['hand'];
+  return [...(allowed.includes('hand') ? actor.hand : []),
+    ...(allowed.includes('equipment') ? Object.values(actor.equipment).filter(card => card !== null) : [])];
+}
+
 function activeOptions(battle: Battle, registry: Registry, actor: Seat, owner: SkillRef, selectedMaterials?: readonly string[]) {
   const active = registry.skills.get(owner.instance.id)?.active;
   if (!active) return null;
   const query = { playerId: actor.id, definitionId: owner.instance.id, category: 'skill' } as const;
   let targets = targetOptions(battle, registry, query, active.targets);
+  if (active.canTarget) {
+    const ids = targets.ids.filter(id => active.canTarget!(owner, battle.seats.find(seat => seat.id === id)!, battle, registry));
+    targets = { ...targets, ids, max: Math.min(targets.max, ids.length) };
+  }
   const usage = active.unlimited ? undefined : active.usage ?? { key: 'skill:' + owner.instance.id, limit: 1 };
   const materialCount = active.materials?.count ?? 0;
   const materialIds = materialCount > 0
-    ? actor.hand.filter(card => active.materials?.filter?.(card, battle) ?? true).map(card => card.id) : [];
+    ? materialCards(actor, active.materials?.zones).filter(card => active.materials?.filter?.(card, battle) ?? true).map(card => card.id) : [];
+  const materialMax = active.materials?.max === 'all' ? materialIds.length : materialCount;
   if (materialIds.length < materialCount || targets.min > targets.max ||
-      !usesLeft(battle, registry, query, usage) || !(active.canUse?.(owner, battle) ?? true)) return null;
-  if ('asCard' in active) {
-    const card = getCard(active.asCard, registry.cards);
+      !usesLeft(battle, registry, query, usage) || !(active.canUse?.(owner, battle, registry) ?? true)) return null;
+  const validationAsCard = 'asCard' in active ? active.asCard : active.validationAsCard;
+  if (validationAsCard) {
+    const card = getCard(validationAsCard, registry.cards);
     if (card.category === 'equipment' || card.category === 'response') return null;
     const materials = selectedMaterials ?? (materialCount > 0 && materialCount === actor.hand.length && materialIds.length === materialCount ? materialIds : undefined);
     const allowed = cardOptions(battle, registry, actor, card, undefined, materials);
@@ -88,7 +112,15 @@ function activeOptions(battle: Battle, registry: Registry, actor: Seat, owner: S
     targets = { ...targets, ids, min: Math.max(targets.min, allowed.min), max: Math.min(targets.max + extraTargets, allowed.max, ids.length) };
     if (targets.min > targets.max) return null;
   }
-  return { targets, usage, materialCount, materialIds, active };
+  const ordered = active.orderedTargets;
+  const pairs = ordered && Object.fromEntries(Object.entries(ordered.options(owner, battle, registry, selectedMaterials ?? [])).flatMap(([first, seconds]) => {
+    if (!targets.ids.includes(first)) return [];
+    const eligible = [...new Set(seconds)].filter(second => second !== first && targets.ids.includes(second));
+    return eligible.length ? [[first, eligible]] : [];
+  }));
+  if (ordered && !Object.keys(pairs ?? {}).length) return null;
+  return { targets, usage, materialCount, materialMax, materialIds, active,
+    ...(ordered && pairs ? { orderedTargets: { labels: [...ordered.labels] as [string, string], pairs } } : {}) };
 }
 
 export function availableSkills(battle: Battle, registry: Registry, actor: Seat, selectedMaterials?: readonly string[]) {
@@ -107,21 +139,25 @@ export function responseConversions(battle: Battle, registry: Registry, seat: Se
   return skillsInPlay(battle, registry).flatMap(owner => {
     if (owner.ownerId !== seat.id) return [];
     const skill = registry.skills.get(owner.instance.id)!;
-    const conversion = skill.responseAsCard;
-    if (!conversion || conversion.window !== window || !(conversion.canUse?.(owner, battle) ?? true)) return [];
-    const definition = registry.cards.get(conversion.definitionId);
-    if (!definition || definition.category === 'equipment') return [];
-    const response = definition.category === 'response' ? definition : definition.response;
-    if (!response || response.window !== window) return [];
-    const materialIds = seat.hand.filter(card => conversion.materials.filter?.(card, battle) ?? true).map(card => card.id);
-    if (materialIds.length < conversion.materials.count || conversion.materials.count < 1) return [];
-    if (targetId) {
-      if (definition.category !== 'attack' && definition.category !== 'tactic') return [];
-      const targets = targetOptions(battle, registry, { playerId: seat.id, definitionId: definition.id, category: definition.category, ignoreDistance }, definition.targets);
-      if (!targets.ids.includes(targetId) || !(definition.canUse?.(seat, battle) ?? true)) return [];
-    }
-    return [{ skillId: skill.id, label: skill.label, definitionId: definition.id,
-      materialCount: conversion.materials.count, materialIds, owner }];
+    if (!skill.responseAsCard) return [];
+    const conversions: readonly ResponseAsCard[] = Array.isArray(skill.responseAsCard)
+      ? skill.responseAsCard : [skill.responseAsCard as ResponseAsCard];
+    return conversions.flatMap(conversion => {
+      if (conversion.window !== window || !(conversion.canUse?.(owner, battle) ?? true)) return [];
+      const definition = registry.cards.get(conversion.definitionId);
+      if (!definition || definition.category === 'equipment') return [];
+      const response = definition.category === 'response' ? definition : definition.response;
+      if (!response || response.window !== window) return [];
+      const materialIds = materialCards(seat, conversion.materials.zones).filter(card => conversion.materials.filter?.(card, battle) ?? true).map(card => card.id);
+      if (materialIds.length < conversion.materials.count || conversion.materials.count < 1) return [];
+      if (targetId) {
+        if (definition.category !== 'attack' && definition.category !== 'tactic') return [];
+        const targets = targetOptions(battle, registry, { playerId: seat.id, definitionId: definition.id, category: definition.category, ignoreDistance }, definition.targets);
+        if (!targets.ids.includes(targetId) || !(definition.canUse?.(seat, battle) ?? true)) return [];
+      }
+      return [{ skillId: skill.id, label: skill.label, definitionId: definition.id,
+        materialCount: conversion.materials.count, materialIds, owner }];
+    });
   });
 }
 

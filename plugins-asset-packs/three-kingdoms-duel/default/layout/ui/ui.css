@@ -138,4 +138,8 @@
 .duel-arrange-confirm:disabled { opacity: .42; cursor: default; }
 .duel-arrange-confirm:focus-visible { outline: 2px solid #ffe09a; outline-offset: 2px; }
 .duel-arrange-empty { color: #d9caab; font: .8rem TableForgeUI, sans-serif; pointer-events: none; }
+.duel-distribution-picker .duel-arrange-cards { height: auto; max-width: 100%; overflow: auto; }
+.duel-distribution-picker .duel-arrange-entry { display: grid; gap: 8px; }
+.duel-distribution-picker .duel-arrange-entry > .duel-card { cursor: default; }
+.duel-distribution-select { width: 100%; padding: 5px; color: #f8e7bd; background: #49392b; border: 1px solid #aa8658; border-radius: 4px; font: .8rem TableForgeUI, sans-serif; }
 @media (prefers-reduced-motion: reduce) { .duel-arrange-picker { --arrange-swap-duration: 0ms; } }
