@@ -33,6 +33,7 @@ export function createJudgmentDisplay(layer: HTMLElement, renderCard: RenderCard
   let resultLabel: HTMLElement | null = null;
   let departing = false;
   let currentTable: HTMLElement | null = null;
+  let suppressMotion = false;
   const arrivedInJudgment = new Set<string>();
   let generation = 0;
 
@@ -72,11 +73,12 @@ export function createJudgmentDisplay(layer: HTMLElement, renderCard: RenderCard
   function animate(node: HTMLElement, from: string, to: string, duration: number, easing: string, end?: () => void) {
     node.style.transform = to;
     const token = generation;
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { end?.(); return; }
+    if (suppressMotion || matchMedia('(prefers-reduced-motion: reduce)').matches) { end?.(); return; }
     const motion = node.animate([{ transform: from }, { transform: to }], { duration, easing });
     motion.onfinish = () => { if (token === generation) end?.(); };
   }
-  function update(view: JudgmentPresentationView | null | undefined, table: HTMLElement, origin: DOMRect | null, props: GameRoomProps, animateInitial = false) {
+  function update(view: JudgmentPresentationView | null | undefined, table: HTMLElement, origin: DOMRect | null, props: GameRoomProps, animateInitial = false, preparing = false) {
+    suppressMotion = preparing;
     if (!view) { reset(); return; }
     const centerNode = table.querySelector<HTMLElement>('.duel-center');
     const draw = table.querySelector<HTMLElement>('.duel-pile.draw');
@@ -160,7 +162,7 @@ export function createJudgmentDisplay(layer: HTMLElement, renderCard: RenderCard
     }
     if (delayed) delayed.style.transform = leftTransform;
     if (view.revealed && !revealed) {
-      const showFlight = view.stage === 'reveal' && (!newEvent || animateInitial);
+      const showFlight = !preparing && view.stage === 'reveal' && (!newEvent || animateInitial);
       const fromPlayer = !!view.replacedBy;
       revealed = tile(view.revealed, props, showFlight && !fromPlayer);
       revealedId = view.revealed.id;

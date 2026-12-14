@@ -8,6 +8,7 @@ import { roomStyle } from './room-style.ts';
 import { createBackgroundMusic } from './background-music.ts';
 import { createCardVoices, createVoiceTracker } from './card-voices.ts';
 import { createAudioSettings } from './audio-settings.ts';
+import { createInitialLoadGate, createStylesheetLoader, waitForVisibleImages } from './room-readiness.ts';
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string) {
   const node = document.createElement(tag);
@@ -301,6 +302,10 @@ export const mountRoom: GameRoom = target => {
   let cardFont: FontFace | null = null;
   let uiFont: FontFace | null = null;
   let uiFontUrl = '';
+  let cardFontReady: Promise<unknown> = Promise.resolve();
+  let uiFontReady: Promise<unknown> = Promise.resolve();
+  let preparing = false;
+  const stylesheets = createStylesheetLoader();
   const drafts = new Map<string, CardPoolOptions>();
   const heroViews = new Map<string, string>();
   const musicAudio = new Audio();
@@ -317,7 +322,7 @@ export const mountRoom: GameRoom = target => {
   const table = createBattleTable(audioSettings, playLayer);
   const music = createBackgroundMusic(musicAudio, document);
   const voices = createCardVoices(voice => {
-    if (!voiceAsset) return;
+    if (!voiceAsset || preparing) return;
     const sound = new Audio(voiceAsset(`three-kingdoms-duel.card.${voice.definitionId}.audio.${voice.gender}.mp3`));
     sound.volume = audioSettings.get().effects / 100;
     voiceAudio.add(sound);
@@ -327,7 +332,7 @@ export const mountRoom: GameRoom = target => {
     void sound.play().catch(cleanup);
   });
   const skills = createVoiceTracker<NonNullable<BattleView['skillVoices']>[number]>(voice => {
-    if (!voiceAsset) return;
+    if (!voiceAsset || preparing) return;
     const variant = (voice.seq - 1) % voice.variants + 1;
     const sound = new Audio(voiceAsset(`three-kingdoms-duel.skill.${voice.skillId}.audio.${variant}.mp3`));
     sound.volume = audioSettings.get().effects / 100;
@@ -338,7 +343,7 @@ export const mountRoom: GameRoom = target => {
     void sound.play().catch(cleanup);
   });
   const damageSounds = createVoiceTracker<NonNullable<BattleView['damageSounds']>[number]>(event => {
-    if (!voiceAsset) return;
+    if (!voiceAsset || preparing) return;
     for (const name of [event.amount > 1 ? 'damage-heavy' : 'damage', `damage-${event.gender}`]) {
       const sound = new Audio(voiceAsset(`three-kingdoms-duel.effect.${name}.mp3`));
       sound.volume = audioSettings.get().effects / 100;
@@ -350,7 +355,7 @@ export const mountRoom: GameRoom = target => {
     }
   });
   const recoverySounds = createVoiceTracker<NonNullable<BattleView['recoverySounds']>[number]>(() => {
-    if (!voiceAsset) return;
+    if (!voiceAsset || preparing) return;
     const sound = new Audio(voiceAsset('three-kingdoms-duel.effect.recover.mp3'));
     sound.volume = audioSettings.get().effects / 100;
     voiceAudio.add(sound);
@@ -359,11 +364,7 @@ export const mountRoom: GameRoom = target => {
     sound.onerror = cleanup;
     void sound.play().catch(cleanup);
   });
-  return {
-    update(props) {
-      const { room, game, player, connected, controls, message } = props;
-      const key = JSON.stringify([room, connected, message, player.id, game.version, game.assetBase, game.assetRevision]);
-      if (last === key) return;
+  function configureAssets(props: GameRoomProps): Promise<void> {
       const asset = (name: string) => JSON.stringify(props.asset(name));
       const nextFontUrl = props.asset('three-kingdoms-duel.font.card.ttf');
       if (nextFontUrl !== fontUrl) {
@@ -372,7 +373,7 @@ export const mountRoom: GameRoom = target => {
         const font = new FontFace('TableForgeCard', `url(${JSON.stringify(nextFontUrl)})`);
         cardFont = font;
         document.fonts.add(font);
-        void font.load().catch(() => { document.fonts.delete(font); });
+        cardFontReady = font.load().catch(() => { document.fonts.delete(font); if (cardFont === font) cardFont = null; });
       }
       const nextUiFontUrl = props.asset('three-kingdoms-duel.font.ui.ttf');
       if (nextUiFontUrl !== uiFontUrl) {
@@ -381,14 +382,25 @@ export const mountRoom: GameRoom = target => {
         const font = new FontFace('TableForgeUI', `url(${JSON.stringify(nextUiFontUrl)})`);
         uiFont = font;
         document.fonts.add(font);
-        void font.load().catch(() => { document.fonts.delete(font); });
+        uiFontReady = font.load().catch(() => { document.fonts.delete(font); if (uiFont === font) uiFont = null; });
       }
-      style.textContent = roomStyle + `\n.duel-table { --table-background: url(${asset('main_bg.jpg')}); --hero-detail-background: url(${asset('hero_detail_bg.png')}); --hero-heading-background: url(${asset('hero_heading.png')}); --hero-button-background: url(${asset('hero_button.png')}); --hero-close-background: url(${asset('hero_close.png')}); --hero-story-button: url(${asset('story_button.png')}); --ui-button-background: url(${asset('button_bg.png')}); --equipment-background: url(${asset('eq_bg.png')}); --player-frame: url(${asset('bronze1.png')}); --hand-count-background: url(${asset('card_count.png')}); --player-decoration-top: url(${asset('bronze_d1.png')}); --player-decoration-bottom: url(${asset('bronze_d2.png')}); --card-background: url(${asset('three-kingdoms-duel.layout.card.card_bg.png')}); --card-back-background: url(${asset('card_back_bg.png')}); --card-base-title: url(${asset('three-kingdoms-duel.layout.card.base_type.png')}); --card-trick-title: url(${asset('three-kingdoms-duel.layout.card.trick_type.png')}); --card-equipment-title: url(${asset('three-kingdoms-duel.layout.card.equipment_type.png')}); }`;
-      customStyle.href = props.asset('three-kingdoms-duel.layout.card.card.css');
-      playerStyle.href = props.asset('players.css');
-      lifeStyle.href = props.asset('life.css');
-      uiStyle.href = props.asset('ui.css');
-      heroDetailStyle.href = props.asset('hero-detail.css');
+      const nextStyle = roomStyle + `\n.duel-table { --table-background: url(${asset('main_bg.jpg')}); --hero-detail-background: url(${asset('hero_detail_bg.png')}); --hero-heading-background: url(${asset('hero_heading.png')}); --hero-button-background: url(${asset('hero_button.png')}); --hero-close-background: url(${asset('hero_close.png')}); --hero-story-button: url(${asset('story_button.png')}); --ui-button-background: url(${asset('button_bg.png')}); --equipment-background: url(${asset('eq_bg.png')}); --player-frame: url(${asset('bronze1.png')}); --hand-count-background: url(${asset('card_count.png')}); --player-decoration-top: url(${asset('bronze_d1.png')}); --player-decoration-bottom: url(${asset('bronze_d2.png')}); --card-background: url(${asset('three-kingdoms-duel.layout.card.card_bg.png')}); --card-back-background: url(${asset('card_back_bg.png')}); --card-base-title: url(${asset('three-kingdoms-duel.layout.card.base_type.png')}); --card-trick-title: url(${asset('three-kingdoms-duel.layout.card.trick_type.png')}); --card-equipment-title: url(${asset('three-kingdoms-duel.layout.card.equipment_type.png')}); }`;
+      if (style.textContent !== nextStyle) style.textContent = nextStyle;
+      const pending = [
+        stylesheets.load(customStyle, props.asset('three-kingdoms-duel.layout.card.card.css')),
+        stylesheets.load(playerStyle, props.asset('players.css')),
+        stylesheets.load(lifeStyle, props.asset('life.css')),
+        stylesheets.load(uiStyle, props.asset('ui.css')),
+        stylesheets.load(heroDetailStyle, props.asset('hero-detail.css')),
+        cardFontReady, uiFontReady,
+      ];
+      return Promise.allSettled(pending).then(() => {});
+  }
+  function renderRoom(props: GameRoomProps, isPreparing: boolean) {
+      const { room, game, player, connected, controls, message } = props;
+      const key = JSON.stringify([room, connected, message, player.id, game.version, game.assetBase, game.assetRevision]);
+      if (last === key) return;
+      void configureAssets(props);
       const poolKey = JSON.stringify([room.modeId, room.gameOptions]);
       if (poolKey !== savedPool) {
         savedPool = poolKey;
@@ -398,6 +410,7 @@ export const mountRoom: GameRoom = target => {
       const playing = room.phase !== 'waiting';
       music.update(playing, props.asset('three-kingdoms-duel.audio.bg.default.mp3'));
       voiceAsset = props.asset;
+      preparing = isPreparing;
       if (playing && room.matchId) {
         voiceMatch = room.matchId;
         voices.update(voiceMatch, (room.view as BattleView).cardVoices ?? []);
@@ -417,9 +430,10 @@ export const mountRoom: GameRoom = target => {
         damageSounds.reset();
         recoverySounds.reset();
       }
+      preparing = false;
       body.classList.toggle('at-table', playing);
       if (playing) {
-        body.replaceChildren(table.render(props, room.view as BattleView));
+        body.replaceChildren(table.render(props, room.view as BattleView, isPreparing));
         last = key;
         return;
       }
@@ -438,13 +452,22 @@ export const mountRoom: GameRoom = target => {
       }
       waitingRoom(content, props, drafts, heroViews);
       const current = room.lastResult;
-      if (current) content.prepend(table.render(props, current as BattleView));
+      if (current) content.prepend(table.render(props, current as BattleView, isPreparing));
       else table.reset();
       const settings = content.querySelector<HTMLDetailsElement>('details.room-options');
       if (settings) settings.open = settingsOpen;
       body.replaceChildren(header, content);
       last = key;
-    },
-    dispose() { music.dispose(); for (const sound of voiceAudio) sound.pause(); voiceAudio.clear(); voices.reset(); skills.reset(); damageSounds.reset(); recoverySounds.reset(); if (cardFont) document.fonts.delete(cardFont); if (uiFont) document.fonts.delete(uiFont); drafts.clear(); table.reset(); root.replaceChildren(); },
+  }
+  const gate = createInitialLoadGate<GameRoomProps>({
+    key: props => props.room.phase === 'waiting' ? null : JSON.stringify([props.room.matchId, props.game.assetBase, props.game.assetRevision]),
+    version: props => JSON.stringify([props.room, props.connected, props.message, props.player.id, props.game.version, props.game.assetBase, props.game.assetRevision]),
+    prepare: configureAssets,
+    render: renderRoom,
+    visible: () => new Promise<void>(resolve => requestAnimationFrame(() => resolve())).then(() => waitForVisibleImages(root)),
+  });
+  return {
+    update(props) { return gate.update(props); },
+    dispose() { gate.dispose(); stylesheets.dispose(); music.dispose(); for (const sound of voiceAudio) sound.pause(); voiceAudio.clear(); voices.reset(); skills.reset(); damageSounds.reset(); recoverySounds.reset(); if (cardFont) document.fonts.delete(cardFont); if (uiFont) document.fonts.delete(uiFont); drafts.clear(); table.reset(); root.replaceChildren(); },
   };
 };

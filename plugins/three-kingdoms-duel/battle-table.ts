@@ -345,7 +345,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
   let chosenZoneChoiceId: string | null = null;
   const delayedPickers = new Set<HTMLElement>();
   let animatedZoneChoice: string | null = null;
-  function revealPicker(picker: HTMLElement) {
+  function revealPicker(picker: HTMLElement, preparing = false) {
     picker.hidden = false;
     const id = picker.dataset.zoneChoice;
     const targetId = picker.dataset.zoneTarget;
@@ -357,6 +357,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
     const from = target.getBoundingClientRect(), to = field.getBoundingClientRect();
     const x = to.left + to.width / 2, y = to.top + to.height / 2;
     picker.style.left = x + 'px'; picker.style.top = y + 'px';
+    if (preparing) { animatedZoneChoice = id; return; }
     if (animatedZoneChoice === id || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const dx = from.left + from.width / 2 - x, dy = from.top + from.height / 2 - y;
     animatedZoneChoice = id;
@@ -457,7 +458,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       discarding = false;
       clearSelection();
     },
-    render(props: GameRoomProps, battle: BattleView) {
+    render(props: GameRoomProps, battle: BattleView, preparing = false) {
       const self = battle.seats.find(seat => seat.id === props.player.id)!;
       const placement = arrangeOpponents(battle.seats, self.id);
       const active = battle.seats.find(seat => seat.id === battle.activeId)!;
@@ -478,7 +479,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       if (nextMatch || nextChoiceId !== choiceId) debugCardFilter = 'all';
       if (nextMatch) { judgmentDisplay.reset(); heldJudgmentDiscard = null; lastJudgmentDiscardHeldId = null; heroDetailId = null; animatedZoneChoice = null; motionGeneration++; pendingMotions = 0; activeFlights.clear(); flightDestinations.clear(); materialFlights.clear(); activeDiscards.clear(); activeZones.clear(); priorEquipment.clear(); chosenZoneOrigin = null; chosenZoneChoiceId = null; delayedPickers.clear(); discardPresentation.reset(); playLayer.replaceChildren(); }
       const flights = battle.cardFlights ?? [];
-      const animateFlights = shown && !nextMatch && props.connected && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const animateFlights = !preparing && shown && !nextMatch && props.connected && !matchMedia('(prefers-reduced-motion: reduce)').matches;
       const newFlights = flightTracker.update(flights, animateFlights);
       const newRecoveries = recoveryTracker.update(battle.recoveryEffects ?? [], animateFlights);
       const presentation = battle.judgmentPresentation;
@@ -540,7 +541,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       if (chosenZoneChoiceId && chosenZoneChoiceId !== nextChoiceId) { chosenZoneOrigin = null; chosenZoneChoiceId = null; }
       const nextTurn = !nextMatch && shown && turn !== battle.turn;
       const impact = battle.impact;
-      const newImpact = shown && !nextMatch && impact && animatedImpact !== battle.impactSeq ? impact : null;
+      const newImpact = !preparing && shown && !nextMatch && impact && animatedImpact !== battle.impactSeq ? impact : null;
       if (nextMatch || nextTurn || nextChoiceId !== choiceId || (!isMyTurn && !ownChoice)) {
         discarding = false;
         pending = false;
@@ -761,7 +762,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         picker.setAttribute('aria-label', ownChoice.text);
         picker.dataset.zoneChoice = ownChoice.id;
         if (ownChoice.targetId) picker.dataset.zoneTarget = ownChoice.targetId;
-        afterMount(picker, () => { if (!picker.hidden) revealPicker(picker); });
+        afterMount(picker, () => { if (!picker.hidden) revealPicker(picker, preparing); });
         picker.dataset.zoneCount = String(new Set(battle.zoneCards.map(card => card.zone)).size);
         picker.append(el('strong', '', ownChoice.text));
         for (const [zone, label] of [['hand', '手牌'], ['equipment', '装备'], ['judgment', '判定牌']] as const) {
@@ -1482,7 +1483,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       }
       lastTable = table;
       lastProps = props;
-      afterMount(table, () => judgmentDisplay.update(presentation, table, judgmentOrigin, props, animateFlights));
+      afterMount(table, () => judgmentDisplay.update(presentation, table, judgmentOrigin, props, animateFlights, preparing));
       lastHandCards = new Map(cardButtons);
       lastPanels = new Map(panels);
       for (const flight of newFlights) {
@@ -1629,7 +1630,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         if (generation !== motionGeneration || !lastTable?.isConnected) return;
         animateEffect(lastTable, recovery, 'recovery', lastPanels, props, playLayer, () => generation === motionGeneration ? lastPanels.get(recovery.targetId) : undefined);
       });
-      if (nextTurn && !paused) banner.classList.add('entered');
+      if (nextTurn && !paused && !preparing) banner.classList.add('entered');
       if (finished && newImpact) banner.classList.add('conclusion');
       return table;
     },

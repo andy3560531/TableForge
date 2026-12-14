@@ -7,6 +7,7 @@ import './style.css';
 import './lobby.css';
 import { Maintenance } from './Maintenance.tsx';
 import { PluginRoom } from './PluginRoom.tsx';
+import { LoadingScreen } from './LoadingScreen.tsx';
 
 const socket = io({ autoConnect: false });
 const sessionKey = 'tableforge.session';
@@ -143,6 +144,7 @@ function App() {
   const [message, setMessage] = useState('');
   const [gameId, setGameId] = useState('');
   const [busy, setBusy] = useState(false);
+  const [restoring, setRestoring] = useState(() => !!localStorage.getItem(sessionKey));
   const authPending = useRef<string | undefined>(undefined);
   const currentToken = useRef(localStorage.getItem(sessionKey));
   const authenticate = useRef(async (payload: Record<string, unknown>) => {
@@ -169,6 +171,7 @@ function App() {
       setSignedIn(true);
     } catch (error) {
       if (socket.id === connectionId) {
+        if (payload.kind === 'resume') setRestoring(false);
         setMessage(error instanceof Error ? error.message : '登录失败，请刷新重试');
       }
     } finally {
@@ -191,6 +194,7 @@ function App() {
     }
     function superseded() {
       currentToken.current = null;
+      setRestoring(false);
       setSignedIn(false);
       setSession(null);
       setSnapshot(null);
@@ -204,6 +208,13 @@ function App() {
         .off('superseded', superseded).off('problem', setMessage).disconnect();
     };
   }, []);
+
+  useEffect(() => {
+    if (!restoring) return;
+    if (session && snapshot) { setRestoring(false); return; }
+    const timeout = setTimeout(() => setRestoring(false), 12000);
+    return () => clearTimeout(timeout);
+  }, [restoring, session, snapshot]);
 
   const send: Send = async (event, payload = null) => {
     if (!socket.connected || !signedIn) return false;
@@ -230,6 +241,7 @@ function App() {
   const mode = roomGame?.modes.find(item => item.id === room?.modeId);
   const waiting = room?.phase === 'waiting';
   const canStart = !!room && !!mode && room.count >= mode.minPlayers && room.members.every(item => item.ready && item.online);
+  if (restoring && (!session || !snapshot)) return <LoadingScreen message="正在恢复游戏连接…"/>;
   if (room && roomGame?.roomUi === 'plugin' && snapshot) {
     return <main className={room.phase === 'waiting' ? 'plugin-waiting-shell' : 'plugin-table-shell'}><PluginRoom key={room.id} room={room} game={roomGame} player={snapshot.me}
       connected={signedIn} message={message}

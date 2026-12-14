@@ -1,3 +1,14 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>TableForge</title></head>
-<body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>TableForge</title>
+<style>
+  body { margin: 0; background: #f8f7f2; }
+  .app-loading-screen { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; padding: 24px; background: #f8f7f2; color: #353347; font-family: system-ui, sans-serif; color-scheme: light; }
+  .app-loading-card { display: grid; justify-items: center; gap: 14px; text-align: center; }
+  .app-loading-logo { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 16px; background: #e8e1ff; color: #7059d7; font-size: 29px; }
+  .app-loading-card strong { font-size: 23px; letter-spacing: -.3px; }
+  .app-loading-card p { margin: 0; color: #777388; font-size: 14px; }
+  .app-loading-spinner { width: 22px; height: 22px; box-sizing: border-box; border: 3px solid #ded8f2; border-top-color: #7059d7; border-radius: 50%; animation: app-loading-spin .9s linear infinite; }
+  @keyframes app-loading-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .app-loading-spinner { animation: none; } }
+</style></head>
+<body><div id="root"><div class="app-loading-screen" role="status"><div class="app-loading-card"><span class="app-loading-logo" aria-hidden="true">✦</span><strong>TableForge</strong><span class="app-loading-spinner" aria-hidden="true"></span><p>正在加载游戏…</p></div></div></div><script type="module" src="/src/main.tsx"></script></body></html>

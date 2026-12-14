@@ -71,6 +71,7 @@ export type GameRoomProps = {
   };
 };
 export type GameRoom = (container: HTMLElement) => {
-  update(props: GameRoomProps): void;
+  /** 可返回准备首屏资源的 Promise；同步插件仍可直接返回。 */
+  update(props: GameRoomProps): void | Promise<void>;
   dispose(): void;
 };
