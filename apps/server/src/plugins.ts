@@ -23,6 +23,7 @@ function validate(manifest: GameManifest): void {
   if (!manifest || typeof manifest.id !== 'string' || manifest.id.length > 64 || !slug.test(manifest.id) ||
       typeof manifest.version !== 'string' || manifest.version.length > 32 || !version.test(manifest.version) ||
       (!Number.isInteger(manifest.apiVersion) || manifest.apiVersion < 1 || manifest.apiVersion > PLUGIN_API) ||
+      (manifest.thumbnail !== undefined && (typeof manifest.thumbnail !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,179}\.(png|jpg|jpeg|webp|gif)$/.test(manifest.thumbnail))) ||
       (manifest.roomUi !== undefined && (manifest.apiVersion < 2 || manifest.roomUi !== 'plugin')) || typeof manifest.name !== 'string' || !manifest.name.trim() ||
       !Array.isArray(manifest.modes) || !manifest.modes.length || !manifest.modes.every(validMode) ||
       new Set(manifest.modes.map(mode => mode.id)).size !== manifest.modes.length) {
@@ -47,7 +48,7 @@ async function loadPlugin(manifest: GameManifest, directory: string, revision = 
   const base = `/games/${manifest.id}/${manifest.version}`;
   return { info: {
     id: manifest.id, version: manifest.version, apiVersion: manifest.apiVersion,
-    name: manifest.name, roomUi: manifest.roomUi, modes: manifest.modes.map(({ id, label, minPlayers, maxPlayers }) =>
+    name: manifest.name, thumbnail: manifest.thumbnail, roomUi: manifest.roomUi, modes: manifest.modes.map(({ id, label, minPlayers, maxPlayers }) =>
       ({ id, label, minPlayers, maxPlayers })),
     clientUrl: base + '/client.mjs', assetBase: base + '/assets/',
   }, directory, rules };

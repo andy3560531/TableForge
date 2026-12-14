@@ -82,6 +82,52 @@ test('非房主可以看到牌包配置，但不能修改房间设置', () => {
   } finally { cleanup(); }
 });
 
+test('等待房间展示实际席位与配置，并保留准备和机器人操作', () => {
+  const { root, room, props, cleanup } = setup();
+  try {
+    const calls: string[] = [];
+    props.controls.ready = ready => calls.push(`ready:${ready}`);
+    props.controls.addBot = () => calls.push('add');
+    props.controls.removeBot = id => calls.push(`remove:${id}`);
+    props.game.botSupported = true;
+    props.room.members.push({ id: 'bot', nickname: '机器人 1', ready: true, online: true, reconnectBy: null, bot: true });
+    props.room.count = 2;
+    room.update(props);
+    assert.equal(root.querySelectorAll('.waiting-seat').length, 2);
+    assert.match(root.querySelector('.waiting-panel-heading')!.textContent!, /2 \/ 2/);
+    assert.match(root.querySelector('.waiting-settings-list')!.textContent!, /示例手牌包/);
+    const ready = root.querySelector<HTMLButtonElement>('.waiting-center button')!;
+    ready.click();
+    assert.deepEqual(calls, ['ready:true']);
+    root.querySelector<HTMLButtonElement>('.waiting-remove')!.click();
+    assert.deepEqual(calls, ['ready:true', 'remove:bot']);
+    assert.equal([...root.querySelectorAll<HTMLButtonElement>('.lobby-room-actions button')].find(node => node.textContent?.includes('添加机器人'))!.disabled, true);
+    props.room.members.pop(); props.room.count = 1;
+    room.update(props);
+    assert.equal(root.querySelectorAll('.waiting-seat-open').length, 1);
+    [...root.querySelectorAll<HTMLButtonElement>('.lobby-room-actions button')].find(node => node.textContent?.includes('添加机器人'))!.click();
+    assert.deepEqual(calls, ['ready:true', 'remove:bot', 'add']);
+  } finally { cleanup(); }
+});
+
+test('房间设置以模态窗口打开，房间状态更新时保持打开并可关闭', () => {
+  const { dom, root, room, props, cleanup } = setup();
+  const prototype = dom.window.HTMLDialogElement.prototype;
+  const show = prototype.showModal;
+  const close = prototype.close;
+  prototype.showModal = function () { this.open = true; };
+  prototype.close = function () { this.open = false; };
+  try {
+    root.querySelector<HTMLButtonElement>('.waiting-edit')!.click();
+    assert.equal(root.querySelector<HTMLDialogElement>('.waiting-options-dialog')!.open, true);
+    props.room.members[0].ready = true;
+    room.update(props);
+    assert.equal(root.querySelector<HTMLDialogElement>('.waiting-options-dialog')!.open, true);
+    root.querySelector<HTMLButtonElement>('.waiting-settings-close-top')!.click();
+    assert.equal(root.querySelector<HTMLDialogElement>('.waiting-options-dialog')!.open, false);
+  } finally { prototype.showModal = show; prototype.close = close; cleanup(); }
+});
+
 
 test('起始牌不足时房间提示并禁用开局，补充牌包后可开局', () => {
   const { root, room, props, cleanup } = setup();

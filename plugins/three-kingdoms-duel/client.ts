@@ -5,6 +5,7 @@ import { registry } from './registry.ts';
 import { getMode } from './modes/index.ts';
 import { createBattleTable } from './battle-table.ts';
 import { roomStyle } from './room-style.ts';
+import { waitingRoomStyle } from './waiting-room-style.ts';
 import { createBackgroundMusic } from './background-music.ts';
 import { createCardVoices, createVoiceTracker } from './card-voices.ts';
 import { createAudioSettings } from './audio-settings.ts';
@@ -45,48 +46,89 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
   }).join('、');
   const packSummary = element('p', `手牌包：${names(selectedCards, cardPacks)}；武将包：${heroSummary}`);
   packSummary.className = 'room-pack-summary';
-  body.append(packSummary);
+  const layout = element('div'); layout.className = 'waiting-layout';
+  const tablePanel = element('section'); tablePanel.className = 'waiting-table-panel';
+  const panelHeading = element('div'); panelHeading.className = 'waiting-panel-heading';
+  panelHeading.append(element('h2', '这一桌的朋友'), element('small', `${room.count} / ${room.capacity} 人`));
+  const table = element('div'); table.className = 'waiting-table'; table.dataset.capacity = String(room.capacity);
+  const surface = element('div'); surface.className = 'waiting-surface';
+  const center = element('div'); center.className = 'waiting-center';
+  const centerIcon = element('span', '✳'); centerIcon.className = 'waiting-center-icon'; centerIcon.setAttribute('aria-hidden', 'true');
+  const readyButton = button(member.ready ? '取消准备' : '我准备好了', () => controls.ready(!member.ready), !connected);
+  readyButton.className = 'waiting-primary';
+  center.append(centerIcon, element('strong', '坐好，准备开玩'), element('p', member.ready ? '准备好了，等待其他玩家' : '等大家准备好，就可以开始啦'), readyButton);
+  surface.append(center); table.append(surface); tablePanel.append(panelHeading, table);
+  const sidebar = element('aside'); sidebar.className = 'waiting-sidebar';
+  const settingsPanel = element('section'); settingsPanel.className = 'waiting-settings-panel';
+  const settingsTitle = element('div'); settingsTitle.className = 'waiting-settings-title'; settingsTitle.append(element('h2', '本局设置'));
+  settingsPanel.append(settingsTitle);
+  const settingsList = element('div'); settingsList.className = 'waiting-settings-list';
+  function setting(label: string, value: string) {
+    const row = element('div'); row.className = 'waiting-setting'; row.append(element('span', label), element('strong', value)); settingsList.append(row);
+  }
+  setting('游戏', game.name); setting('游戏模式', mode?.label ?? room.modeId);
+  setting('手牌包', names(selectedCards, cardPacks)); setting('武将包', heroSummary);
+  setting('房间权限', room.locked ? '密码房间' : '公开房间');
+  setting('调试模式', activePool.debugMode ? '开启' : '关闭');
+  settingsPanel.append(settingsList, packSummary);
   const totalCards = Object.values(activePool.cardCounts).reduce((total, count) => total + count, 0);
   const requiredOpeningCards = room.count * modeRules.openingHand;
   if (totalCards < requiredOpeningCards) {
     const notice = element('p', `当前牌池只有 ${totalCards} 张，不足以为 ${room.count} 名玩家各发 ${modeRules.openingHand} 张起始手牌，请选择更多手牌包。`);
-    notice.className = 'pack-notice'; body.append(notice);
+    notice.className = 'pack-notice'; settingsPanel.append(notice);
   }
-  if (activePool.debugMode) body.append(element('p', '调试模式已开启：出牌阶段可从牌堆或弃牌堆取牌。'));
+  if (activePool.debugMode) { const debugNotice = element('p', '调试模式已开启：出牌阶段可从牌堆或弃牌堆取牌。'); debugNotice.className = 'waiting-note'; settingsPanel.append(debugNotice); }
+  sidebar.append(settingsPanel); layout.append(tablePanel, sidebar); body.append(layout);
   const players = element('ul');
   players.className = 'lobby-room-players';
-  for (const seat of room.members) {
+  for (const [index, seat] of room.members.entries()) {
     const status = !seat.online ? '等待重连' : seat.ready ? '已准备' : '待准备';
-    const row = element('li');
+    const row = element('li'); row.className = `waiting-seat seat-${index}`;
     const avatar = element('span', Array.from(seat.nickname)[0] ?? '玩');
     avatar.className = 'lobby-room-avatar'; avatar.setAttribute('aria-hidden', 'true');
     const info = element('span'); info.className = 'lobby-room-player-info';
     info.append(element('strong', seat.nickname), element('small', seat.id === room.hostId ? '房主' : seat.bot ? '机器人' : '玩家'));
     const state = element('span', status); state.className = 'lobby-room-player-status';
     if (seat.ready && seat.online) state.classList.add('ready');
-    row.append(avatar, info, state);
-    if (host && seat.bot) row.append(button('移除', () => controls.removeBot(seat.id), !connected));
+    const view = button('', () => {
+      const dialog = element('dialog'); dialog.className = 'waiting-profile';
+      const heading = element('h2', '玩家资料');
+      const name = element('p', seat.nickname); name.className = 'waiting-profile-name';
+      const detail = element('p', `${seat.id === room.hostId ? '房主' : seat.bot ? '机器人' : '玩家'} · ${seat.online ? '在线' : '等待重连'} · ${status}`);
+      const close = button('关闭', () => { dialog.close(); dialog.remove(); });
+      dialog.addEventListener('close', () => dialog.remove(), { once: true });
+      dialog.append(heading, name, detail, close); body.append(dialog); dialog.showModal();
+    });
+    view.className = 'waiting-seat-view'; view.setAttribute('aria-label', `查看${seat.nickname}的资料`); view.append(avatar, info, state);
+    row.append(view);
+    if (host && seat.bot) { const remove = button('移除', () => controls.removeBot(seat.id), !connected); remove.className = 'waiting-remove'; row.append(remove); }
     players.append(row);
   }
-  body.append(players);
+  for (let index = room.members.length; index < room.capacity; index++) {
+    const row = element('li', '＋ 等待玩家加入'); row.className = `waiting-seat waiting-seat-open seat-${index}`; players.append(row);
+  }
+  table.append(players);
   const actions = element('div');
   actions.className = 'actions lobby-room-actions';
-  actions.append(button(member.ready ? '取消准备' : '准备', () => controls.ready(!member.ready), !connected));
   if (host) {
     const canStart = connected && totalCards >= requiredOpeningCards && !!mode && room.count >= mode.minPlayers &&
       room.members.every(seat => seat.online && seat.ready);
-    actions.append(button('开始游戏', controls.start, !canStart));
+    const start = button('开始游戏', controls.start, !canStart); start.className = 'waiting-primary waiting-start'; settingsPanel.append(start);
     if (game.botSupported) {
-      actions.append(button('添加机器人', controls.addBot, !connected || room.count >= room.capacity));
+      actions.append(button('＋ 添加机器人', controls.addBot, !connected || room.count >= room.capacity));
       actions.append(button('补足最低人数', controls.fillBots, !connected || !mode || room.count >= mode.minPlayers));
     }
   }
-  body.append(actions);
+  const hint = element('span', host ? '点击已入座玩家可查看资料' : '点击玩家查看资料，房主可调整设置'); hint.className = 'waiting-actions-hint'; actions.append(hint);
+  tablePanel.append(actions);
 
   if (host) {
+    const settingsDialog = element('dialog'); settingsDialog.className = 'waiting-options-dialog'; settingsDialog.setAttribute('aria-label', '房间设置');
     const settings = element('details');
     settings.className = 'room-options';
-    settings.append(element('summary', '房间设置'));
+    settings.open = true;
+    const settingsHeading = element('summary', '房间设置'); settingsHeading.onclick = event => event.preventDefault(); settings.append(settingsHeading);
+    const closeTop = button('×', () => settingsDialog.close()); closeTop.className = 'waiting-settings-close-top'; closeTop.setAttribute('aria-label', '关闭房间设置'); settings.append(closeTop);
     const form = element('form');
     const name = element('input');
     name.required = true;
@@ -259,7 +301,8 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
     if (room.locked) appendLabel(form, '移除原密码', clear);
     const save = element('button', '保存房间设置');
     save.disabled = !connected;
-    form.append(save);
+    const closeSettings = button('关闭', () => settingsDialog.close()); closeSettings.className = 'waiting-settings-close';
+    form.append(save, closeSettings);
     form.onsubmit = event => {
       event.preventDefault();
       const pending = draft(select.value);
@@ -274,7 +317,9 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
       password.value = '';
     };
     settings.append(form);
-    body.append(settings);
+    settingsDialog.append(settings); settingsPanel.append(settingsDialog);
+    const edit = button('修改 ›', () => { if (!settingsDialog.open) settingsDialog.showModal(); });
+    edit.className = 'waiting-edit'; settingsTitle.append(edit);
   }
 }
 
@@ -384,7 +429,7 @@ export const mountRoom: GameRoom = target => {
         document.fonts.add(font);
         uiFontReady = font.load().catch(() => { document.fonts.delete(font); if (uiFont === font) uiFont = null; });
       }
-      const nextStyle = roomStyle + `\n.duel-table { --table-background: url(${asset('main_bg.jpg')}); --hero-detail-background: url(${asset('hero_detail_bg.png')}); --hero-heading-background: url(${asset('hero_heading.png')}); --hero-button-background: url(${asset('hero_button.png')}); --hero-close-background: url(${asset('hero_close.png')}); --hero-story-button: url(${asset('story_button.png')}); --ui-button-background: url(${asset('button_bg.png')}); --equipment-background: url(${asset('eq_bg.png')}); --player-frame: url(${asset('bronze1.png')}); --hand-count-background: url(${asset('card_count.png')}); --player-decoration-top: url(${asset('bronze_d1.png')}); --player-decoration-bottom: url(${asset('bronze_d2.png')}); --card-background: url(${asset('three-kingdoms-duel.layout.card.card_bg.png')}); --card-back-background: url(${asset('card_back_bg.png')}); --card-base-title: url(${asset('three-kingdoms-duel.layout.card.base_type.png')}); --card-trick-title: url(${asset('three-kingdoms-duel.layout.card.trick_type.png')}); --card-equipment-title: url(${asset('three-kingdoms-duel.layout.card.equipment_type.png')}); }`;
+      const nextStyle = roomStyle + waitingRoomStyle + `\n.duel-table { --table-background: url(${asset('main_bg.jpg')}); --hero-detail-background: url(${asset('hero_detail_bg.png')}); --hero-heading-background: url(${asset('hero_heading.png')}); --hero-button-background: url(${asset('hero_button.png')}); --hero-close-background: url(${asset('hero_close.png')}); --hero-story-button: url(${asset('story_button.png')}); --ui-button-background: url(${asset('button_bg.png')}); --equipment-background: url(${asset('eq_bg.png')}); --player-frame: url(${asset('bronze1.png')}); --hand-count-background: url(${asset('card_count.png')}); --player-decoration-top: url(${asset('bronze_d1.png')}); --player-decoration-bottom: url(${asset('bronze_d2.png')}); --card-background: url(${asset('three-kingdoms-duel.layout.card.card_bg.png')}); --card-back-background: url(${asset('card_back_bg.png')}); --card-base-title: url(${asset('three-kingdoms-duel.layout.card.base_type.png')}); --card-trick-title: url(${asset('three-kingdoms-duel.layout.card.trick_type.png')}); --card-equipment-title: url(${asset('three-kingdoms-duel.layout.card.equipment_type.png')}); }`;
       if (style.textContent !== nextStyle) style.textContent = nextStyle;
       const pending = [
         stylesheets.load(customStyle, props.asset('three-kingdoms-duel.layout.card.card.css')),
@@ -406,7 +451,7 @@ export const mountRoom: GameRoom = target => {
         savedPool = poolKey;
         drafts.clear();
       }
-      const settingsOpen = body.querySelector<HTMLDetailsElement>('details.room-options')?.open ?? false;
+      const settingsOpen = body.querySelector<HTMLDialogElement>('dialog.waiting-options-dialog')?.open ?? false;
       const playing = room.phase !== 'waiting';
       music.update(playing, props.asset('three-kingdoms-duel.audio.bg.default.mp3'));
       voiceAsset = props.asset;
@@ -441,8 +486,13 @@ export const mountRoom: GameRoom = target => {
       header.className = 'lobby-room-header';
       const selected = game.modes.find(mode => mode.id === room.modeId);
       const title = element('div');
-      title.append(element('h1', room.name), element('p', `${game.name} · ${selected?.label ?? ''} · ${room.count}/${room.capacity} 人`));
-      header.append(title, button(player.id === room.hostId ? '解散房间' : '退出房间', controls.leave, !connected));
+      const breadcrumb = element('p', 'TableForge  ·  房间'); breadcrumb.className = 'waiting-breadcrumb';
+      const back = button(player.id === room.hostId ? '← 解散房间并返回大厅' : '← 返回游戏大厅', controls.leave, !connected); back.className = 'waiting-back';
+      title.append(breadcrumb, back, element('h1', room.name), element('p', '一张属于朋友们的桌子，坐下就好。'));
+      const badges = element('div'); badges.className = 'waiting-badges';
+      const modeTag = element('span', selected?.label ?? room.modeId); modeTag.className = 'waiting-mode-tag';
+      const statusTag = element('span', connected ? '● 等待中' : '● 连接中'); statusTag.className = 'waiting-status-tag';
+      badges.append(modeTag, statusTag); header.append(title, badges);
       const content = element('div');
       content.className = 'lobby-room-content';
       if (message) {
@@ -454,9 +504,9 @@ export const mountRoom: GameRoom = target => {
       const current = room.lastResult;
       if (current) content.prepend(table.render(props, current as BattleView, isPreparing));
       else table.reset();
-      const settings = content.querySelector<HTMLDetailsElement>('details.room-options');
-      if (settings) settings.open = settingsOpen;
       body.replaceChildren(header, content);
+      const settings = content.querySelector<HTMLDialogElement>('dialog.waiting-options-dialog');
+      if (settings && settingsOpen) settings.showModal();
       last = key;
   }
   const gate = createInitialLoadGate<GameRoomProps>({

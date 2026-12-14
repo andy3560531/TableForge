@@ -36,6 +36,7 @@ export class Rooms {
   private summary(room: Room): RoomSummary {
     return {
       id: room.id, name: room.name, gameId: room.plugin.info.id, modeId: room.mode.id,
+      hostNickname: room.members.get(room.hostId)?.nickname,
       count: room.members.size, capacity: room.mode.maxPlayers, locked: !!room.password,
       phase: !room.match ? 'waiting' : this.paused(room) ? 'paused' : 'playing',
     };

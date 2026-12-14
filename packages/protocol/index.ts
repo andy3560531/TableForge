@@ -6,6 +6,7 @@ export type GameManifest = {
   version: string;
   apiVersion: number;
   name: string;
+  thumbnail?: string;
   modes: Mode[];
   roomUi?: 'plugin';
 };
@@ -32,6 +33,7 @@ export type GameClient = (element: HTMLElement, props: GameClientProps) => void 
 export type Session = Player & { token: string; recoveryEnabled: boolean };
 export type RoomSummary = {
   id: string; name: string; gameId: string; modeId: string;
+  hostNickname?: string;
   count: number; capacity: number; locked: boolean; phase: 'waiting' | 'playing' | 'paused';
 };
 export type RoomView = RoomSummary & {

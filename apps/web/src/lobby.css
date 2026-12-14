@@ -1,89 +1,48 @@
-/* 多游戏大厅：视觉与布局独立于游戏插件和对局界面。 */
-body:has(.lobby-page) { background:#f8f7f2; color-scheme:light; }
-main.lobby-page { --ink:#272b38; --muted:#737685; min-height:100dvh; max-width:none; width:100%; margin:0; padding:0; background:#f8f7f2; color:var(--ink); font-family:system-ui,-apple-system,"Microsoft YaHei",sans-serif; }
-.lobby-page .lobby-top { height:68px; display:flex; justify-content:initial; align-items:center; gap:36px; margin:0; padding:0 34px; border-bottom:1px solid #eeedf0; background:#fff; }
-.lobby-page .lobby-logo { display:flex; align-items:center; gap:10px; color:#29283b; font-size:20px; font-weight:750; letter-spacing:-.5px; white-space:nowrap; }
-.lobby-page .lobby-logo span { width:30px; height:30px; border-radius:10px; background:#6e57d9; color:#fff; display:grid; place-items:center; font-size:17px; transform:rotate(-8deg); }
-.lobby-page .lobby-top nav { height:100%; display:flex; align-items:center; }
-.lobby-page .lobby-nav-current { display:flex; align-items:center; height:100%; border-bottom:3px solid #7158dc; color:#302c45; font-size:14px; font-weight:650; }
-.lobby-page .lobby-top-right { margin-left:auto; display:flex; align-items:center; gap:16px; color:#656676; font-size:14px; white-space:nowrap; }
-.lobby-page .lobby-online::before,.lobby-page .lobby-offline::before { content:''; display:inline-block; width:7px; height:7px; border-radius:50%; background:#56bc88; margin-right:6px; vertical-align:middle; }
-.lobby-page .lobby-offline::before { background:#d38668; }
-.lobby-page .lobby-identity { position:relative; margin:0; }
-.lobby-page .lobby-identity summary { display:flex; align-items:center; gap:9px; list-style:none; }
-.lobby-page .lobby-identity summary::-webkit-details-marker { display:none; }
-.lobby-page .lobby-avatar { display:grid; place-items:center; width:34px; height:34px; background:#ffdfb6; border-radius:12px; color:#91603f; font-weight:700; }
-.lobby-page .lobby-identity-panel { position:absolute; z-index:5; top:46px; right:0; width:min(320px,90vw); padding:16px; border:1px solid #e5e2eb; border-radius:12px; background:#fff; color:#353746; white-space:normal; overflow-wrap:anywhere; box-shadow:0 12px 35px #24202b22; }
-.lobby-page .lobby-identity-panel p { margin:8px 0 0; font-size:13px; line-height:1.5; }
-.lobby-page .lobby-top-right > button.secondary { width:auto; min-height:38px; padding:6px 10px; color:#747687; border:0; background:transparent; }
-.lobby-page .settings { top:60px; right:16px; width:min(390px,calc(100vw - 32px)); padding:20px; border:1px solid #e5e2eb; border-radius:14px; background:#fff; color:#353746; white-space:normal; box-shadow:0 12px 35px #24202b33; }
-.lobby-page .settings input,.lobby-page .settings select { color:#353746; background:#fafafa; border-color:#e3e3e5; }
-.lobby-page .settings button { color:#fff; background:#7059d7; }
-.lobby-page .settings button.secondary { color:#6c55cf; background:#eeeafd; border:0; }
-.lobby-page .settings .notice { color:#6d492b; background:#fff1df; }
-.lobby-page .lobby-shell { max-width:1200px; margin:auto; padding:35px 38px 38px; }
-.lobby-page .lobby-notice { margin:0 0 14px; padding:10px 14px; border-radius:10px; background:#fff0d9; color:#80572b; }
-.lobby-page .lobby-welcome { min-height:128px; padding:23px 28px; display:flex; align-items:center; justify-content:space-between; gap:20px; overflow:hidden; border-radius:18px; background:#ece8ff; }
-.lobby-page .lobby-welcome h1 { color:#272b38; font-size:27px; font-weight:750; letter-spacing:-.6px; }
-.lobby-page .lobby-welcome p { margin-top:8px; color:#6f6a85; font-size:14px; }
-.lobby-page .lobby-shapes { display:flex; align-items:center; gap:9px; margin-right:35px; transform:rotate(-5deg); }
-.lobby-page .lobby-shapes span { display:grid; place-items:center; width:56px; height:68px; border-radius:12px; background:#fff; color:#e77677; box-shadow:0 7px 16px #6d57a51e; font-size:30px; font-weight:700; transform:rotate(-11deg); }
-.lobby-page .lobby-shapes span:nth-child(2) { height:56px; border-radius:17px; background:#a9dcc5; color:#28664e; transform:rotate(9deg); }
-.lobby-page .lobby-shapes span:nth-child(3) { width:53px; height:67px; background:#ffce8f; color:#89572e; transform:rotate(14deg); }
-.lobby-page .lobby-content { display:grid; grid-template-columns:minmax(0,1fr) 285px; gap:32px; margin:31px 0 0; }
-.lobby-page .lobby-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
-.lobby-page h2 { font-size:20px; font-weight:700; letter-spacing:-.3px; }
-.lobby-page .lobby-heading h2 span { margin-left:7px; color:#94949c; font-size:13px; font-weight:500; }
-.lobby-page .lobby-toolbar { display:flex; align-items:center; gap:10px; margin-bottom:14px; }
-.lobby-page .lobby-search { position:relative; flex:1; min-width:0; }
-.lobby-page .lobby-search span { position:absolute; left:13px; top:5px; color:#9899a4; font-size:24px; }
-.lobby-page input,.lobby-page select { min-height:43px; border:1px solid #e3e3e5; border-radius:10px; background:#fff; color:#353746; padding:9px 12px; }
-.lobby-page .lobby-search input { padding-left:40px; }
-.lobby-page .lobby-toolbar select { width:auto; max-width:140px; }
-.lobby-page .lobby-rooms { margin:0; padding:0; list-style:none; overflow:hidden; border:1px solid #efedf0; border-radius:16px; background:#fff; }
-.lobby-page .lobby-room { display:grid; grid-template-columns:45px minmax(0,1fr) auto auto; gap:14px; align-items:center; padding:16px 18px; }
-.lobby-page .lobby-room + .lobby-room { border-top:1px solid #f0eff0; }
-.lobby-page .lobby-room-icon { width:43px; height:43px; display:grid; place-items:center; border-radius:14px; background:#eeeaff; color:#725bd4; font:700 22px serif; }
-.lobby-page .lobby-room:nth-child(2) .lobby-room-icon { background:#fff0d9; color:#c58137; }
-.lobby-page .lobby-room:nth-child(3n) .lobby-room-icon { background:#e4f2ea; color:#4c9873; }
-.lobby-page .lobby-room-info { min-width:0; overflow-wrap:anywhere; }
-.lobby-page .lobby-room-info strong { font-size:15px; color:#30313c; }
-.lobby-page .lobby-room-info p { margin-top:5px; color:#8c8c98; font-size:13px; line-height:1.4; }
-.lobby-page .lobby-seats { color:#6f7080; font-size:13px; white-space:nowrap; font-variant-numeric:tabular-nums; }
-.lobby-page .lobby-join { display:flex; align-items:center; gap:7px; }
-.lobby-page .lobby-join input { width:110px; min-height:38px; font-size:13px; }
-.lobby-page .lobby-join button { min-height:38px; padding:9px 14px; border:0; border-radius:9px; color:#6c55cf; background:#eeeafd; font-size:13px; font-weight:650; white-space:nowrap; }
-.lobby-page .lobby-join button:hover:not(:disabled) { background:#ded6fb; }
-.lobby-page .lobby-join button:disabled { color:#9e9ea8; background:#f2f2f3; opacity:1; }
-.lobby-page .lobby-empty { padding:30px; color:#888; text-align:center; }
-.lobby-page .lobby-create { align-self:start; padding:22px; border:1px solid #eceaee; border-radius:17px; background:#fff; box-shadow:0 9px 32px #3f365207; }
-.lobby-page .lobby-create > p { margin:6px 0 18px; color:#90919d; font-size:13px; line-height:1.5; }
-.lobby-page .lobby-create-form { display:grid; gap:12px; }
-.lobby-page .lobby-create-form label { display:grid; gap:6px; color:#696a79; font-size:13px; font-weight:550; }
-.lobby-page .lobby-create-form input,.lobby-page .lobby-create-form select { background:#fafafa; }
-.lobby-page .lobby-hint { margin-top:-5px; color:#9695a1; font-size:12px; }
-.lobby-page button.lobby-primary { width:100%; min-height:44px; margin-top:3px; border:0; border-radius:10px; background:#7059d7; color:#fff; font-weight:700; }
-.lobby-page button.lobby-primary:hover { background:#5e47c6; }
-.lobby-page .lobby-footer { display:flex; justify-content:space-between; gap:12px; margin-top:31px; color:#a0a0a6; font-size:13px; }
-@media (max-width:700px) {
- .lobby-page .lobby-top { padding:0 18px; gap:20px; } .lobby-page .lobby-online,.lobby-page .lobby-offline,.lobby-page .lobby-username { display:none; }
- .lobby-page .lobby-shell { padding:24px 18px 30px; } .lobby-page .lobby-welcome { min-height:120px; padding:20px; } .lobby-page .lobby-welcome h1 { font-size:23px; }
- .lobby-page .lobby-shapes { margin-right:0; gap:4px; transform:scale(.75) rotate(-5deg); transform-origin:right center; }
- .lobby-page .lobby-content { grid-template-columns:1fr; gap:23px; margin-top:25px; }
- .lobby-page .lobby-room { grid-template-columns:40px minmax(0,1fr) auto; gap:10px; padding:14px; } .lobby-page .lobby-seats { grid-column:2; } .lobby-page .lobby-join { grid-column:3; grid-row:1 / 3; flex-wrap:wrap; justify-content:end; } .lobby-page .lobby-join input { width:100px; }
- .lobby-page .lobby-toolbar { flex-wrap:wrap; } .lobby-page .lobby-search { flex-basis:100%; } .lobby-page .lobby-footer { flex-wrap:wrap; }
-}
-@media (max-width:410px) { .lobby-page .lobby-shapes { display:none; } .lobby-page .lobby-create { padding:18px; } }
-/* 设置入口使用图标，保留按钮本身的无障碍名称。 */
-.lobby-page .lobby-top-right > button.secondary { font-size:0; }
-.lobby-page .lobby-top-right > button.secondary::before { content:'⚙'; font-size:21px; }
-
-/* 等待房间与大厅共享背景；对局牌桌保持独立。 */
-body:has(.plugin-waiting-shell) { background:#f8f7f2; color-scheme:light; }
-main.plugin-waiting-shell { width:100%; max-width:none; min-height:100dvh; padding:35px 38px; background:#f8f7f2; }
-@media (max-width:700px) { main.plugin-waiting-shell { padding:24px 18px; } }
-@media (max-width:410px) {
- .lobby-page .lobby-top { padding:0 12px; gap:12px; }
- .lobby-page .lobby-logo { gap:7px; font-size:18px; }
- .lobby-page .lobby-top-right { gap:8px; }
-}
+/* 平台大厅和等待房间共享视觉；游戏牌桌仍由插件负责。 */
+body:has(.lobby-page),body:has(.plugin-waiting-shell){background:#f5f1e9;color-scheme:light}
+main.lobby-page,main.plugin-waiting-shell{min-height:100dvh;max-width:none;width:100%;margin:0;padding:0;background:#f5f1e9;color:#28233b;font-family:Inter,"Microsoft YaHei",system-ui,sans-serif;font-size:14px}
+:is(.lobby-page,.plugin-waiting-shell) .lobby-top{height:76px;background:#fffdfb;border-bottom:1px solid #e8e1de;display:flex;align-items:center;justify-content:initial;gap:48px;margin:0;padding:0 clamp(20px,4vw,64px)}
+:is(.lobby-page,.plugin-waiting-shell) .lobby-logo{display:flex;align-items:center;gap:10px;color:#28233b;font-size:23px;font-weight:900;letter-spacing:-1.2px;white-space:nowrap}
+:is(.lobby-page,.plugin-waiting-shell) .lobby-logo span{position:relative;width:34px;height:34px;border-radius:11px;background:#5744ce;transform:rotate(-8deg)}
+:is(.lobby-page,.plugin-waiting-shell) .lobby-logo span:before{content:'';position:absolute;width:6px;height:6px;background:#fff;border-radius:50%;top:9px;left:9px;box-shadow:10px 0 #fff,0 10px #fff,10px 10px #fff}
+:is(.lobby-page,.plugin-waiting-shell) .lobby-top nav{height:100%;display:flex;gap:28px;align-items:center}
+:is(.lobby-page,.plugin-waiting-shell) .lobby-nav-current{height:100%;display:flex;align-items:center;border-bottom:3px solid #5744ce;padding-top:3px;font-weight:800}
+:is(.lobby-page,.plugin-waiting-shell) .lobby-nav-tagline{color:#a19aaa}
+:is(.lobby-page,.plugin-waiting-shell) .lobby-top-right{margin-left:auto;display:flex;align-items:center;gap:13px;font-size:12px;white-space:nowrap}
+:is(.lobby-page,.plugin-waiting-shell) .lobby-online,:is(.lobby-page,.plugin-waiting-shell) .lobby-offline{color:#8b8595}
+:is(.lobby-page,.plugin-waiting-shell) .lobby-online:before,:is(.lobby-page,.plugin-waiting-shell) .lobby-offline:before{content:'●';margin-right:6px;color:#68ae83}
+:is(.lobby-page,.plugin-waiting-shell) .lobby-offline:before{color:#cf8975}
+:is(.lobby-page,.plugin-waiting-shell) .lobby-top-right>button.secondary{width:41px;height:41px;min-height:41px;border:1px solid #ebe7ee;background:#fff;border-radius:13px;color:#4c455d;font-size:0;padding:0}
+:is(.lobby-page,.plugin-waiting-shell) .lobby-top-right>button.secondary:before{content:'⚙';font-size:19px}
+:is(.lobby-page,.plugin-waiting-shell) .lobby-identity{position:relative;margin:0}
+:is(.lobby-page,.plugin-waiting-shell) .lobby-identity summary{display:flex;align-items:center;gap:10px;list-style:none;cursor:pointer}
+:is(.lobby-page,.plugin-waiting-shell) .lobby-identity summary::-webkit-details-marker{display:none}
+:is(.lobby-page,.plugin-waiting-shell) .lobby-avatar{width:40px;height:40px;display:grid;place-items:center;background:#ffca9b;border:2px solid #fff;border-radius:14px;color:#66412c;font-weight:900;font-size:15px;box-shadow:0 1px 3px #32233a18}
+:is(.lobby-page,.plugin-waiting-shell) .lobby-username strong{display:block;font-size:13px}
+:is(.lobby-page,.plugin-waiting-shell) .lobby-username small{display:block;font-size:11px;color:#8b8595;margin-top:3px}
+:is(.lobby-page,.plugin-waiting-shell) .lobby-identity-panel{position:absolute;z-index:6;top:48px;right:0;width:min(320px,90vw);padding:18px;border:1px solid #e5e2eb;border-radius:16px;background:#fff;color:#353746;white-space:normal;overflow-wrap:anywhere;box-shadow:0 12px 35px #24202b22}
+:is(.lobby-page,.plugin-waiting-shell) .lobby-identity-panel p{margin:8px 0 0;font-size:13px;line-height:1.5}
+:is(.lobby-page,.plugin-waiting-shell) .settings{z-index:10;top:64px;right:16px;width:min(390px,calc(100vw - 32px));padding:20px;border:1px solid #e5e2eb;border-radius:16px;background:#fff;color:#353746;white-space:normal;box-shadow:0 12px 35px #24202b33}
+:is(.lobby-page,.plugin-waiting-shell) .settings input,:is(.lobby-page,.plugin-waiting-shell) .settings select{color:#353746;background:#fafafa;border-color:#e3e3e5}
+:is(.lobby-page,.plugin-waiting-shell) .settings button{color:#fff;background:#5744ce}
+:is(.lobby-page,.plugin-waiting-shell) .settings button.secondary{color:#6c55cf;background:#eeeafd;border:0}
+:is(.lobby-page,.plugin-waiting-shell) .settings .notice{color:#6d492b;background:#fff1df}
+.lobby-page .lobby-shell{max-width:1650px;margin:auto;padding:32px clamp(20px,4vw,64px) 50px}
+.lobby-page .lobby-breadcrumb{color:#99919d;font-size:12px;display:flex;gap:9px;align-items:center;margin-bottom:23px}.lobby-page .lobby-breadcrumb b{color:#6c6374;font-weight:600}
+.lobby-page .lobby-notice{margin:0 0 14px;padding:10px 14px;border-radius:10px;background:#fff0d9;color:#80572b}
+.lobby-page .lobby-content{display:grid;grid-template-columns:250px minmax(0,1fr);gap:29px;align-items:start}
+.lobby-page .rail-heading{display:flex;align-items:center;justify-content:space-between;margin:5px 0 14px}.lobby-page .rail-heading h2{font-size:15px;margin:0}.lobby-page .rail-heading span{font-size:11px;color:#aaa1ad}
+.lobby-page .game-list{display:grid;gap:10px}.lobby-page .game-tile{position:relative;overflow:hidden;text-align:left;width:100%;min-height:90px;background:#fffdfa;border:1px solid #eae5e5;border-radius:17px;padding:15px 13px;display:flex;align-items:center;gap:12px;color:#28233b;transition:border-color .15s,transform .15s}.lobby-page .game-tile:hover{transform:translateY(-2px)}.lobby-page .game-tile[aria-pressed=true]{background:#f2eeff;border:2px solid #7666d4;padding:14px 12px}
+.lobby-page .game-art{width:58px;height:58px;flex:none;border-radius:13px;display:grid;place-items:center;background-position:center 17%;background-size:cover;font-family:Georgia,serif;font-size:31px;font-weight:700}.lobby-page .game-art-0{background-color:#dcb596;color:#694a38}.lobby-page .game-art-1{background-color:#bfe4d5;color:#387863}.lobby-page .game-art-2{background-color:#f8d3c7;color:#bc605e}.lobby-page .game-copy{min-width:0}.lobby-page .game-copy strong{display:block;font-size:14px}.lobby-page .game-copy small{display:block;color:#9991a0;font-size:11px;margin-top:7px;line-height:1.4}.lobby-page .game-arrow{margin-left:auto;color:#9a90c9;font-size:20px}
+.lobby-page .rail-note{position:relative;margin-top:23px;padding:19px 17px 17px;background:#ffdfad;border-radius:17px;overflow:hidden}.lobby-page .rail-note strong{display:block;font-size:14px;position:relative}.lobby-page .rail-note p{color:#876b53;font-size:12px;line-height:1.7;max-width:165px;margin:8px 0 0;position:relative}.lobby-page .rail-note span{position:absolute;font-family:Georgia,serif;font-size:82px;color:#f6b360;right:0;bottom:-31px;transform:rotate(15deg)}.lobby-page .lobby-empty-games{color:#8b8290;font-size:13px}
+.lobby-page .main-top{display:flex;justify-content:space-between;align-items:end;gap:18px;margin:0 0 21px}.lobby-page .lobby-eyebrow{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:750;color:#8c80c5;margin-bottom:9px}.lobby-page .lobby-eyebrow:before{content:'';width:7px;height:7px;border-radius:50%;background:#8d7ce3}.lobby-page .main-top h1{font-size:clamp(27px,3vw,38px);letter-spacing:-1.3px;line-height:1.2;margin:0;color:#28233b}.lobby-page .main-top p{color:#79738b;margin:8px 0 0}
+.lobby-page .lobby-primary,.lobby-page .lobby-secondary{min-height:42px;border:0;border-radius:12px;padding:12px 16px;font-weight:800;white-space:nowrap}.lobby-page .lobby-primary{background:#5744ce;color:#fff;box-shadow:0 5px 0 #3e2aa6}.lobby-page .lobby-primary:hover:not(:disabled){background:#4c38be}.lobby-page .lobby-secondary{background:#fff;border:1px solid #e6e1e9;color:#51485d}
+.lobby-page .lobby-feature{background:#e6deff;border-radius:21px;min-height:146px;padding:25px 28px;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between}.lobby-page .lobby-feature:after{content:'';position:absolute;width:220px;height:220px;border:38px solid #d5cbfa;border-radius:50%;right:-55px;top:-70px}.lobby-page .lobby-feature>div:first-child{position:relative;z-index:1}.lobby-page .lobby-feature small{font-size:11px;font-weight:800;color:#7365af}.lobby-page .lobby-feature h2{font-size:21px;margin:9px 0 5px;letter-spacing:-.5px}.lobby-page .lobby-feature p{font-size:12px;color:#766c99;margin:0}.lobby-page .feature-art{position:relative;z-index:1;width:164px;height:104px;margin-right:24px}.lobby-page .feature-art span{position:absolute;width:69px;height:92px;border-radius:9px;border:3px solid #fff8eb;box-shadow:0 7px 15px #5143922c;display:grid;place-items:center;font:40px Georgia,serif}.lobby-page .feature-art span:nth-child(1){background:#ffac86;color:#a94a50;left:14px;top:4px;transform:rotate(-18deg)}.lobby-page .feature-art span:nth-child(2){background:#fff4d6;color:#5a4ab4;left:54px;top:1px;transform:rotate(5deg)}.lobby-page .feature-art span:nth-child(3){background:#b9dccd;color:#48715d;left:94px;top:10px;transform:rotate(22deg)}
+.lobby-page .lobby-list-header{display:flex;justify-content:space-between;align-items:center;gap:15px;margin:29px 0 15px}.lobby-page .lobby-list-header h2{font-size:19px;letter-spacing:-.4px;margin:0}.lobby-page .lobby-list-header h2 span{background:#eee9f5;color:#857b90;border-radius:7px;font-size:11px;padding:4px 7px;margin-left:5px;vertical-align:2px}.lobby-page .lobby-toolbar{display:flex;align-items:center;gap:8px}.lobby-page .lobby-search{position:relative;min-width:0}.lobby-page .lobby-search span{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:#aaa1af;font-size:21px;pointer-events:none}.lobby-page .lobby-toolbar input,.lobby-page .lobby-toolbar select,.lobby-page .lobby-create-form input,.lobby-page .lobby-create-form select,.lobby-page .lobby-join input{min-height:40px;border:1px solid #e8e3e8;background:#fffdfb;border-radius:10px;padding:9px 11px;color:#51485d}.lobby-page .lobby-search input{width:190px;padding-left:34px}.lobby-page .lobby-toolbar select{width:auto;max-width:140px}
+.lobby-page .lobby-rooms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;margin:0;padding:0;list-style:none}.lobby-page .lobby-room{border:1px solid #eae4e5;background:#fffdfb;border-radius:18px;padding:19px;min-height:190px;display:flex;flex-direction:column;box-shadow:0 2px 8px #34234005}.lobby-page .room-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;color:#9b93a0;font-size:12px}.lobby-page .room-badge{font-size:11px;border-radius:7px;padding:5px 8px;background:#eef8f0;color:#4e8d65;font-weight:750;white-space:nowrap}.lobby-page .room-badge.playing{background:#f5f0eb;color:#9b7657}.lobby-page .lobby-room h3{font-size:16px;letter-spacing:-.2px;margin:13px 0 5px;overflow-wrap:anywhere}.lobby-page .room-card-sub{font-size:12px;color:#8b828f}.lobby-page .room-card-host{display:flex;align-items:center;gap:8px;margin:17px 0 16px;color:#827889;font-size:12px}.lobby-page .room-card-host span{width:22px;height:22px;border-radius:8px;display:grid;place-items:center;background:#ffd4ba;color:#8e5b44;font-weight:800;font-size:10px}.lobby-page .room-card-bottom{margin-top:auto;border-top:1px solid #f1edf0;padding-top:14px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.lobby-page .seat-indicator{display:flex;align-items:center;gap:4px}.lobby-page .seat-indicator i{height:8px;width:8px;background:#a694eb;border-radius:50%}.lobby-page .seat-indicator i.empty{background:#eeeaf0}.lobby-page .seat-indicator span{margin-left:5px;color:#8a8190;font-size:12px}.lobby-page .lobby-join{display:flex;gap:7px;align-items:center}.lobby-page .lobby-join input{width:110px;font-size:12px}.lobby-page .lobby-join button{min-height:36px;border:0;background:#f0edff;color:#5a49bd;border-radius:9px;padding:9px 13px;font-size:12px;font-weight:800;white-space:nowrap}.lobby-page .lobby-join button:disabled{background:#f2eff0;color:#a9a1a7;opacity:1}.lobby-page .lobby-empty{grid-column:1/-1;background:#fffdfb;border:1px dashed #d8d0d9;border-radius:18px;padding:44px 20px;text-align:center;color:#938a99}.lobby-page .lobby-empty strong{display:block;font-size:15px;color:#5b5264;margin-bottom:8px}
+.lobby-page .lobby-dialog{border:0;padding:0;border-radius:22px;width:min(470px,calc(100% - 32px));max-height:calc(100dvh - 32px);color:#28233b;background:#fffdfa;box-shadow:0 24px 90px #28203c40}.lobby-page .lobby-dialog::backdrop{background:#2520369c}.lobby-page .lobby-dialog-head{display:flex;justify-content:space-between;gap:10px;padding:25px 26px 0}.lobby-page .lobby-dialog-head h2{font-size:21px;letter-spacing:-.5px;margin:0}.lobby-page .lobby-dialog-head p{font-size:12px;color:#79738b;line-height:1.6;margin:8px 0 0}.lobby-page .dialog-close{width:34px;height:34px;min-height:34px;border:0;border-radius:10px;background:#f4f0f5;font-size:20px;color:#807786;padding:0}.lobby-page .lobby-dialog-body{padding:22px 26px}.lobby-page .lobby-create-form{display:grid;gap:15px}.lobby-page .lobby-create-form label{display:grid;gap:7px;font-size:12px;color:#6b6172;font-weight:700}.lobby-page .lobby-hint{font-size:12px;color:#918895}.lobby-page .lobby-dialog-footer{display:flex;justify-content:flex-end;gap:9px;padding:0 26px 25px}.lobby-page .lobby-dialog-notice{margin:0 26px 15px;color:#a43c38;font-size:12px}
+:is(.lobby-page,.plugin-waiting-shell) :is(button,input,select,summary):focus-visible{outline:3px solid #ec825b;outline-offset:3px}
+@media(max-width:1150px){.lobby-page .lobby-content{grid-template-columns:215px minmax(0,1fr)}.lobby-page .lobby-list-header{align-items:flex-start;flex-direction:column}.lobby-page .lobby-toolbar{width:100%}.lobby-page .lobby-search{flex:1}.lobby-page .lobby-search input{width:100%}}
+@media(max-width:900px){:is(.lobby-page,.plugin-waiting-shell) .lobby-top{gap:25px}:is(.lobby-page,.plugin-waiting-shell) .lobby-nav-tagline{display:none}.lobby-page .lobby-content{grid-template-columns:1fr;gap:23px}.lobby-page .game-list{grid-template-columns:repeat(auto-fit,minmax(170px,1fr));grid-auto-flow:column;grid-auto-columns:minmax(170px,1fr);overflow-x:auto;padding-bottom:4px}.lobby-page .rail-note{display:none}}
+@media(max-width:600px){:is(.lobby-page,.plugin-waiting-shell) .lobby-top{height:66px;padding:0 18px;gap:15px}:is(.lobby-page,.plugin-waiting-shell) .lobby-logo{font-size:20px}:is(.lobby-page,.plugin-waiting-shell) .lobby-logo span{width:30px;height:30px}:is(.lobby-page,.plugin-waiting-shell) .lobby-top nav,:is(.lobby-page,.plugin-waiting-shell) .lobby-username,:is(.lobby-page,.plugin-waiting-shell) .lobby-online,:is(.lobby-page,.plugin-waiting-shell) .lobby-offline{display:none}.lobby-page .lobby-shell{padding:23px 16px 40px}.lobby-page .lobby-breadcrumb{margin-bottom:18px}.lobby-page .game-list{grid-template-columns:repeat(auto-fit,175px);grid-auto-columns:175px}.lobby-page .game-tile{min-height:76px}.lobby-page .game-art{width:46px;height:46px}.lobby-page .main-top{align-items:start}.lobby-page .main-top h1{font-size:27px}.lobby-page .main-top p{font-size:12px}.lobby-page .main-top .lobby-primary{padding:11px;font-size:12px}.lobby-page .lobby-feature{padding:22px 18px;min-height:130px}.lobby-page .lobby-feature h2{font-size:18px}.lobby-page .feature-art{transform:scale(.7);transform-origin:right center;margin-right:0;width:115px;flex:none}.lobby-page .lobby-list-header{gap:12px}.lobby-page .lobby-toolbar{flex-wrap:wrap}.lobby-page .lobby-search{flex-basis:100%}.lobby-page .lobby-rooms{grid-template-columns:1fr}.lobby-page .lobby-room{min-height:0}}
+@media(prefers-reduced-motion:reduce){.lobby-page .game-tile{transition:none}}

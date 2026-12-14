@@ -1,9 +1,10 @@
 {
   "id": "three-kingdoms-duel",
-  "version": "0.15.21",
+  "version": "0.15.23",
   "apiVersion": 5,
   "roomUi": "plugin",
   "name": "三国·边烽",
+  "thumbnail": "three-kingdoms-duel.hero.standard-zhaoyun.portrait.jpg",
   "modes": [
     {
       "id": "duel",
@@ -15,6 +16,12 @@
       "id": "identity",
       "label": "身份局（开发中）",
       "minPlayers": 4,
+      "maxPlayers": 8
+    },
+    {
+      "id": "brawl",
+      "label": "乱斗模式",
+      "minPlayers": 2,
       "maxPlayers": 8
     }
   ]
