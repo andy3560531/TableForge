@@ -7,11 +7,12 @@ export type Card = {
   poolEntryId?: string;
   suit?: string;
   rank?: number;
+  nature?: DamageNature;
 };
-export type Equipment = { weapon: Card | null; armor: Card | null; accessory1: Card | null; accessory2: Card | null };
+export type Equipment = { weapon: Card | null; armor: Card | null; accessory1: Card | null; accessory2: Card | null; treasure?: Card | null };
 /** 判定区保留实体牌，并在视为延时锦囊时单独记录逻辑牌。 */
 export type JudgmentCard = { card: Card; ruleId: string; definitionId?: string };
-export type PublicCard = { id: string; label: string; definitionId: string; description: string; category: CardDefinition['category']; suit?: string; rank?: number };
+export type PublicCard = { id: string; label: string; definitionId: string; description: string; category: CardDefinition['category']; displayType?: 'basic' | 'trick'; suit?: string; rank?: number; nature?: DamageNature };
 /** 判定演示只保存公开的延时锦囊及已翻开的判定牌。 */
 export type JudgmentPresentation = {
   eventId: string; playerId: string; delayed?: Card;
@@ -32,6 +33,7 @@ export type Seat = Player & {
   hp: number;
   maxHp: number;
   eliminated: boolean;
+  linked?: boolean;
   hand: Card[];
   equipment: Equipment;
   judgments: JudgmentCard[];
@@ -67,6 +69,7 @@ export type CardPoolEntry = {
   source?: CardSource;
   suit?: string;
   rank?: number;
+  nature?: DamageNature;
 };
 export type CardPoolRules = {
   entries: CardPoolEntry[];
@@ -77,17 +80,18 @@ export type CardPoolRules = {
 
 export type TargetRule = { relation: 'self' | 'opponent' | 'any'; min: number; max: number; maxDistance?: number; all?: boolean };
 export type UsageRule = { key: string; limit: number };
-export type VirtualCard = { definitionId: string; materialIds: string[]; skillId?: string };
+export type VirtualCard = { definitionId: string; materialIds: string[]; skillId?: string; nature?: DamageNature; damageBonus?: number };
 export type Play = { sourceId: string; card: VirtualCard; targetIds: string[]; ignoreUsage?: boolean; uncounterable?: boolean };
 
-type CardInfo = { id: string; label: string; description: string; source: CardSource };
+type CardInfo = { id: string; label: string; description: string; source: CardSource; displayType?: 'basic' | 'trick' };
 export type CardDefinition = CardInfo & (
   | { category: 'attack' | 'tactic'; targets: TargetRule; usage?: UsageRule;
       counterable?: boolean;
       judgmentRuleId?: string;
-      response?: { window: ResponseWindow; amount: number };
+      response?: { window: ResponseWindow; amount: number; canRespond?(source: ReadonlySeat, target: ReadonlySeat, state: ReadonlyBattle): boolean };
+      recastable?: boolean;
       canUse?(source: ReadonlySeat, state: ReadonlyBattle): boolean;
-      filterTarget?(source: ReadonlySeat, target: ReadonlySeat, state: ReadonlyBattle): boolean;
+      filterTarget?(source: ReadonlySeat, target: ReadonlySeat, state: ReadonlyBattle, materialIds?: readonly string[]): boolean;
       canTarget?(source: ReadonlySeat, target: ReadonlySeat, state: ReadonlyBattle, registry: Registry): boolean;
       onUse?(source: ReadonlySeat, card: ReadonlyData<VirtualCard>, state: ReadonlyBattle, context: { eventId: string; targetIds: readonly string[] }): readonly Effect[];
       play?(source: ReadonlySeat, target: ReadonlySeat, card: ReadonlyData<VirtualCard>, context: { useCardEventId: string | null }): readonly Effect[] }
@@ -100,13 +104,15 @@ export type SkillInstance = { id: string; source: SkillSource; expiresAfterTurn?
 export type SkillRef = { ownerId: string; instance: SkillInstance };
 export type Scope = 'source' | 'target' | 'owner' | 'global';
 export type Timing = 'before' | 'after';
-export type SkillOutcome = { cancel?: boolean; amountDelta?: number; ignoreArmor?: boolean; effects?: readonly Effect[] };
+export type SkillOutcome = { cancel?: boolean; amountDelta?: number; amountSet?: number; cardNature?: DamageNature; ignoreArmor?: boolean; effects?: readonly Effect[] };
 export type Hook = {
   on: RuleEvent['type'];
   timing: Timing;
   scope: Scope;
   priority?: number;
   optional?: boolean;
+  /** 装备离开后仍可处理此次失去装备事件。 */
+  activeOnLoss?: boolean;
   /** 一次事件可按数值提供多次独立的技能触发机会。 */
   repeat?(event: ReadonlyEvent, owner: SkillRef, state: ReadonlyBattle): number;
   /** 被动修正不重复播放技能语音及发动提示。 */
@@ -183,8 +189,8 @@ export type SkillDefinition = {
 };
 
 /** 逻辑牌及其使用者独立于实体材料与实际伤害来源。 */
-export type CardOrigin = { definitionId: string; playerId: string; useEventId?: string };
-export type Damage = { type: 'damage'; sourceId?: string; targetId: string; amount: number; label: string; nature?: DamageNature; originMaterialIds?: readonly string[]; originCard?: CardOrigin; ignoreArmor?: boolean };
+export type CardOrigin = { definitionId: string; playerId: string; useEventId?: string; nature?: DamageNature };
+export type Damage = { type: 'damage'; sourceId?: string; targetId: string; amount: number; label: string; nature?: DamageNature; originMaterialIds?: readonly string[]; originCard?: CardOrigin; ignoreArmor?: boolean; chained?: boolean };
 export type Effect =
   | Damage
   | (Omit<Damage, 'type'> & { type: 'attack'; directHit?: boolean; responseRequired?: number })
@@ -197,6 +203,12 @@ export type Effect =
   | { type: 'slash-dodged'; sourceId: string; targetId: string; damage: Damage }
   | { type: 'phase-draw'; targetId: string; amount: number }
   | { type: 'set-turn-mark'; targetId: string; mark: string }
+  | { type: 'toggle-link'; targetId: string }
+  | { type: 'chain-damage'; targetId: string; damage: Damage }
+  | { type: 'recast'; playerId: string; cardId: string }
+  | { type: 'reveal-hand'; sourceId: string; targetId: string; originMaterialIds?: readonly string[]; originCard?: CardOrigin }
+  | { type: 'store-on-equipment'; sourceId: string; equipmentId: string; cardId: string }
+  | { type: 'offer-equipment-transfer'; sourceId: string; equipmentId: string }
   | { type: 'discard-or-damage'; sourceId: string; targetId: string; count: number; label: string }
   | { type: 'choose-suit-from-hand'; sourceId: string; targetId: string }
   | { type: 'request-card-assist'; sourceId: string; targetIds: string[]; definitionId: string; skillId: string }
@@ -326,8 +338,9 @@ export type EventFrame = {
   audioGroups?: string[];
   sharedCardIds?: string[];
   lossBatchId?: string;
+  chainDamage?: Damage;
 };
-export type CardLoss = { targetId: string; handCardIds: string[]; equipmentCardIds: string[] };
+export type CardLoss = { targetId: string; handCardIds: string[]; equipmentCardIds: string[]; equipmentCards?: Card[] };
 export type RescueFrame = { kind: 'rescue'; eventId: string; targetId: string; responders: string[]; sourceId?: string };
 export type Frame =
   | EventFrame
@@ -346,6 +359,9 @@ export type Frame =
       | { kind: 'assist-judgment-offer'; skill: SkillRef }
       | { kind: 'discard'; targetId: string }
       | { kind: 'discard-or-draw'; sourceId: string }
+      | { kind: 'reveal-hand'; sourceId: string; targetId: string; damage: Damage }
+      | { kind: 'fire-attack-cost'; damage: Damage }
+      | { kind: 'transfer-equipment'; sourceId: string; equipmentId: string }
       | { kind: 'zone-card'; sourceId: string; targetId?: string; destination: 'discard' | 'hand'; cards: Record<string, string> }
       | { kind: 'debug-card'; playerId: string }
       | { kind: 'arrange-deck' }
@@ -387,7 +403,8 @@ export type Battle = {
   deck: Card[];
   discard: Card[];
   processing: Card[];
-  privatePiles?: Record<string, { ownerId: string; cards: Card[] }>;
+  privatePiles?: Record<string, { ownerId: string; cards: Card[]; equipmentId?: string }>;
+  revealedHandCard?: { playerId: string; card: Card } | null;
   activeId: string;
   turn: number;
   phase: Phase;
@@ -463,6 +480,7 @@ export type BattleView = {
   discardTop?: NonNullable<BattleView['processingCards']>[number] | null;
   discardCards?: NonNullable<BattleView['processingCards']>;
   revealedCards?: { label: string; suit?: string; rank?: number }[];
+  revealedHandCard?: { playerId: string; card: PublicCard } | null;
   processingCards?: PublicCard[];
   sharedCards?: { id: string; label: string; definitionId: string; description: string; category: CardDefinition['category']; suit?: string; rank?: number; optionId?: string }[];
   zoneCards?: { optionId: string; zone: 'hand' | 'equipment' | 'judgment'; card?: NonNullable<BattleView['processingCards']>[number] }[];
@@ -474,15 +492,15 @@ export type BattleView = {
   sharedChooserId?: string;
   seats: {
     id: string; nickname: string; hero: string; heroId?: string; heroReleaseYear?: number; identity: string;
-    hp: number; maxHp: number; eliminated: boolean; handCount: number; hand: {
+    hp: number; maxHp: number; eliminated: boolean; linked?: boolean; handCount: number; treasureCount?: number; hand: {
       id: string; label: string; definitionId?: string; description: string; source: CardSource;
-      suit?: string; rank?: number;
+      suit?: string; rank?: number; nature?: DamageNature; displayType?: 'basic' | 'trick'; canRecast?: boolean; stored?: boolean;
       category: CardDefinition['category']; target: TargetRule['relation'] | null; canUse: boolean;
       targets: { ids: string[]; min: number; max: number; all?: boolean } | null;
     }[];
-    equipment: { weapon: string | null; armor: string | null; accessory1: string | null; accessory2: string | null };
+    equipment: { weapon: string | null; armor: string | null; accessory1: string | null; accessory2: string | null; treasure?: string | null };
     judgmentCards?: NonNullable<BattleView['processingCards']>;
-    equipmentCards?: Record<'weapon' | 'armor' | 'accessory1' | 'accessory2', (NonNullable<BattleView['processingCards']>[number] & { attackRange?: number }) | null>;
+    equipmentCards?: Record<'weapon' | 'armor' | 'accessory1' | 'accessory2', (NonNullable<BattleView['processingCards']>[number] & { attackRange?: number }) | null> & { treasure?: (PublicCard & { attackRange?: number }) | null };
   }[];
   skills: { id: string; label: string; materialCount: number; materialMax?: number; materialIds: string[]; targets: { ids: string[]; min: number; max: number }; orderedTargets?: { labels: [string, string]; pairs: Record<string, string[]> } }[];
 };

@@ -206,7 +206,9 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   const duelLobby = await recovered.until(s => s.games.some(game => game.id === 'three-kingdoms-duel'));
   const duelGame = duelLobby.games.find(game => game.id === 'three-kingdoms-duel')!;
   assert.equal(duelGame.roomUi, 'plugin');
-  assert.equal((await fetch(url + duelGame.clientUrl)).status, 200);
+  const initialClient = await fetch(url + duelGame.clientUrl);
+  assert.equal(initialClient.status, 200);
+  assert.ok((await initialClient.arrayBuffer()).byteLength > 0);
   let rival = await guest({ kind: 'register', nickname: '对手' });
   await command(recovered.socket, 'room:create', { name: '边烽', gameId: duelGame.id, modeId: 'duel' });
   const rivalLobby = await rival.until(s => s.rooms.length === 1);
@@ -345,7 +347,9 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   assert.equal(askInvalid.status, 409);
   assert.equal((await upload(invalidZip, duelCredential, true)).status, 400);
   assert.equal((await recovered.until(s => s.room?.matchId === oldDuel.room!.matchId)).room!.phase, 'playing');
-  assert.equal((await fetch(url + duelGame.clientUrl)).status, 200);
+  const existingClient = await fetch(url + duelGame.clientUrl);
+  assert.equal(existingClient.status, 200);
+  assert.ok((await existingClient.arrayBuffer()).byteLength > 0);
 
   const preview = await upload(nextZip, duelCredential);
   assert.equal(preview.status, 409);
@@ -356,7 +360,8 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   assert.equal(preserved.room!.matchId, otherMatch);
   assert.equal((await upload(invalidZip, duelCredential, true)).status, 409);
   assert.equal((await upload(nextZip, duelCredential, true)).status, 409);
-  assert.equal((await upload(nextZip, duelCredential, true)).status, 201);
+  const upgraded = await upload(nextZip, duelCredential, true);
+  assert.equal(upgraded.status, 201, await upgraded.text());
   for (const client of clients) {
     const displaced = await client.until(s => !s.room && s.games.some(game => game.id === duelGame.id && game.version === newerVersion));
     assert.ok(displaced.notice?.includes('已更新至 ' + newerVersion));

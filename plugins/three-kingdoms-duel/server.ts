@@ -1,4 +1,5 @@
 import { getCard } from './cards/index.ts';
+import { cardDisplayLabel } from './cards/display.ts';
 import type { GameRules, Json } from '../../packages/protocol/index.ts';
 import { describeEntry } from './cards/pool.ts';
 import { cardPoolForPacks, validatePackOptions } from './content-packs.ts';
@@ -8,7 +9,7 @@ import { applyAction, createBattle, heroOptions } from './engine/game.ts';
 import { availableSkills, cardOptions, usesLeft } from './engine/queries.ts';
 import { drain, waitingChoice } from './engine/schedule.ts';
 import { advanceJudgmentStage, pendingJudgmentStage } from './engine/judgment-presentation.ts';
-import { seatOf } from './engine/zones.ts';
+import { seatOf, usableHandCards } from './engine/zones.ts';
 import type { Battle, BattleView, Card } from './model.ts';
 import { getMode } from './modes/index.ts';
 import { registry } from './registry.ts';
@@ -63,7 +64,9 @@ const rules: GameRules = {
     const sharedOptions = ownChoice?.kind === 'shared-card' && resume?.kind === 'zone-card' ? resume.cards : {};
     const publicCard = (card: Card) => {
       const definition = getCard(card.definition, registry.cards);
-      return { id: card.id, label: definition.label, definitionId: definition.id, description: definition.description, category: definition.category, suit: card.suit, rank: card.rank, ...(definition.category === 'equipment' && definition.attackRange !== undefined ? { attackRange: definition.attackRange } : {}) };
+      return { id: card.id, label: cardDisplayLabel(definition.id, definition.label, card.nature), definitionId: definition.id, description: definition.description, category: definition.category, suit: card.suit, rank: card.rank,
+        ...(card.nature ? { nature: card.nature } : {}), ...(definition.displayType ? { displayType: definition.displayType } : {}),
+        ...(definition.category === 'equipment' && definition.attackRange !== undefined ? { attackRange: definition.attackRange } : {}) };
     };
     const judgmentCard = (card: Card, definitionId?: string) => publicCard(definitionId ? { ...card, definition: definitionId } : card);
     const responseTarget = resume?.kind === 'suit-card' && ownChoice?.kind === 'zone-card' ? resume.sourceId
@@ -153,6 +156,7 @@ const rules: GameRules = {
       revealedCards: battle.frames.flatMap(frame => frame.kind === 'event' ? (frame.sharedCardIds ?? []) : [])
         .flatMap(id => battle.processing.filter(card => card.id === id))
         .map(card => ({ label: getCard(card.definition, registry.cards).label, suit: card.suit, rank: card.rank })),
+      revealedHandCard: battle.revealedHandCard ? { playerId: battle.revealedHandCard.playerId, card: publicCard(battle.revealedHandCard.card) } : null,
       pendingAttack: attack ? {
         sourceId: attack.sourceId ?? null, targetId: attack.targetId, label: attack.label, damage: attack.amount,
       } : null,
@@ -179,28 +183,35 @@ const rules: GameRules = {
         id: seat.id, nickname: seat.nickname, hero: registry.heroes.get(seat.heroId)!.label, heroId: seat.heroId,
         ...(registry.heroes.get(seat.heroId)!.releaseYear !== undefined ? { heroReleaseYear: registry.heroes.get(seat.heroId)!.releaseYear } : {}),
         identity: (mode.identityVisible?.(seat, playerId, battle) ?? true) ? seat.identity : '未知',
-        hp: seat.hp, maxHp: seat.maxHp, eliminated: seat.eliminated, handCount: seat.hand.length,
-        hand: seat.id === playerId ? seat.hand.map(card => {
+        hp: seat.hp, maxHp: seat.maxHp, eliminated: seat.eliminated, linked: seat.linked === true, handCount: seat.hand.length,
+        ...(seat.equipment.treasure ? { treasureCount: Math.max(0, usableHandCards(battle, seat).length - seat.hand.length) } : {}),
+        hand: seat.id === playerId ? usableHandCards(battle, seat).map(card => {
           const definition = getCard(card.definition, registry.cards);
           const options = canPlay ? cardOptions(battle, registry, seat, definition, card.id) : null;
           const entry = cardPool.entries.find(entry => entry.id === card.poolEntryId);
+          const stored = !seat.hand.some(item => item.id === card.id);
           return {
-            id: card.id, label: definition.label, definitionId: definition.id, description: definition.description, suit: card.suit, rank: card.rank,
+            id: card.id, label: cardDisplayLabel(definition.id, definition.label, card.nature), definitionId: definition.id, description: definition.description, suit: card.suit, rank: card.rank,
+            ...(card.nature ? { nature: card.nature } : {}), ...(definition.displayType ? { displayType: definition.displayType } : {}),
+            ...((definition.category === 'attack' || definition.category === 'tactic') && definition.recastable && canPlay && !stored ? { canRecast: true } : {}),
+            ...(stored ? { stored: true } : {}),
             source: entry ? describeEntry(entry, registry.cards).source : definition.source, category: definition.category,
             target: options?.relation ?? null,
             targets: options ? { ids: options.ids, min: options.min, max: options.max, ...(options.all ? { all: true } : {}) } : null,
-            canUse: (options?.allowed ?? false) || (ownChoice?.cardIds.includes(card.id) ?? false),
+            canUse: (options?.allowed ?? false) || ((definition.category === 'attack' || definition.category === 'tactic') && definition.recastable && canPlay && !stored) || (ownChoice?.cardIds.includes(card.id) ?? false),
           };
         }) : [],
         equipment: {
           weapon: label(seat.equipment.weapon), armor: label(seat.equipment.armor),
           accessory1: label(seat.equipment.accessory1), accessory2: label(seat.equipment.accessory2),
+          ...(battle.cardPackIds?.includes('extra') || seat.equipment.treasure ? { treasure: label(seat.equipment.treasure ?? null) } : {}),
         },
         equipmentCards: {
           weapon: seat.equipment.weapon ? publicCard(seat.equipment.weapon) : null,
           armor: seat.equipment.armor ? publicCard(seat.equipment.armor) : null,
           accessory1: seat.equipment.accessory1 ? publicCard(seat.equipment.accessory1) : null,
           accessory2: seat.equipment.accessory2 ? publicCard(seat.equipment.accessory2) : null,
+          ...(battle.cardPackIds?.includes('extra') || seat.equipment.treasure ? { treasure: seat.equipment.treasure ? publicCard(seat.equipment.treasure) : null } : {}),
         },
         judgmentCards: seat.judgments.filter(entry => entry.card.id !== battle.judgmentPresentation?.delayed?.id).map(entry => judgmentCard(entry.card, entry.definitionId)),
       })),

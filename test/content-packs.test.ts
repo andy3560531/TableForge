@@ -13,7 +13,7 @@ const count = (counts: Record<string, number>) => Object.values(counts).reduce((
 const allCards = (battle: ReturnType<typeof createBattle>) => [...battle.deck, ...battle.seats.flatMap(seat => seat.hand)];
 
 test('模式拥有独立默认配置，可以组合标准和示例牌包', () => {
-  assert.deepEqual(cardPacks.map(pack => pack.id), ['standard', 'example']);
+  assert.deepEqual(cardPacks.map(pack => pack.id), ['standard', 'extra', 'example']);
   assert.deepEqual(heroPacks.map(pack => pack.id), ['standard', 'example']);
   const duelDefault = defaultPackOptions(duel);
   assert.deepEqual(duelDefault.cardPackIds, ['example']);

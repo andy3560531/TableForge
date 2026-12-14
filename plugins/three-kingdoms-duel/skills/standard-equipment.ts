@@ -2,6 +2,7 @@ import type { SkillDefinition } from '../model.ts';
 import { extraSha } from './extra-sha.ts';
 import { responseConversions, targetOptions } from '../engine/queries.ts';
 import type { Battle } from '../model.ts';
+import { usableHandCards } from '../engine/zones.ts';
 
 export const fangtianSkill: SkillDefinition = {
   id: 'standard-fangtian', label: '方天画戟',
@@ -43,7 +44,7 @@ export const qilinSkill: SkillDefinition = {
   modifiers: { targets: (rule, query, owner) => query.playerId === owner.ownerId && query.definitionId === 'standard-sha' ? { ...rule, maxDistance: 5 } : { ...rule } },
   hooks: [{ on: 'damage', timing: 'after', scope: 'source', optional: true,
     when(event, _owner, battle) {
-      if (event.type !== 'damage' || event.label !== '杀' || event.amount <= 0) return false;
+      if (event.type !== 'damage' || event.chained || event.label !== '杀' || event.amount <= 0) return false;
       const target = battle.seats.find(seat => seat.id === event.targetId);
       return !!target && !target.eliminated && !!(target.equipment.accessory1 || target.equipment.accessory2);
     },
@@ -57,7 +58,7 @@ export const hanbingSkill: SkillDefinition = {
   modifiers: { targets: (rule, query, owner) => query.playerId === owner.ownerId && query.definitionId === 'standard-sha' ? { ...rule, maxDistance: 2 } : { ...rule } },
   hooks: [{ on: 'damage', timing: 'before', scope: 'source', optional: true,
     when(event, _owner, battle) {
-      if (event.type !== 'damage' || event.label !== '杀' || event.amount <= 0) return false;
+      if (event.type !== 'damage' || event.chained || event.label !== '杀' || event.amount <= 0) return false;
       const target = battle.seats.find(seat => seat.id === event.targetId);
       return !!target && !target.eliminated && (target.hand.length > 0 || Object.values(target.equipment).some(Boolean));
     },
@@ -111,7 +112,7 @@ export const qinglongSkill: SkillDefinition = {
       const sha = registry.cards.get('standard-sha');
       if (!actor || actor.eliminated || !target || target.eliminated || !sha || sha.category !== 'attack') return false;
       if (!targetOptions(battle, registry, { playerId: actor.id, definitionId: sha.id, category: 'attack', ignoreDistance: true }, sha.targets).ids.includes(target.id)) return false;
-      return actor.hand.some(card => card.definition === sha.id) || responseConversions(battle, registry, actor, 'sha', target.id, true).length > 0;
+      return usableHandCards(battle, actor).some(card => card.definition === sha.id) || responseConversions(battle, registry, actor, 'sha', target.id, true).length > 0;
     },
     run(event, owner) { return event.type === 'slash-dodged' ? { effects: [{ type: 'choose-followup-attack', sourceId: owner.ownerId, targetId: event.targetId }] } : {}; },
   }],

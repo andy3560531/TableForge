@@ -2,6 +2,7 @@ import type { Json } from '../../packages/protocol/index.ts';
 import type { CardPoolOptions, CardPoolRules, Hero, HeroPackYears, HeroReleaseYear, ModeDefinition, Registry } from './model.ts';
 import { defaultPool, validatePool } from './cards/pool.ts';
 import { standardPool } from './cards/standard-pool.ts';
+import { extraPool } from './cards/extra-pool.ts';
 import { examplePool } from './cards/example-pool.ts';
 import { standardHeroes } from './heroes/standard.ts';
 import { frontierCaptain } from './heroes/frontier-captain.ts';
@@ -9,6 +10,7 @@ import { frontierCaptain } from './heroes/frontier-captain.ts';
 /** 内容包属于游戏插件，可以被多个游戏模式组合使用。 */
 export const cardPacks = [
   { id: 'standard', label: '标准手牌包', entries: standardPool.entries },
+  { id: 'extra', label: '军争手牌包', entries: extraPool.entries },
   { id: 'example', label: '示例手牌包', entries: examplePool.entries },
 ] as const;
 export const heroPacks = [

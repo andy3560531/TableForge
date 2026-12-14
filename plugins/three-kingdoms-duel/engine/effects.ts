@@ -1,12 +1,13 @@
 import { getCard } from '../cards/index.ts';
+import { cardDisplayLabel } from '../cards/display.ts';
 import { judgmentRank, judgmentSuit } from '../cards/judgment-text.ts';
 import { log, logPlayers, logPrivatePlayers } from '../model.ts';
-import type { Battle, CardOrigin, Effect, EventFrame, ModeDefinition, Registry } from '../model.ts';
+import type { Battle, CardOrigin, DamageNature, Effect, EventFrame, ModeDefinition, Registry } from '../model.ts';
 import { ask, continueAttackResponse, describeCard, enqueueCardLosses, enqueueEvents, findPublicCard, record } from './frames.ts';
 import { cardOptions, responseCards, responseConversions, targetOptions } from './queries.ts';
 import { recordSkillResult } from './skill-results.ts';
 import { sameSkill, seatOrder, skillsInPlay } from './skills.ts';
-import { cardZoneOf, draw, ensureDeckCards, moveCard, moveCardWithLoss, refillDeck, seatOf, shuffle } from './zones.ts';
+import { cardZoneOf, draw, ensureDeckCards, equipmentPileId, moveCard, moveCardWithLoss, refillDeck, seatOf, shuffle, usableHandCards } from './zones.ts';
 import type { CardLoss } from '../model.ts';
 import { skillVoice } from './skill-voice.ts';
 import { revealJudgmentPresentation } from './judgment-presentation.ts';
@@ -17,15 +18,17 @@ function withCardOrigin(effects: readonly Effect[], materialIds: readonly string
       return { ...effect, originMaterialIds: [...materialIds], ...(originCard ? { originCard } : {}),
         ...(effect.type === 'attack' && directHit ? { directHit: true } : {}) };
     }
+    if (effect.type === 'reveal-hand') return { ...effect, originMaterialIds: [...materialIds], ...(originCard ? { originCard } : {}) };
     return effect.type === 'heal' || effect.type === 'draw' || effect.type === 'lose-hp'
       ? { ...effect, originMaterialIds: [...materialIds] } : effect;
   });
 }
 
-function cardVoice(battle: Battle, registry: Registry, playerId: string, definitionId: string) {
+function cardVoice(battle: Battle, registry: Registry, playerId: string, definitionId: string, nature?: DamageNature) {
   const hero = registry.heroes.get(seatOf(battle, playerId).heroId);
   const voices = battle.cardVoices ??= [];
-  voices.push({ seq: battle.cardVoiceSeq = (battle.cardVoiceSeq ?? 0) + 1, definitionId, gender: hero?.gender ?? 'male' });
+  const voiceId = definitionId === 'standard-sha' && (nature === 'fire' || nature === 'thunder') ? `extra-sha-${nature}` : definitionId;
+  voices.push({ seq: battle.cardVoiceSeq = (battle.cardVoiceSeq ?? 0) + 1, definitionId: voiceId, gender: hero?.gender ?? 'male' });
   if (voices.length > 64) voices.splice(0, voices.length - 64);
 }
 
@@ -34,7 +37,7 @@ function recordPlayPhaseCard(battle: Battle, playerId: string, definitionId: str
   if (battle.phase === 'play' && battle.activeId === playerId) battle.usage[`phase-card:${playerId}:${definitionId}`] = 1;
 }
 
-function cardFlight(battle: Battle, registry: Registry, playerId: string, definitionId: string, materialIds: readonly string[], eventId: string, skillId?: string) {
+function cardFlight(battle: Battle, registry: Registry, playerId: string, definitionId: string, materialIds: readonly string[], eventId: string, skillId?: string, nature?: DamageNature) {
   const definition = getCard(definitionId, registry.cards);
   const flights = battle.cardFlights ??= [];
   if (skillId === 'standard-zhangba' && materialIds.length > 1) {
@@ -43,7 +46,8 @@ function cardFlight(battle: Battle, registry: Registry, playerId: string, defini
       const original = getCard(card.definition, registry.cards);
       flights.push({ seq: battle.cardFlightSeq = (battle.cardFlightSeq ?? 0) + 1, playerId,
         materialGroup: { index, count: materials.length },
-        card: { id: card.id, label: original.label, definitionId: original.id, description: original.description, category: original.category,
+        card: { id: card.id, label: cardDisplayLabel(original.id, original.label, card.nature), definitionId: original.id, description: original.description, category: original.category,
+          ...(original.displayType ? { displayType: original.displayType } : {}), ...(card.nature ? { nature: card.nature } : {}),
           ...(card.suit ? { suit: card.suit } : {}), ...(card.rank !== undefined ? { rank: card.rank } : {}) } });
     }
     if (flights.length > 64) flights.splice(0, flights.length - 64);
@@ -51,7 +55,8 @@ function cardFlight(battle: Battle, registry: Registry, playerId: string, defini
   }
   const material = findPublicCard(battle, materialIds);
   flights.push({ seq: battle.cardFlightSeq = (battle.cardFlightSeq ?? 0) + 1, playerId, card: {
-    id: material?.id ?? eventId, label: definition.label, definitionId, description: definition.description, category: definition.category,
+    id: material?.id ?? eventId, label: cardDisplayLabel(definitionId, definition.label, nature), definitionId, description: definition.description, category: definition.category,
+    ...(definition.displayType ? { displayType: definition.displayType } : {}), ...(nature ? { nature } : {}),
     ...(materialIds.length === 1 && material?.suit ? { suit: material.suit } : {}), ...(materialIds.length === 1 && material?.rank !== undefined ? { rank: material.rank } : {}),
   } });
   if (flights.length > 64) flights.splice(0, flights.length - 64);
@@ -89,6 +94,26 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       if (!target!.eliminated) battle.usage['turn-mark:' + target!.id + ':' + event.mark] = 1;
       break;
     }
+    case 'toggle-link': {
+      if (target!.eliminated) break;
+      target!.linked = !target!.linked;
+      logPlayers(battle, [{ playerId: target!.id }, target!.linked ? ' 进入连环状态。' : ' 重置连环状态。']);
+      record(battle, { type: target!.linked ? 'linked' : 'unlinked', eventId: id, ids: [target!.id] });
+      break;
+    }
+    case 'chain-damage': {
+      // 无视防具只作用于原杀的目标，传导到其他角色时仍须各自结算防具。
+      if (!target!.eliminated && target!.linked) enqueueEvents(battle, [{ ...event.damage, targetId: target!.id, chained: true, ignoreArmor: false }], id);
+      break;
+    }
+    case 'recast': {
+      const actor = seatOf(battle, event.playerId);
+      const card = actor.hand.find(item => item.id === event.cardId);
+      if (!card || actor.eliminated) break;
+      logPlayers(battle, [{ playerId: actor.id }, ` 重铸${describeCard(card, registry)}。`]);
+      enqueueEvents(battle, [{ type: 'move', cardId: card.id, to: { kind: 'discard' } }, { type: 'draw', targetId: actor.id, amount: 1 }], id);
+      break;
+    }
     case 'discard-or-damage': {
       if (target!.eliminated) break;
       const damage = { type: 'damage' as const, sourceId: event.sourceId, targetId: event.targetId, amount: 1, label: event.label };
@@ -101,6 +126,42 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
           wait: { action: '选择弃牌或承受伤害', showPlayer: true, ownTitle: '请弃牌或承受伤害' },
         }, { kind: 'discard-or-damage', damage });
       }
+      break;
+    }
+    case 'reveal-hand': {
+      const source = seatOf(battle, event.sourceId);
+      if (source.eliminated || target!.eliminated || !target!.hand.length) break;
+      const damage = { type: 'damage' as const, sourceId: source.id, targetId: target!.id, amount: 1, label: '火攻', nature: 'fire' as const,
+        originMaterialIds: event.originMaterialIds, originCard: event.originCard };
+      ask(battle, { eventId: id, playerId: target!.id, kind: 'respond', text: '请选择一张手牌供火攻展示',
+        cardIds: target!.hand.map(card => card.id), canPass: false,
+        wait: { action: '选择一张手牌展示', showPlayer: true, ownTitle: '请选择一张手牌展示' } },
+      { kind: 'reveal-hand', sourceId: source.id, targetId: target!.id, damage });
+      break;
+    }
+    case 'store-on-equipment': {
+      const owner = seatOf(battle, event.sourceId);
+      if (owner.eliminated || !owner.hand.some(card => card.id === event.cardId) ||
+          !Object.values(owner.equipment).some(card => card?.id === event.equipmentId)) break;
+      const pileId = equipmentPileId(event.equipmentId);
+      const pile = (battle.privatePiles ??= {})[pileId] ??= { ownerId: owner.id, equipmentId: event.equipmentId, cards: [] };
+      if (pile.ownerId !== owner.id || pile.equipmentId !== event.equipmentId) throw new Error('装备附属牌区无效');
+      const losses: CardLoss[] = [];
+      moveCardWithLoss(battle, event.cardId, { kind: 'private', playerId: owner.id, pileId }, losses);
+      battle.usage[`turn-mark:${owner.id}:attached:${event.equipmentId}`] = 1;
+      logPlayers(battle, [{ playerId: owner.id }, ' 将一张手牌置于装备牌下。']);
+      record(battle, { type: 'equipment-card-stored', eventId: id, ids: [owner.id, event.equipmentId], cardIds: [event.cardId], visibleTo: owner.id });
+      enqueueCardLosses(battle, losses, id);
+      break;
+    }
+    case 'offer-equipment-transfer': {
+      const owner = seatOf(battle, event.sourceId);
+      if (owner.eliminated || owner.equipment.treasure?.id !== event.equipmentId) break;
+      const candidates = battle.seats.filter(seat => seat.id !== owner.id && !seat.eliminated && !seat.equipment.treasure).map(seat => seat.id);
+      if (candidates.length) ask(battle, { eventId: id, playerId: owner.id, kind: 'select-players',
+        text: '是否将木牛流马及其附属牌移交给一名宝物区为空的角色？', cardIds: [], playerIds: candidates, min: 1, max: 1,
+        canPass: true, passLabel: '不移交', wait: { action: '决定是否移交装备', showPlayer: true, ownTitle: '请选择移交目标或不移交' } },
+      { kind: 'transfer-equipment', sourceId: owner.id, equipmentId: event.equipmentId });
       break;
     }
     case 'request-card-assist': {
@@ -158,20 +219,25 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
     }
     case 'use-card': {
       const source = seatOf(battle, event.sourceId);
+      if (event.card.definitionId === 'standard-sha' && battle.usage[`turn-mark:${source.id}:wine`]) {
+        delete battle.usage[`turn-mark:${source.id}:wine`];
+        event.card.damageBonus = (event.card.damageBonus ?? 0) + 1;
+      }
       recordPlayPhaseCard(battle, source.id, event.card.definitionId);
       const definition = getCard(event.card.definitionId, registry.cards);
       const material = findPublicCard(battle, event.card.materialIds);
+      const display = cardDisplayLabel(definition.id, definition.label, event.card.nature);
       const targetIds = definition.category !== 'response' && definition.category !== 'equipment' && !definition.targets.all
         ? event.targetIds : [];
-      const parts: (string | { playerId: string })[] = [{ playerId: source.id }, ` 使用${material && event.card.materialIds.length === 1 ? describeCard(material, registry, definition.label) : `「${definition.label}」`}`];
+      const parts: (string | { playerId: string })[] = [{ playerId: source.id }, ` 使用${material && event.card.materialIds.length === 1 ? describeCard(material, registry, display) : `「${display}」`}`];
       if (targetIds.length) {
         parts.push('，目标为 ');
         targetIds.forEach((targetId, index) => { if (index) parts.push('、'); parts.push({ playerId: targetId }); });
       }
       parts.push('。');
       logPlayers(battle, parts);
-      cardVoice(battle, registry, source.id, event.card.definitionId);
-      cardFlight(battle, registry, source.id, event.card.definitionId, event.card.materialIds, id, event.card.skillId);
+      cardVoice(battle, registry, source.id, event.card.definitionId, event.card.nature);
+      cardFlight(battle, registry, source.id, event.card.definitionId, event.card.materialIds, id, event.card.skillId, event.card.nature);
       if (!event.ignoreUsage && event.card.definitionId === 'standard-sha' && battle.phase === 'play' && battle.activeId === source.id) {
         if (battle.shaUseTurn !== battle.turn) { battle.shaUseTurn = battle.turn; battle.shaUseCount = 0; }
         battle.shaUseCount = (battle.shaUseCount ?? 0) + 1;
@@ -180,7 +246,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       const first = definition.category === 'attack' || definition.category === 'tactic'
         ? definition.onUse?.(source, event.card, battle, { eventId: id, targetIds: event.targetIds }) ?? [] : [];
       enqueueEvents(battle, [
-        ...withCardOrigin(first, event.card.materialIds, false, { definitionId: event.card.definitionId, playerId: source.id, useEventId: id }),
+        ...withCardOrigin(first, event.card.materialIds, false, { definitionId: event.card.definitionId, playerId: source.id, useEventId: id, ...(event.card.nature ? { nature: event.card.nature } : {}) }),
         ...event.targetIds.map(targetId => ({
           type: 'card-target' as const, sourceId: source.id, targetId, card: event.card, ...(event.uncounterable ? { uncounterable: true } : {}),
         })),
@@ -195,7 +261,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
         enqueueEvents(battle, [{ type: 'equip', targetId: target!.id, cardId: event.card.materialIds[0] }], id);
       } else if (definition.category !== 'response') {
         const effects = withCardOrigin(definition.play?.(source, target!, event.card, { useCardEventId: frame.parentId }) ?? [], event.card.materialIds, event.directHit,
-          { definitionId: event.card.definitionId, playerId: source.id, ...(frame.parentId ? { useEventId: frame.parentId } : {}) });
+          { definitionId: event.card.definitionId, playerId: source.id, ...(frame.parentId ? { useEventId: frame.parentId } : {}), ...(event.card.nature ? { nature: event.card.nature } : {}) });
         enqueueEvents(battle, effects.map(effect => {
           if (effect.type !== 'move' || effect.to.kind !== 'judgment' || !event.card.materialIds.includes(effect.cardId)) return effect;
           const physical = battle.processing.find(card => card.id === effect.cardId);
@@ -226,7 +292,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       if (target!.eliminated || event.amount <= 0) break;
       const { sourceId, targetId, amount, label, window, originMaterialIds, originCard, nature, ignoreArmor } = event;
       const damage = { type: 'damage' as const, sourceId, targetId, amount, label, originMaterialIds, originCard, nature, ignoreArmor };
-      const cards = responseCards(registry, target!, window);
+      const cards = responseCards(registry, target!, window, battle);
       const conversions = responseConversions(battle, registry, target!, window).map(({ owner: _owner, ...option }) => option);
       const assist = skillsInPlay(battle, registry).some(owner => {
         const rule = registry.skills.get(owner.instance.id)?.responseAssist;
@@ -269,7 +335,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       }
       ask(battle, {
         eventId: id, playerId: target!.id, kind: 'respond', text: remaining > 1 ? `请再打出 ${remaining} 张闪，或放弃响应` : '请响应攻击，或放弃响应',
-        cardIds: responseCards(registry, target!, 'attack'), conversions, canPass: true, attack: damage,
+        cardIds: responseCards(registry, target!, 'attack', battle), conversions, canPass: true, attack: damage,
         wait: { action: `响应「${damage.label}」`, showPlayer: true, ownTitle: remaining > 1 ? `请再打出 ${remaining} 张闪` : `请响应「${damage.label}」` },
       }, { kind: 'attack', damage, remaining, ...(event.attackEventId ? { attackEventId: event.attackEventId } : {}) });
       break;
@@ -338,9 +404,10 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
     }
     case 'respond': {
       recordPlayPhaseCard(battle, event.playerId, event.definitionId);
-      const label = getCard(event.definitionId, registry.cards).label;
       const materialIds = event.materialIds ?? (event.cardId ? [event.cardId] : []);
       const card = findPublicCard(battle, materialIds);
+      const nature = !event.skillId && materialIds.length === 1 && card?.definition === event.definitionId ? card.nature : undefined;
+      const label = cardDisplayLabel(event.definitionId, getCard(event.definitionId, registry.cards).label, nature);
       const responseName = card && materialIds.length === 1 ? describeCard(card, registry, label) : `「${label}」`;
       if (event.continuation.kind === 'counter') {
         const counterId = event.continuation.counterId;
@@ -362,8 +429,8 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
         logPlayers(battle, [{ playerId: event.playerId }, ` 打出${responseName}，解除 `, { playerId: affectedPlayer }, ` 的${affectedLabel}效果。`]);
       } else if (!event.assisted) logPlayers(battle, [{ playerId: event.playerId }, ` 打出${responseName}。`]);
       if (!event.assisted) {
-        cardVoice(battle, registry, event.playerId, event.definitionId);
-        cardFlight(battle, registry, event.playerId, event.definitionId, materialIds, id, event.skillId);
+        cardVoice(battle, registry, event.playerId, event.definitionId, nature);
+        cardFlight(battle, registry, event.playerId, event.definitionId, materialIds, id, event.skillId, nature);
       }
       record(battle, { type: 'responded', eventId: id, ids: [event.playerId], cardIds: materialIds });
       break;
@@ -374,6 +441,11 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       const lost = Math.max(0, event.amount);
       target!.hp -= lost;
       if (event.type === 'damage') {
+        if (lost > 0 && target!.linked && event.nature && event.nature !== 'normal') {
+          target!.linked = false;
+          record(battle, { type: 'unlinked', eventId: id, ids: [target!.id] });
+          if (!event.chained) frame.chainDamage = { ...event, amount: lost, chained: true };
+        }
         if (lost > 0) {
           const sounds = battle.damageSounds ??= [];
           sounds.push({ seq: battle.damageSoundSeq = (battle.damageSoundSeq ?? 0) + 1, amount: lost,
@@ -480,7 +552,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       const actor = seatOf(battle, event.actorId);
       const source = seatOf(battle, event.sourceId);
       if (actor.eliminated || source.eliminated || target!.eliminated || !actor.equipment.weapon) break;
-      const cards = actor.hand.filter(card => {
+      const cards = usableHandCards(battle, actor).filter(card => {
         const definition = getCard(card.definition, registry.cards);
         if (definition.id !== 'standard-sha' || definition.category !== 'attack') return false;
         const options = targetOptions(battle, registry,
@@ -506,7 +578,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       if (actor.eliminated || target!.eliminated) break;
       const sha = registry.cards.get('standard-sha');
       if (!sha || sha.category !== 'attack') break;
-      const cards = actor.hand.filter(card => card.definition === sha.id &&
+      const cards = usableHandCards(battle, actor).filter(card => card.definition === sha.id &&
         targetOptions(battle, registry, { playerId: actor.id, definitionId: sha.id, category: 'attack', cardId: card.id, ignoreDistance: true }, sha.targets).ids.includes(target!.id) &&
         (sha.canUse?.(actor, battle) ?? true)).map(card => card.id);
       const conversions = responseConversions(battle, registry, actor, 'sha', target!.id, true).map(({ owner: _owner, ...option }) => option);

@@ -6,7 +6,7 @@ export const sha: CardDefinition = {
   id: 'standard-sha', label: '杀', description: '对一名其他角色造成 1 点伤害。', source,
   category: 'attack', targets: { relation: 'opponent', min: 1, max: 1, maxDistance: 1 }, usage: { key: 'attack', limit: 1 },
   response: { window: 'sha', amount: 1 },
-  play: (player, target) => [{ type: 'attack', sourceId: player.id, targetId: target.id, label: '杀', amount: 1 }],
+  play: (player, target, card) => [{ type: 'attack', sourceId: player.id, targetId: target.id, label: '杀', amount: 1 + (card.damageBonus ?? 0), ...(card.nature ? { nature: card.nature } : {}) }],
 };
 
 export const shan: CardDefinition = {

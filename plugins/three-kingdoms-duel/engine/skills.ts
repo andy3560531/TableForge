@@ -50,9 +50,17 @@ function inScope(hook: Hook, event: RuleEvent, ownerId: string) {
 }
 
 export function collectHooks(battle: Battle, registry: Registry, event: RuleEvent, timing: Timing): HookRef[] {
-  return skillsInPlay(battle, registry, event.type === 'death' ? event.targetId : undefined).flatMap(ref =>
+  const active = skillsInPlay(battle, registry, event.type === 'death' ? event.targetId : undefined);
+  const lost: SkillRef[] = event.type === 'cards-lost' && !battle.seats.find(seat => seat.id === event.targetId)?.eliminated
+    ? (event.equipmentCards ?? []).flatMap(card => {
+      const definition = registry.cards.get(card.definition);
+      return definition?.category === 'equipment' ? (definition.skillIds ?? []).map(id => ({ ownerId: event.targetId,
+        instance: { id, source: { kind: 'equipment' as const, id: card.id } } })) : [];
+    }).filter(ref => !active.some(item => item.ownerId === ref.ownerId && sameSkill(item.instance, ref.instance))) : [];
+  return [...active, ...lost].flatMap(ref =>
     (registry.skills.get(ref.instance.id)!.hooks ?? []).flatMap((hook, hookIndex) => {
       if (hook.on !== event.type || hook.timing !== timing || !inScope(hook, event, ref.ownerId)) return [];
+      if (lost.includes(ref) && !hook.activeOnLoss) return [];
       const count = hook.repeat?.(event, ref, battle) ?? 1;
       if (!Number.isSafeInteger(count) || count < 0 || count > 10000) throw new Error('技能触发次数无效');
       return Array.from({ length: count }, () => ({ ref: { ...ref, hookIndex }, priority: hook.priority ?? 0 }));
@@ -65,7 +73,10 @@ export function applicableHook(battle: Battle, registry: Registry, event: RuleEv
   if (!hook || !inScope(hook, event, ref.ownerId)) return null;
   if ((event.type === 'attack' || event.type === 'attack-response' || event.type === 'damage') && event.ignoreArmor && event.targetId === ref.ownerId &&
       ref.instance.source.kind === 'equipment' && battle.seats.find(seat => seat.id === ref.ownerId)?.equipment.armor?.id === ref.instance.source.id) return null;
-  if (!skillsInPlay(battle, registry, event.type === 'death' ? event.targetId : undefined).some(active => active.ownerId === ref.ownerId && sameSkill(active.instance, ref.instance))) {
+  const retainedOnLoss = hook.activeOnLoss && event.type === 'cards-lost' && ref.instance.source.kind === 'equipment' &&
+    event.equipmentCards?.some(card => card.id === ref.instance.source.id) &&
+    battle.seats.some(seat => seat.id === ref.ownerId && !seat.eliminated);
+  if (!retainedOnLoss && !skillsInPlay(battle, registry, event.type === 'death' ? event.targetId : undefined).some(active => active.ownerId === ref.ownerId && sameSkill(active.instance, ref.instance))) {
     return null;
   }
   return (hook.when?.(event, ref, battle, registry) ?? true) ? hook : null;

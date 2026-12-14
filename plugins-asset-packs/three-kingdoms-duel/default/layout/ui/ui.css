@@ -22,6 +22,7 @@
 .duel-seat > .duel-equipment { z-index: 2; }
 
 .duel-own-equipment { width: var(--seat-width); height: var(--seat-height); display: grid; grid-template-rows: repeat(4,minmax(0,1fr)); padding: 4px; overflow: hidden; border-radius: 7px; background: #e6d5ad var(--equipment-background) center / 100% 100% no-repeat; }
+.duel-own-equipment.has-treasure { grid-template-rows: repeat(5,minmax(0,1fr)); }
 .duel-own-equipment .duel-slot { display: grid; grid-template-columns: minmax(20px, auto) minmax(0, 1fr) minmax(20px, 32%); align-items: center; gap: 3px; min-width: 0; padding: 3px 5px; background: transparent; color: #34251b; text-align: left; }
 .duel-own-equipment .duel-slot + .duel-slot { border-top: 1px solid #806e4b80; }
 .duel-own-equipment .duel-slot small { font: .72rem TableForgeUI, sans-serif; color: #594534; }
@@ -68,6 +69,10 @@
 
 /* 对手装备按武器、防具、饰品顺序纵向排列。 */
 .duel-seat .duel-equipment { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 2px; background: transparent; overflow: visible; }
+.duel-seat .duel-equipment.has-treasure { grid-template-rows: repeat(5, minmax(0, 1fr)); }
+.duel-chain-indicator { position:absolute; z-index:3; left:50%; top:50%; width:70%; max-height:70%; object-fit:contain; transform:translate(-50%,-50%); pointer-events:none; }
+.duel-fire-reveal { display:grid; justify-items:center; gap:4px; color:#fff0cc; font-size:.8rem; }
+.duel-stored-mark { position:absolute; z-index:4; right:3px; top:3px; padding:2px 4px; border-radius:4px; background:#754b25dd; color:#fff1d0; font:700 .65rem TableForgeUI,sans-serif; }
 .duel-seat .duel-equipment .duel-slot { display: flex; align-items: center; gap: 3px; min-width: 0; min-height: 21px; padding: 1px 3px; border: 0; text-align: left; background: transparent; }
 .duel-seat .duel-equipment .duel-slot small { color: #e0cfaa; }
 .duel-seat .duel-equipment .duel-equipment-face { flex: none; color: #f5e6c5; font: 700 .72rem/1.1 system-ui, sans-serif; }

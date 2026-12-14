@@ -10,7 +10,7 @@ import { ask, enqueueCardLosses, enqueueEvents, playWindow, record } from './fra
 import { availableSkills, cardOptions, countUse } from './queries.ts';
 import { answer, drain, parentEvent, waitingChoice } from './schedule.ts';
 import { seatOrder } from './skills.ts';
-import { draw, moveCardWithLoss, randomIndex, seatOf, shuffle } from './zones.ts';
+import { draw, moveCardWithLoss, randomIndex, seatOf, shuffle, usableHandCards } from './zones.ts';
 
 export function createBattle(
   mode: ModeDefinition, registry: Registry, players: Player[], options: CardPoolOptions,
@@ -111,13 +111,14 @@ function enqueuePlay(battle: Battle, play: Play) {
 }
 
 function playCard(battle: Battle, registry: Registry, actor: Seat, action: ActionInput) {
-  const card = handCard(actor, action.cardId);
+  const card = usableHandCards(battle, actor).find(item => item.id === action.cardId);
+  if (!card) throw new Error('只能使用自己可用的牌');
   const definition = getCard(card.definition, registry.cards);
   const options = cardOptions(battle, registry, actor, definition, card.id);
   if (!options?.allowed || definition.category === 'response') throw new Error('当前无法使用这张牌');
   const targetIds = targets(battle, action, options);
   if (definition.category !== 'equipment') countUse(battle, definition.usage);
-  enqueuePlay(battle, { sourceId: actor.id, card: { definitionId: definition.id, materialIds: [card.id] }, targetIds });
+  enqueuePlay(battle, { sourceId: actor.id, card: { definitionId: definition.id, materialIds: [card.id], ...(card.nature ? { nature: card.nature } : {}) }, targetIds });
 }
 
 function playSkill(battle: Battle, registry: Registry, actor: Seat, action: ActionInput) {
@@ -219,6 +220,13 @@ export function applyAction(
     if (!playWindow(battle, playerId)) throw new Error('还没轮到你');
     switch (action.type) {
       case 'play-card': playCard(battle, registry, actor, action); break;
+      case 'recast-card': {
+        const card = handCard(actor, action.cardId);
+        const definition = getCard(card.definition, registry.cards);
+        if ((definition.category !== 'tactic' && definition.category !== 'attack') || !definition.recastable) throw new Error('该牌不能重铸');
+        enqueueEvents(battle, [{ type: 'recast', playerId: actor.id, cardId: card.id }], parentEvent(battle)?.id);
+        break;
+      }
       case 'use-skill':
         if (action.skillId === 'debug-take-card') {
           if (!battle.debugMode) throw new Error('未开启调试模式');

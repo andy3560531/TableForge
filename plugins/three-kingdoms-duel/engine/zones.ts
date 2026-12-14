@@ -51,11 +51,32 @@ export function cardZoneOf(battle: Battle, id: string): CardZone | null {
   return null;
 }
 
+export function equipmentPileId(equipmentId: string) { return 'equipment:' + equipmentId; }
+
+/** 附属牌只在装备仍归该角色时可作为手牌使用或打出，不改变实际手牌数。 */
+export function usableHandCards(battle: Battle, seat: Seat): Card[] {
+  const equipped = new Set(Object.values(seat.equipment).flatMap(card => card ? [card.id] : []));
+  return [...seat.hand, ...Object.values(battle.privatePiles ?? {}).flatMap(pile =>
+    pile.ownerId === seat.id && pile.equipmentId && equipped.has(pile.equipmentId) ? pile.cards : [])];
+}
+
 export function moveCard(battle: Battle, id: string, to: CardZone): Card {
   const owner = 'playerId' in to ? seatOf(battle, to.playerId) : null;
   if (to.kind === 'equipment' && owner!.equipment[to.slot]) throw new Error('装备槽已占用');
   if (to.kind === 'private' && battle.privatePiles?.[to.pileId]?.ownerId !== to.playerId) throw new Error('私密牌区不存在');
   const from = cardZoneOf(battle, id);
+  if (from?.kind === 'equipment') {
+    delete battle.usage[`turn-mark:${from.playerId}:attached:${id}`];
+    const pileId = equipmentPileId(id);
+    const pile = battle.privatePiles?.[pileId];
+    if (pile?.equipmentId === id) {
+      if (to.kind === 'equipment') pile.ownerId = to.playerId;
+      else {
+        for (const attached of [...pile.cards]) moveCard(battle, attached.id, { kind: 'discard' });
+        delete battle.privatePiles![pileId];
+      }
+    }
+  }
   if (to.kind === 'judgment' && !to.definitionId && from?.kind === 'judgment' && from.definitionId) to = { ...to, definitionId: from.definitionId };
   const processingCard = to.kind === 'discard' ? battle.processing.find(card => card.id === id) : undefined;
   let card = takeFrom(battle.deck, id) ?? takeFrom(battle.discard, id) ?? takeFrom(battle.processing, id);
@@ -115,6 +136,7 @@ export function moveCardWithLoss(battle: Battle, id: string, to: CardZone, losse
   let loss = losses.find(item => item.targetId === from.playerId);
   if (!loss) { loss = { targetId: from.playerId, handCardIds: [], equipmentCardIds: [] }; losses.push(loss); }
   (from.kind === 'hand' ? loss.handCardIds : loss.equipmentCardIds).push(card.id);
+  if (from.kind === 'equipment') (loss.equipmentCards ??= []).push({ ...card });
   return card;
 }
 
@@ -149,7 +171,7 @@ export function draw(battle: Battle, targetId: string, count: number): string[] 
 export function createSeat(player: Player, hero: Hero, identity: string): Seat {
   return {
     ...player, identity, heroId: hero.id, hp: hero.maxHp, maxHp: hero.maxHp, eliminated: false,
-    hand: [], judgments: [], equipment: { weapon: null, armor: null, accessory1: null, accessory2: null },
+    hand: [], judgments: [], equipment: { weapon: null, armor: null, accessory1: null, accessory2: null, treasure: null },
     skills: (hero.defaultSkillIds ?? []).map(id => ({ id, source: { kind: 'hero', id: hero.id } })),
   };
 }

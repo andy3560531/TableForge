@@ -52,6 +52,7 @@ export function createDeck(rules: CardPoolRules, options: CardPoolOptions, regis
         id: 'card-' + (cards.length + 1), definition: definition.id, packId: source.packId, poolEntryId: entry.id,
         ...(entry.suit !== undefined ? { suit: entry.suit } : {}),
         ...(entry.rank !== undefined ? { rank: entry.rank } : {}),
+        ...(entry.nature ? { nature: entry.nature } : {}),
       });
     }
   }

@@ -232,7 +232,7 @@ export const luoyi: SkillDefinition = {
     when: event => event.type === 'phase-draw' && event.amount > 0,
     run: (_event, owner) => ({ amountDelta: -1, effects: [{ type: 'set-turn-mark', targetId: owner.ownerId, mark: 'standard-luoyi' }] }),
   }, { on: 'damage', timing: 'before', scope: 'source', silent: true,
-    when: (event, owner, battle) => event.type === 'damage' && event.amount > 0 && battle.phase !== 'end' &&
+    when: (event, owner, battle) => event.type === 'damage' && !event.chained && event.amount > 0 && battle.phase !== 'end' &&
       !!battle.usage['turn-mark:' + owner.ownerId + ':standard-luoyi'] &&
       !!event.originCard && ['standard-sha', 'standard-juedou'].includes(event.originCard.definitionId),
     run: () => ({ amountDelta: 1 }),

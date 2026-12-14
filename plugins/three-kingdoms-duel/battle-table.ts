@@ -11,6 +11,7 @@ import type { GameRoomProps, Json } from '../../packages/protocol/index.ts';
 import type { BattleView, Impact, JudgmentPresentationView } from './model.ts';
 import { arrangeOpponents } from './seat-layout.ts';
 import { cards as cardCatalog } from './cards/index.ts';
+import { cardDisplayLabel } from './cards/display.ts';
 import { registry } from './registry.ts';
 import { elapsedLabel } from './log-time.ts';
 import { healthImage } from './health-display.ts';
@@ -65,6 +66,7 @@ export function judgmentCards(seat: Seat, props: GameRoomProps, own: boolean, pr
 
 function renderCardFace(tile: HTMLElement, card: NonNullable<BattleView['processingCards']>[number] | Seat['hand'][number], props: GameRoomProps) {
   tile.dataset.cardType = card.category === 'equipment' ? 'equipment'
+    : card.displayType ? card.displayType
     : card.category === 'tactic' && card.definitionId !== 'standard-tao' ? 'trick'
     : card.category === 'response' && card.definitionId === 'standard-wuxie' ? 'trick' : 'basic';
   const title = el('span', 'duel-card-title');
@@ -77,7 +79,8 @@ function renderCardFace(tile: HTMLElement, card: NonNullable<BattleView['process
   }
   title.append(text);
   const artArea = el('span', 'duel-card-art-area');
-  if (card.definitionId?.startsWith('standard-')) {
+  if (card.nature && card.nature !== 'normal') tile.dataset.cardNature = card.nature;
+  if (card.definitionId?.startsWith('standard-') || card.definitionId?.startsWith('extra-')) {
     const art = el('img', 'duel-card-art');
     art.alt = '';
     art.onerror = () => { art.remove(); };
@@ -102,6 +105,11 @@ function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: Ba
   card.dataset.playerId = seat.id;
   card.dataset.camp = seat.identity === '赤营' ? 'ember' : 'ink';
   if (seat.eliminated) card.classList.add('eliminated');
+  if (seat.linked) {
+    card.classList.add('linked');
+    const chain = el('img', 'duel-chain-indicator'); chain.src = props.asset('tiesuo_mark.png'); chain.alt = '连环状态';
+    card.append(chain);
+  }
   const dying = !seat.eliminated && seat.hp <= 0;
   if (dying) card.classList.add('dying');
   if (seat.id === battle.activeId && !battle.winnerId) card.classList.add('acting');
@@ -166,7 +174,11 @@ function equipmentPanel(seat: Seat, className: string, props: GameRoomProps) {
   const equipment = el('div', className);
   equipment.setAttribute('aria-label', '装备');
   equipment.dataset.equipmentPlayer = seat.id;
-  const slots = [['武器', 'weapon'], ['防具', 'armor'], ['饰品 1', 'accessory1'], ['饰品 2', 'accessory2']] as const;
+  const slots: ReadonlyArray<readonly [string, 'weapon' | 'armor' | 'accessory1' | 'accessory2' | 'treasure']> = [
+    ['武器', 'weapon'], ['防具', 'armor'], ['饰品 1', 'accessory1'], ['饰品 2', 'accessory2'],
+    ...('treasure' in seat.equipment ? [['宝物', 'treasure'] as const] : []),
+  ];
+  equipment.classList.toggle('has-treasure', slots.length === 5);
   const suits: Record<string, string> = { spade: '♠', heart: '♥', club: '♣', diamond: '♦' };
   const ranks: Record<number, string> = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' };
   for (const [slot, key] of slots) {
@@ -201,7 +213,7 @@ function afterMount(node: HTMLElement, run: () => void) {
   requestAnimationFrame(() => { if (node.isConnected) run(); });
 }
 
-function animateEffect(table: HTMLElement, impact: Pick<Impact, 'targetId' | 'label' | 'amount'>, kind: 'damage' | 'recovery', panels: ReadonlyMap<string, HTMLElement>, props: GameRoomProps, playLayer: HTMLElement, currentTarget: () => HTMLElement | undefined) {
+function animateEffect(table: HTMLElement, impact: Pick<Impact, 'targetId' | 'label' | 'amount'> & Partial<Pick<Impact, 'nature'>>, kind: 'damage' | 'recovery', panels: ReadonlyMap<string, HTMLElement>, props: GameRoomProps, playLayer: HTMLElement, currentTarget: () => HTMLElement | undefined) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const target = panels.get(impact.targetId);
   const field = table.querySelector<HTMLElement>('.duel-center');
@@ -216,9 +228,11 @@ function animateEffect(table: HTMLElement, impact: Pick<Impact, 'targetId' | 'la
   const to = center(target);
   const flight = el('span', 'duel-flight');
   flight.setAttribute('aria-hidden', 'true');
-  const card = [...cardCatalog.values()].find(definition => definition.label === impact.label);
+  const card = (impact.label === '杀' && impact.nature && impact.nature !== 'normal' ? cardCatalog.get('standard-sha') : undefined)
+    ?? [...cardCatalog.values()].find(definition => definition.label === impact.label);
   const face = el('span', 'duel-card duel-impact-card');
-  renderCardFace(face, { id: 'impact', label: impact.label, definitionId: card?.id ?? '', description: card?.description ?? '', category: card?.category ?? 'attack' }, props);
+  renderCardFace(face, { id: 'impact', label: cardDisplayLabel(card?.id ?? '', impact.label, impact.nature), definitionId: card?.id ?? '',
+    description: card?.description ?? '', category: card?.category ?? 'attack', ...(impact.nature ? { nature: impact.nature } : {}) }, props);
   flight.append(face);
   const styles = getComputedStyle(table);
   for (const name of ['--hand-card-width', '--hand-card-height', '--card-background', '--card-base-title', '--card-trick-title', '--card-equipment-title']) {
@@ -862,6 +876,13 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       } else if (response) center.append(el('div', 'duel-last-card', response.label),
         el('span', '', `待结算伤害 ${response.damage}`));
       else if (!presentation) center.append(el('span', 'duel-center-mark', '烽'), el('span', '', '交锋区'));
+      if (battle.revealedHandCard) {
+        const shown = el('div', 'duel-fire-reveal');
+        const owner = battle.seats.find(seat => seat.id === battle.revealedHandCard!.playerId);
+        shown.append(el('span', '', `${owner?.nickname ?? '角色'}展示的手牌`));
+        const tile = el('div', 'duel-card duel-table-card'); renderCardFace(tile, battle.revealedHandCard.card, props); shown.append(tile);
+        center.append(shown);
+      }
       field.append(pile('牌堆', battle.deckCount, 'draw'), center, pile('弃牌', battle.discardCount, 'discard'));
       stage.append(field);
       table.append(stage);
@@ -942,6 +963,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           syncControls();
         }, !card.canUse, 'duel-card');
         renderCardFace(tile, card, props);
+        if (card.stored) { tile.classList.add('stored'); tile.append(el('span', 'duel-stored-mark', '木牛')); }
         tile.dataset.cardId = card.id;
         tile.title = `${card.description}
 来源：${card.source.packName}`;
@@ -1033,7 +1055,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         if (ownChoice) {
           if (ownChoice.canPass) choose('pass');
         } else if (isMyTurn) {
-          if (discarding || !self.hand.length || !battle.optionalDiscard) {
+          if (discarding || !self.hand.some(card => !card.stored) || !battle.optionalDiscard) {
             void submit({ type: 'end-turn', turn: battle.turn });
           } else {
             discarding = true;
@@ -1041,6 +1063,10 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
             syncControls();
           }
         }
+      }, true, 'quiet');
+      const recast = control('重铸', () => {
+        const card = selection();
+        if (card?.canRecast && isMyTurn && !ownChoice && !pending) void submit({ type: 'recast-card', turn: battle.turn, cardId: card.id });
       }, true, 'quiet');
       const skills = battle.skills.map(skill => control(skill.label, () => {
         const toggle = selectedSkill !== skill.id;
@@ -1093,6 +1119,8 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           : !battle.optionalDiscard ? '结束出牌' : discarding ? '跳过弃牌' : '弃牌';
         discard.hidden = !!ownChoice && !ownChoice.canPass;
         discard.disabled = !canAct || (!!ownChoice && !ownChoice.canPass);
+        recast.hidden = !!ownChoice || !isMyTurn || !card?.canRecast || discarding || !!skill;
+        recast.disabled = recast.hidden || pending;
         for (const [index, button] of skills.entries()) {
           button.disabled = !isMyTurn || pending;
           button.setAttribute('aria-pressed', String(battle.skills[index].id === selectedSkill));
@@ -1112,7 +1140,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         }
         for (const handCard of self.hand) {
           const tile = cardButtons.get(handCard.id)!;
-          tile.disabled = !canAct || (!discarding && !(selectingCardTarget ? ownChoice!.cardIds.includes(handCard.id) : conversion ? conversion.materialIds.includes(handCard.id) : skill ? skill.materialIds.includes(handCard.id) : handCard.canUse));
+          tile.disabled = !canAct || (discarding && !!handCard.stored) || (!discarding && !(selectingCardTarget ? ownChoice!.cardIds.includes(handCard.id) : conversion ? conversion.materialIds.includes(handCard.id) : skill ? skill.materialIds.includes(handCard.id) : handCard.canUse));
           tile.setAttribute('aria-pressed', String(handCard.id === selectedCard || selectedMaterials.has(handCard.id) || selectedDiscards.has(handCard.id)));
         }
         const hintText = props.message || (finished ? status : paused ? '等待连接恢复' : pending ? '正在结算…' :
@@ -1125,7 +1153,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         renderResponseHint(hint, hintText);
       }
       refreshControls = syncControls;
-      toolbar.append(confirm, cancel, discard, ...skills, ...responseSkills);
+      toolbar.append(confirm, cancel, discard, recast, ...skills, ...responseSkills);
       const menu = el('details', 'duel-menu');
       menu.append(el('summary', '', '菜单'));
       menu.open = menuOpen;
