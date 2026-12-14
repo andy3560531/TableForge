@@ -264,7 +264,8 @@ function settleChoice(battle: Battle, registry: Registry, frame: Extract<Frame, 
     const playerIds = owner && assist ? seatOrder(battle, choice.playerId).filter(seat => seat.id !== choice.playerId && !seat.eliminated &&
       assist.canAssist(owner, seat, battle, registry)).map(seat => seat.id) : [];
     if (owner && playerIds.length) {
-      ask(battle, { eventId, playerId: choice.playerId, kind: 'trigger', text: '是否请求其他角色代为响应？', cardIds: [], canPass: true },
+      ask(battle, { eventId, playerId: choice.playerId, kind: 'trigger', text: '是否请求其他角色代为响应？', cardIds: [], canPass: true,
+        wait: { action: '玩家响应', hiddenResponse: true } },
         { kind: 'ask-assist', owner, playerIds, original: resume });
       return;
     }
@@ -784,6 +785,8 @@ export function drain(battle: Battle, mode: ModeDefinition, registry: Registry) 
           ask(battle, {
             eventId: event.id, playerId: ref.ownerId, kind: 'trigger',
             text: '发动「' + registry.skills.get(ref.instance.id)!.label + '」？', cardIds: [], canPass: true,
+            ...(event.event.type === 'attack-response' || event.event.type === 'respond-or-damage'
+              ? { wait: { action: '玩家响应', hiddenResponse: true } } : {}),
           }, { kind: 'trigger', hook: ref });
         } else {
           useHook(battle, registry, event, ref);

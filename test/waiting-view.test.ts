@@ -13,6 +13,14 @@ test('waiting descriptions default to private and may explicitly reveal a public
   assert.deepEqual(waitingView(rescue, 'b', seats), { title: '等待 甲 决定是否救援 乙', own: false, playerId: 'a' });
   assert.equal(waitingView(rescue, 'a', seats)?.playerId, 'a');
   assert.deepEqual(waitingView({ ...base, wait: { action: '其他玩家响应' } }, 'b', seats), { title: '等待其他玩家响应', own: false });
+  const hidden = { ...base, kind: 'respond' as const, wait: { action: '其他玩家响应', ownTitle: '请决定是否代为响应' } };
+  assert.deepEqual(waitingView(hidden, 'b', seats), { title: '等待玩家响应', own: false, kind: 'hidden-response' });
+  assert.deepEqual(waitingView(hidden, 'a', seats), { title: '请决定是否代为响应', detail: '秘密技能？', own: true, kind: 'hidden-response' });
+  const publicResponse = { ...hidden, wait: { ...hidden.wait, showPlayer: true } };
+  assert.deepEqual(waitingView(publicResponse, 'b', seats), { title: '等待 甲 其他玩家响应', own: false, playerId: 'a' });
+  const hiddenTrigger = { ...base, wait: { action: '玩家响应', hiddenResponse: true } };
+  assert.deepEqual(waitingView(hiddenTrigger, 'b', seats), { title: '等待玩家响应', own: false, kind: 'hidden-response' });
+  assert.equal(waitingView(hiddenTrigger, 'a', seats)?.kind, 'hidden-response');
   assert.equal(waitingView(undefined, 'a', seats), null);
   assert.deepEqual(waitingView(undefined, 'b', seats, 'a'), { title: '等待 甲 出牌', own: false, playerId: 'a', kind: 'play' });
   assert.deepEqual(waitingView(undefined, 'a', seats, 'a'), { title: '你的出牌阶段', own: true, playerId: 'a', kind: 'play' });

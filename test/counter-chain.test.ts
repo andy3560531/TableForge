@@ -42,8 +42,8 @@ test('counter chains negate by parity, retain independent card materials and sur
     const current = waitingChoice(battle)!.choice;
     const observer = battle.seats.find(seat => seat.id !== current.playerId)!;
     const context = `${actor.nickname} 使用的锦囊（目标：${target.nickname}）`;
-    assert.deepEqual(waitingView(current, observer.id, battle.seats), { title: `等待对 ${context} 的响应`, own: false });
-    assert.deepEqual(waitingView(current, current.playerId, battle.seats), { title: '请决定是否使用无懈可击', detail: `是否使用无懈可击，响应 ${context}？`, own: true });
+    assert.deepEqual(waitingView(current, observer.id, battle.seats), { title: `等待玩家响应（对 ${context}）`, own: false, kind: 'hidden-response' });
+    assert.deepEqual(waitingView(current, current.playerId, battle.seats), { title: '请决定是否使用无懈可击', detail: `是否使用无懈可击，响应 ${context}？`, own: true, kind: 'hidden-response' });
     if (double) choose(battle); // actor passes first opportunity
     choose(battle, first.id);
     assert.ok(battle.log.includes(`${target.nickname} 打出无懈，解除 ${target.nickname} 的锦囊效果。`));

@@ -6,7 +6,9 @@ import { advanceJudgmentStage, pendingJudgmentStage } from '../plugins/three-kin
 import { moveCard, createSeat } from '../plugins/three-kingdoms-duel/engine/zones.ts';
 import { duel } from '../plugins/three-kingdoms-duel/modes/duel.ts';
 import { registry } from '../plugins/three-kingdoms-duel/registry.ts';
-import type { Battle, ModeDefinition } from '../plugins/three-kingdoms-duel/model.ts';
+import rules from '../plugins/three-kingdoms-duel/server.ts';
+import type { Json } from '../packages/protocol/index.ts';
+import type { Battle, BattleView, ModeDefinition } from '../plugins/three-kingdoms-duel/model.ts';
 
 const entries = [
   { id: 'sha', definitionId: 'standard-sha', defaultCount: 2 },
@@ -43,6 +45,28 @@ function fixture({ color = 'red', helperHand = false, nextHand = false, presenta
   const tick = () => { const pending = pendingJudgmentStage(battle); assert.ok(pending); advanceJudgmentStage(battle, pending.key); drain(battle, mode, registry); };
   return { get battle() { return battle; }, give, act, choose, start, reload, tick };
 }
+
+test('护驾请求和响应判定的私密决策标记为非公开响应', () => {
+  const assist = fixture();
+  const slash = assist.battle.seats[0].hand.find(card => card.definition === 'standard-sha')!;
+  assist.act('a', { type: 'play-card', cardId: slash.id, targetId: 'b' });
+  assist.choose('b', 'pass');
+  const request = waitingChoice(assist.battle)!.choice;
+  assert.equal(request.kind, 'trigger'); assert.match(request.text, /请求其他角色代为响应/);
+  for (const viewer of ['a', 'b', 'c']) {
+    const waiting = (rules.view(assist.battle as unknown as Json, viewer) as unknown as BattleView).waiting;
+    assert.equal(waiting?.kind, 'hidden-response'); assert.equal(waiting?.playerId, undefined);
+  }
+
+  const armor = fixture();
+  const bagua = armor.battle.seats[2].equipment.armor!;
+  moveCard(armor.battle, bagua.id, { kind: 'equipment', playerId: 'b', slot: 'armor' });
+  const otherSlash = armor.battle.seats[0].hand.find(card => card.definition === 'standard-sha')!;
+  armor.act('a', { type: 'play-card', cardId: otherSlash.id, targetId: 'b' });
+  const decision = waitingChoice(armor.battle)!.choice;
+  assert.equal(decision.kind, 'trigger'); assert.match(decision.text, /八卦阵/);
+  assert.equal((rules.view(armor.battle as unknown as Json, 'a') as unknown as BattleView).waiting?.kind, 'hidden-response');
+});
 
 test('护驾协助者使用八卦阵红色判定，经过展示和序列化后提供闪', () => {
   const f = fixture({ presentation: true, includeShan: false }); f.start();

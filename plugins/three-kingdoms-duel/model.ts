@@ -320,7 +320,7 @@ export type Choice = {
   passLabel?: string;
   attack?: Damage;
   /** Public wording is independent of the private choice and may hide the actor. */
-  wait?: { action: string; showPlayer?: boolean; ownTitle?: string };
+  wait?: { action: string; showPlayer?: boolean; ownTitle?: string; hiddenResponse?: boolean };
 };
 export type Selection = { kind: 'arrange-deck'; topIds: string[]; bottomIds: string[] } | { kind: 'distribution'; assignments: { cardId: string; playerId: string }[] } | { kind: 'card-target'; cardId: string; playerId: string } | { kind: 'card'; cardId: string } | { kind: 'cards'; cardIds: string[] } | { kind: 'players'; playerIds: string[] } | { kind: 'conversion'; skillId: string; materialIds: string[] } | { kind: 'accept' } | { kind: 'pass' };
 export type HookRef = SkillRef & { hookIndex: number };
@@ -466,7 +466,7 @@ export type BattleView = {
     kind: Choice['kind'] | 'waiting';
     own: (Pick<Choice, 'id' | 'text' | 'cardIds' | 'playerIds' | 'cardTargets' | 'canPass' | 'options' | 'count' | 'min' | 'max' | 'conversions' | 'passLabel'> & { targetId?: string }) | null;
   } | null;
-  waiting?: { title: string; detail?: string; own: boolean; playerId?: string; kind?: 'play' } | null;
+  waiting?: { title: string; detail?: string; own: boolean; playerId?: string; kind?: 'play' | 'hidden-response' } | null;
   deckCount: number; discardCount: number; log: string[]; logTimes?: string[]; logEpochs?: (number | null)[]; logIdentities?: Record<string, string>; logPlayers?: { start: number; length: number; playerId: string }[][]; logGroups?: string[]; logCatalog?: { cards: string[]; skills: string[] };
   cardVoices?: { seq: number; definitionId: string; gender: 'male' | 'female' }[];
   skillVoices?: { seq: number; skillId: string; variants: number }[];

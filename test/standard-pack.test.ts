@@ -237,7 +237,9 @@ test('counter prompt exposes the public trick context without revealing the resp
   const responder = rules.view(battle as unknown as Json, 'b') as unknown as BattleView;
   const observer = rules.view(battle as unknown as Json, 'c') as unknown as BattleView;
   assert.equal(responder.waiting?.detail, '是否使用无懈可击，响应 出牌者 使用的「♥3」过河拆桥（目标：目标）？');
-  assert.equal(observer.waiting?.title, '等待对 出牌者 使用的「♥3」过河拆桥（目标：目标） 的响应');
+  assert.equal(observer.waiting?.title, '等待玩家响应（对 出牌者 使用的「♥3」过河拆桥（目标：目标））');
+  assert.equal(observer.waiting?.kind, 'hidden-response');
+  assert.equal(responder.waiting?.kind, 'hidden-response');
   assert.ok(!JSON.stringify(observer.waiting).includes('响应者'));
 });
 
@@ -282,8 +284,8 @@ test('harvest reveal is serialized, honors a countered target and discards the u
   const waitingObserver = rules.view(battle as unknown as Json, 'a') as unknown as BattleView;
   const waitingResponder = rules.view(battle as unknown as Json, 'b') as unknown as BattleView;
   assert.equal(waitingObserver.sharedCards?.length, 3);
-  assert.deepEqual(waitingObserver.waiting, { title: '等待对 a 使用的「♥4」五谷丰登（目标：a） 的响应', own: false });
-  assert.deepEqual(waitingResponder.waiting, { title: '请决定是否使用无懈可击', detail: '是否使用无懈可击，响应 a 使用的「♥4」五谷丰登（目标：a）？', own: true });
+  assert.deepEqual(waitingObserver.waiting, { title: '等待玩家响应（对 a 使用的「♥4」五谷丰登（目标：a））', own: false, kind: 'hidden-response' });
+  assert.deepEqual(waitingResponder.waiting, { title: '请决定是否使用无懈可击', detail: '是否使用无懈可击，响应 a 使用的「♥4」五谷丰登（目标：a）？', own: true, kind: 'hidden-response' });
   choose('b', counter.id);
   assert.ok(battle.log.includes('b 打出「♣Q」无懈可击，解除 a 的「♥4」五谷丰登效果。'));
   battle = JSON.parse(JSON.stringify(battle));

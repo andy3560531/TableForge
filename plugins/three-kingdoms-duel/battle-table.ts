@@ -110,7 +110,7 @@ function renderCardFace(tile: HTMLElement, card: DisplayCard, props: GameRoomPro
   tile.setAttribute('aria-label', card.label);
 }
 
-function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: BattleView, openHero: (id: string) => void, waitingPlayerId?: string) {
+function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: BattleView, openHero: (id: string) => void, showWaiting = false) {
   const card = el('div', 'duel-seat');
   card.dataset.seat = isSelf ? 'self' : 'rival';
   card.dataset.playerId = seat.id;
@@ -151,7 +151,7 @@ function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: Ba
   }
   const nickname = el('span', 'duel-nickname');
   nickname.append(el('span', 'duel-nickname-text', seat.nickname));
-  if (waitingPlayerId === seat.id) {
+  if (showWaiting) {
     nickname.classList.add('waiting');
     const icon = el('img', 'duel-waiting-icon'); icon.src = props.asset('waiting.gif'); icon.alt = '等待中'; nickname.append(icon);
   }
@@ -468,6 +468,8 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       const waitingInfo = paused ? { title: '对局暂停，等待玩家重连', own: false }
         : finished ? null : battle.waiting;
       const ownPlayWaiting = !!waitingInfo && waitingInfo.own && 'kind' in waitingInfo && waitingInfo.kind === 'play';
+      const hiddenResponse = !!waitingInfo && 'kind' in waitingInfo && waitingInfo.kind === 'hidden-response';
+      const showWaitingFor = (seat: Seat) => !seat.eliminated && (hiddenResponse || (!!waitingInfo && 'playerId' in waitingInfo && waitingInfo.playerId === seat.id));
       const ownChoice = !finished && !paused ? choice?.own ?? null : null;
       const judgmentBusy = !!battle.judgmentPresentation && ['enter', 'reveal', 'depart'].includes(battle.judgmentPresentation.stage);
       const isMyTurn = !finished && !paused && !choice && !battle.heroSelection && !judgmentBusy && battle.phase === 'play' && active.id === self.id;
@@ -855,7 +857,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       for (const edge of ['west', 'north', 'east'] as const) {
         const rail = el('div', 'duel-rail ' + edge);
         for (const seat of placement[edge]) {
-          const panel = seatPanel(seat, false, props, battle, showHero, waitingInfo && 'playerId' in waitingInfo ? waitingInfo.playerId : undefined);
+          const panel = seatPanel(seat, false, props, battle, showHero, showWaitingFor(seat));
           const target = control('', () => {
             toggleTarget(seat.id);
             syncControls();
@@ -943,7 +945,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       table.append(stage);
 
       const south = el('div', 'duel-south');
-      const own = seatPanel(self, true, props, battle, showHero, waitingInfo && 'playerId' in waitingInfo ? waitingInfo.playerId : undefined);
+      const own = seatPanel(self, true, props, battle, showHero, showWaitingFor(self));
       panels.set(self.id, own);
       const ownTarget = control('选择自己', () => { toggleTarget(self.id); syncControls(); }, true, 'duel-target');
       targets.set(self.id, ownTarget);
@@ -1153,7 +1155,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           !(spec.ids.length === 1 && spec.ids[0] === self.id && spec.min === 1);
         table.classList.toggle('choosing', !!canTarget);
         for (const [id, target] of targets) {
-          panels.get(id)!.classList.toggle('targeted', (!!canTarget && chosen.includes(id)) || (!!ownChoice && ownChoice.targetId === id) || (!!waitingInfo && 'playerId' in waitingInfo && waitingInfo.playerId === id));
+          panels.get(id)!.classList.toggle('targeted', (!!canTarget && chosen.includes(id)) || (!hiddenResponse && !!ownChoice && ownChoice.targetId === id) || (!!waitingInfo && 'playerId' in waitingInfo && waitingInfo.playerId === id));
           target.disabled = !canTarget || !spec?.ids.includes(id);
           target.setAttribute('aria-pressed', String(chosen.includes(id)));
           const order = skill?.orderedTargets ? chosen.indexOf(id) : -1;

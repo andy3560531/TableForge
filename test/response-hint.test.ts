@@ -6,7 +6,8 @@ import type { BattleView } from '../plugins/three-kingdoms-duel/model.ts';
 import { renderResponseHint } from '../plugins/three-kingdoms-duel/response-hint.ts';
 import { createBattleTable } from '../plugins/three-kingdoms-duel/battle-table.ts';
 import { createBattle, applyAction } from '../plugins/three-kingdoms-duel/engine/game.ts';
-import { moveCard } from '../plugins/three-kingdoms-duel/engine/zones.ts';
+import { createSeat, moveCard } from '../plugins/three-kingdoms-duel/engine/zones.ts';
+import { standardPool } from '../plugins/three-kingdoms-duel/cards/standard-pool.ts';
 import { waitingChoice } from '../plugins/three-kingdoms-duel/engine/schedule.ts';
 import { validatePackOptions } from '../plugins/three-kingdoms-duel/content-packs.ts';
 import { duel } from '../plugins/three-kingdoms-duel/modes/duel.ts';
@@ -151,6 +152,67 @@ test('公开出牌阶段与响应阶段显示实际行动者，并在阶段切�
     const finished = renderer.render(props, view('b'));
     assert.equal(finished.querySelector('.duel-seat.targeted'), null);
     assert.equal(finished.querySelector('.duel-waiting-icon'), null);
+  } finally {
+    globalThis.document = previous.document; globalThis.window = previous.window; globalThis.HTMLButtonElement = previous.HTMLButtonElement;
+    globalThis.requestAnimationFrame = previous.requestAnimationFrame; globalThis.matchMedia = previous.matchMedia; globalThis.getComputedStyle = previous.getComputedStyle;
+    win.close();
+  }
+});
+
+test('非公开响应时所有存活玩家显示沙漏，且不会高亮或暴露响应者', () => {
+  const mode = { ...duel, openingHand: 0, firstTurnDraw: 0, firstPlayer: () => 'a', result: () => null,
+    pool: { ...standardPool, entries: [
+      { id: 'standard-guohe', suit: 'heart' as const, rank: 3, defaultCount: 1 },
+      { id: 'standard-wuxie', defaultCount: 1 }, { id: 'standard-sha', defaultCount: 1 },
+    ] },
+    setup(players: Parameters<typeof duel.setup>[0], definitions: typeof registry) {
+      return players.map(player => createSeat(player, definitions.heroes.get('frontier-captain')!, ''));
+    } };
+  const players = ['a', 'b', 'c', 'd'].map(id => ({ id, nickname: id }));
+  const battle = createBattle(mode, registry, players, { cardCounts: { 'standard-guohe': 1, 'standard-wuxie': 1, 'standard-sha': 1 } }, 0);
+  battle.seats.find(seat => seat.id === 'd')!.eliminated = true;
+  const give = (definition: string, playerId: string) => moveCard(battle, battle.deck.find(card => card.definition === definition)!.id, { kind: 'hand', playerId });
+  const trick = give('standard-guohe', 'a'); give('standard-wuxie', 'b'); give('standard-sha', 'c');
+  applyAction(battle, mode, registry, 'a', { type: 'play-card', turn: 1, cardId: trick.id, targetId: 'c' });
+  const choice = waitingChoice(battle)!.choice;
+  assert.equal(choice.playerId, 'b');
+  const view = (id: string) => rules.view(battle as unknown as Json, id) as unknown as BattleView;
+  const dom = new JSDOM('<main></main><div id="layer"></div>', { url: 'http://localhost/' }); const win = dom.window;
+  const previous = { document: globalThis.document, window: globalThis.window, HTMLButtonElement: globalThis.HTMLButtonElement,
+    requestAnimationFrame: globalThis.requestAnimationFrame, matchMedia: globalThis.matchMedia, getComputedStyle: globalThis.getComputedStyle };
+  globalThis.document = win.document; globalThis.window = win as unknown as Window & typeof globalThis; globalThis.HTMLButtonElement = win.HTMLButtonElement;
+  globalThis.requestAnimationFrame = (() => 0) as typeof requestAnimationFrame;
+  globalThis.matchMedia = (() => ({ matches: true })) as unknown as typeof matchMedia;
+  globalThis.getComputedStyle = win.getComputedStyle.bind(win) as typeof getComputedStyle;
+  const props = { player: players[0], connected: true, message: '', asset: (name: string) => '/assets/' + name,
+    room: { phase: 'playing', matchId: 'one', modeId: 'duel', name: '测试', hostId: 'a' }, game: { modes: [{ id: 'duel', label: '测试' }] },
+    controls: { play: async () => true } } as unknown as GameRoomProps;
+  try {
+    const layer = win.document.querySelector<HTMLElement>('#layer')!;
+    for (const player of players.slice(0, 3)) {
+      const current = view(player.id);
+      assert.equal(current.waiting?.kind, 'hidden-response');
+      assert.equal(current.waiting?.playerId, undefined);
+      if (player.id !== 'b') assert.match(current.waiting!.title, /^等待玩家响应/);
+      const table = createBattleTable({ get: () => ({ bgm: 50, effects: 50 }), set: () => {} }, layer)
+        .render({ ...props, player } as GameRoomProps, current);
+      for (const alive of ['a', 'b', 'c']) assert.ok(table.querySelector(`.duel-seat[data-player-id="${alive}"] .duel-nickname .duel-waiting-icon`));
+      assert.equal(table.querySelector('.duel-seat[data-player-id="d"] .duel-waiting-icon'), null);
+      assert.equal(table.querySelector('.duel-seat.targeted'), null);
+      if (player.id === 'b') assert.match(table.querySelector('.duel-hint')!.textContent!, /无懈可击/);
+    }
+    const renderer = createBattleTable({ get: () => ({ bgm: 50, effects: 50 }), set: () => {} }, layer);
+    const paused = renderer.render({ ...props, connected: false } as GameRoomProps, view('a'));
+    assert.equal(paused.querySelector('.duel-waiting-icon'), null);
+
+    applyAction(battle, mode, registry, 'b', { type: 'choose', turn: 1, choiceId: choice.id, selection: 'pass' });
+    assert.equal(waitingChoice(battle)!.choice.playerId, 'a');
+    const next = view('c');
+    assert.equal(next.waiting?.playerId, 'a');
+    const table = renderer.render({ ...props, player: players[2] } as GameRoomProps, next);
+    assert.ok(table.querySelector('.duel-seat[data-player-id="a"].targeted'));
+    assert.ok(table.querySelector('.duel-seat[data-player-id="a"] .duel-waiting-icon'));
+    for (const id of ['b', 'c', 'd']) assert.equal(table.querySelector(`.duel-seat[data-player-id="${id}"] .duel-waiting-icon`), null);
   } finally {
     globalThis.document = previous.document; globalThis.window = previous.window; globalThis.HTMLButtonElement = previous.HTMLButtonElement;
     globalThis.requestAnimationFrame = previous.requestAnimationFrame; globalThis.matchMedia = previous.matchMedia; globalThis.getComputedStyle = previous.getComputedStyle;
