@@ -22,6 +22,8 @@ test('identity mode exposes only the current player’s hero options and begins 
     for (const player of players) {
       const own = view(player.id).heroSelection!;
       assert.equal(own.playerId, chooser);
+      assert.equal(view(player.id).waiting?.playerId, chooser);
+      assert.equal(view(player.id).waiting?.own, player.id === chooser);
       if (player.id !== chooser) assert.deepEqual(own.options, []);
       const seats = view(player.id).seats;
       assert.notEqual(seats.find(seat => seat.id === player.id)!.identity, '未知');

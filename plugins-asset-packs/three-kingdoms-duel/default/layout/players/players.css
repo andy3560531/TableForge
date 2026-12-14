@@ -17,7 +17,10 @@
 .duel-camp { position: absolute; inset: 5px auto auto 5px; font-size: .73rem; font-weight: 700; color: #e5faf1; background: #315853; padding: 2px 5px; border-radius: 3px; white-space: nowrap; }
 .duel-camp.duel-identity-image { width: 26px; height: 26px; padding: 0; background: transparent; }
 .duel-identity-image img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.duel-nickname { position: absolute; left: 5px; right: 42px; bottom: -14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .72rem; }
+.duel-nickname { position: absolute; left: 5px; right: 42px; bottom: -20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; }
+.duel-nickname.waiting { display: flex; align-items: center; overflow: visible; }
+.duel-nickname.waiting .duel-nickname-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.duel-nickname.waiting .duel-waiting-icon { flex: none; width: 14px; height: 14px; }
 [data-camp="ember"] .duel-camp { color: #fff0d5; background: #813b2d; }
 .duel-hero {
   position: absolute; top: 32px; left: 4px; writing-mode: vertical-rl; text-orientation: upright;

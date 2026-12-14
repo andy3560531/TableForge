@@ -15,6 +15,18 @@
 .duel-card[data-card-type="basic"] .duel-card-title { display: grid; place-items: center; min-width: 0; font: 700 2.5rem/1.1 TableForgeCard, serif; color: #352014; text-align: center; overflow-wrap: anywhere;
     background: var(--card-base-title) center / auto 100% no-repeat; }
 
+/* 火杀和雷杀的图标自带文字，按原比例放大以裁去图片周围的透明留白。 */
+.duel-card[data-card-type="basic"][data-card-nature="fire"][aria-label="火杀"] .duel-card-title {
+  background: url("huosha.png") calc(50% + 12px) center / auto 90% no-repeat;
+}
+.duel-card[data-card-type="basic"][data-card-nature="thunder"][aria-label="雷杀"] .duel-card-title {
+  background: url("leisha.png") calc(50% + 5px) center / auto 90% no-repeat;
+}
+.duel-card[data-card-type="basic"][data-card-nature="fire"][aria-label="火杀"] .duel-card-title-text,
+.duel-card[data-card-type="basic"][data-card-nature="thunder"][aria-label="雷杀"] .duel-card-title-text {
+  visibility: hidden;
+}
+
 /* 锦囊牌标题 */
 .duel-card[data-card-type="trick"] .duel-card-title { display: block; align-content: center; min-width: 0; margin: 0 7%; padding: 0 4px; box-sizing: border-box; font: 700 1.2rem/1.2 TableForgeCard, serif; color: #352014; text-align: justify; text-align-last: justify; overflow-wrap: anywhere;
     background: var(--card-trick-title) center / 100% 100% no-repeat; }

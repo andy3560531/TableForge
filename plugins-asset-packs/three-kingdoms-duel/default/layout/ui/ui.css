@@ -5,6 +5,13 @@
 .duel-toolbar button:focus-visible { outline: 2px solid #ffe5a5; outline-offset: 2px; }
 .duel-toolbar button[aria-pressed="true"] { box-shadow: 0 0 0 2px #eac77b; }
 .duel-toolbar button:disabled { opacity: .5; cursor: default; }
+.duel-debug-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.duel-debug-filter { min-height: 30px; padding: 5px 12px; border: 1px solid #b59969; border-radius: 4px; color: #f1e1bd; background: #27392fd9; font: .82rem TableForgeUI, sans-serif; cursor: pointer; }
+.duel-debug-filter:not(:disabled):hover { background: #53604a; }
+.duel-debug-filter[aria-pressed="true"] { border-color: #f4d386; background: #d4b77f; color: #302418; box-shadow: 0 0 0 1px #f4d386; }
+.duel-debug-filter:focus-visible { outline: 2px solid #ffe5a5; outline-offset: 2px; }
+.duel-debug-filter:disabled { opacity: .5; cursor: default; }
+.duel-debug-empty { color: #dccba6; font-size: .85rem; }
 @media (max-width: 620px) { .duel-toolbar button { font-size: .74rem; padding: 4px 10px; min-height: 38px; } }
 @media (max-width: 800px) { .duel-toolbar button { min-height: 42px; } }
 
@@ -17,13 +24,17 @@
 .duel-slot small { color: #e0cfaa; font-size: .58rem; white-space: nowrap; }
 .duel-slot span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 620px) { .duel-slot small { font-size: .52rem; } }
-@media (max-width: 800px) { .duel-own-equipment { grid-column: 1; grid-row: 1; } }
+/* 窄屏时让装备区和手牌区同处第二行，继续上下对齐。 */
+@media (max-width: 800px) {
+  .duel-own-equipment { grid-column: 1; grid-row: 2; }
+  .duel-south .duel-hand-area { grid-column: 2 / -1; grid-row: 2; }
+}
 @media (max-width: 480px) { .duel-equipment { inset: auto 28px 25px 3px; } }
 .duel-seat > .duel-equipment { z-index: 2; }
 
-.duel-own-equipment { width: var(--seat-width); height: var(--seat-height); display: grid; grid-template-rows: repeat(4,minmax(0,1fr)); padding: 4px; overflow: hidden; border-radius: 7px; background: #e6d5ad var(--equipment-background) center / 100% 100% no-repeat; }
+.duel-own-equipment { width: var(--seat-width); height: auto; min-height: 0; align-self: stretch; contain: size; display: grid; grid-template-rows: repeat(4,minmax(0,1fr)); padding: 4px; overflow: hidden; border-radius: 7px; background: #e6d5ad var(--equipment-background) center / 100% 100% no-repeat; }
 .duel-own-equipment.has-treasure { grid-template-rows: repeat(5,minmax(0,1fr)); }
-.duel-own-equipment .duel-slot { display: grid; grid-template-columns: minmax(20px, auto) minmax(0, 1fr) minmax(20px, 32%); align-items: center; gap: 3px; min-width: 0; padding: 3px 5px; background: transparent; color: #34251b; text-align: left; }
+.duel-own-equipment .duel-slot { display: grid; grid-template-columns: minmax(20px, auto) minmax(0, 1fr) minmax(20px, 32%); align-items: center; gap: 3px; min-width: 0; min-height: 0; padding: 3px 5px; background: transparent; color: #34251b; text-align: left; }
 .duel-own-equipment .duel-slot + .duel-slot { border-top: 1px solid #806e4b80; }
 .duel-own-equipment .duel-slot small { font: .72rem TableForgeUI, sans-serif; color: #594534; }
 .duel-own-equipment .duel-slot span { color: inherit; }
@@ -73,7 +84,7 @@
 .duel-chain-indicator { position:absolute; z-index:3; left:50%; top:50%; width:70%; max-height:70%; object-fit:contain; transform:translate(-50%,-50%); pointer-events:none; }
 .duel-fire-reveal { display:grid; justify-items:center; gap:4px; color:#fff0cc; font-size:.8rem; }
 .duel-stored-mark { position:absolute; z-index:4; right:3px; top:3px; padding:2px 4px; border-radius:4px; background:#754b25dd; color:#fff1d0; font:700 .65rem TableForgeUI,sans-serif; }
-.duel-seat .duel-equipment .duel-slot { display: flex; align-items: center; gap: 3px; min-width: 0; min-height: 21px; padding: 1px 3px; border: 0; text-align: left; background: transparent; }
+.duel-seat .duel-equipment .duel-slot { display: flex; align-items: center; gap: 1px; min-width: 0; min-height: 15px; padding: 1px 3px; border: 0; text-align: left; background: transparent; }
 .duel-seat .duel-equipment .duel-slot small { color: #e0cfaa; }
 .duel-seat .duel-equipment .duel-equipment-face { flex: none; color: #f5e6c5; font: 700 .72rem/1.1 system-ui, sans-serif; }
 .duel-seat .duel-equipment .duel-equipment-face.red { color: #f38a7b; }
@@ -105,13 +116,25 @@
 .duel-judgment-result-face.black { color: #17100d; text-shadow: -1px -1px 1px #f9e7bd, 1px -1px 1px #f9e7bd, -1px 1px 1px #f9e7bd, 1px 1px 1px #f9e7bd; }
 
 
-/* 自己需要响应时，提示从手牌区飞入交锋区。 */
+/* 本方响应提示保持原位，以字号和明暗变化突出待操作状态。 */
+.duel-table .duel-hand-area > .duel-hint.own {
+  color: #f5c46d;
+  font-size: clamp(1.05rem, 1.5vw, 1.25rem);
+  font-weight: 700;
+  animation: duel-own-response-pulse 1.2s ease-in-out infinite;
+}
+@keyframes duel-own-response-pulse {
+  0%, 100% { opacity: .62; color: #f5c46d; text-shadow: 0 1px 3px #000; }
+  50% { opacity: 1; color: #fffbd5; text-shadow: 0 1px 3px #000, 0 0 10px #ffd159, 0 0 18px #ff8a00; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .duel-table .duel-hand-area > .duel-hint.own { animation: none; color: #fff4c3; text-shadow: 0 1px 3px #000, 0 0 6px #d99b36; }
+}
+
+/* 响应提示中的花色和点数使用扑克牌颜色。 */
+.duel-waiting-icon { display: inline-block; width: 1.2em; height: 1.2em; object-fit: contain; vertical-align: -.25em; margin-left: .2em; }
 .duel-response-face.red { color:#ff766d; text-shadow:0 1px 3px #350700; }
 .duel-response-face.black { color:#17100d; text-shadow:-1px -1px 1px #f9e7bd,1px -1px 1px #f9e7bd,-1px 1px 1px #f9e7bd,1px 1px 1px #f9e7bd; }
-/* 响应提示往返速度与闪烁样式。 */
-.duel-table { --response-flight-duration:500ms; --response-flight-easing:cubic-bezier(.22,.75,.25,1); }
-.duel-response-flight { position:absolute; z-index:5; width:max-content; max-width:min(88vw, 560px); color:#ffe59e; font:400 1.1rem/20px TableForgeUI,sans-serif; text-align:center; pointer-events:none; animation:duel-hint-pulse 1.8s ease-in-out infinite; }
-@media (prefers-reduced-motion:reduce) { .duel-response-flight { animation:none; } }
 
 /* 选择弃置装备时保留原布局并突出当前选中项。 */
 .duel-own-equipment .duel-slot.selectable { cursor: pointer; }

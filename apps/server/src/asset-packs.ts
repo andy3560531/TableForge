@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { isNewerVersion } from './plugins.ts';
 
 export type AssetPackInfo = { id: string; name: string; version: string; gameId: string };
-const filePattern = /^[a-z0-9][a-z0-9._-]{0,179}\.(png|jpg|jpeg|webp|mp3|ogg|css|txt|ttf|woff|woff2)$/;
+const filePattern = /^[a-z0-9][a-z0-9._-]{0,179}\.(png|jpg|jpeg|webp|gif|mp3|ogg|css|txt|ttf|woff|woff2)$/;
 const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const pathPart = /^[a-z0-9][a-z0-9._-]{0,179}$/;
 const maxZip = 64 * 1024 * 1024;

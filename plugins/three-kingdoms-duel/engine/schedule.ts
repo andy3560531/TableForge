@@ -1,4 +1,5 @@
 import { getCard } from '../cards/index.ts';
+import { publicCardFace } from '../cards/display.ts';
 import { log, logPlayers } from '../model.ts';
 import type { AssistContinuation, AssistUseContinuation, Battle, CardLoss, EventFrame, Frame, HookRef, ModeDefinition, OrdinaryResponseContinuation, Registry, Result, Selection, Timing } from '../model.ts';
 import { resolveEvent } from './effects.ts';
@@ -330,13 +331,19 @@ function settleChoice(battle: Battle, registry: Registry, frame: Extract<Frame, 
     const shown = target.hand.find(card => card.id === selected);
     if (!shown || target.eliminated || source.eliminated) throw new Error('展示的手牌已失效');
     battle.revealedHandCard = { playerId: target.id, card: { ...shown } };
+    // 展示只产生公开的牌面动画，不视为使用或打出，也不改变手牌归属。
+    const flights = battle.cardFlights ??= [];
+    flights.push({ seq: battle.cardFlightSeq = (battle.cardFlightSeq ?? 0) + 1, playerId: target.id,
+      card: publicCardFace(shown, getCard(shown.definition, registry.cards)) });
+    if (flights.length > 64) flights.splice(0, flights.length - 64);
     logPlayers(battle, [{ playerId: target.id }, ` 因火攻展示${describeCard(shown, registry)}。`]);
     const matching = shown.suit ? source.hand.filter(card => card.suit === shown.suit) : [];
-    if (!matching.length) { battle.revealedHandCard = null; breakFireAttack(battle, source.id); }
-    else ask(battle, { eventId, playerId: source.id, kind: 'respond',
-      text: `可弃置一张与${describeCard(shown, registry)}相同花色的手牌，造成1点火焰伤害`,
-      cardIds: matching.map(card => card.id), canPass: true, passLabel: '不弃牌',
-      wait: { action: '决定是否弃牌', showPlayer: true, ownTitle: '请决定是否弃置同花色手牌' },
+    ask(battle, { eventId, playerId: source.id, kind: 'respond',
+      text: matching.length ? `可弃置一张与${describeCard(shown, registry)}相同花色的手牌，造成1点火焰伤害`
+        : `没有与${describeCard(shown, registry)}相同花色的手牌，请放弃响应`,
+      cardIds: matching.map(card => card.id), canPass: true, passLabel: matching.length ? '不弃牌' : '放弃响应',
+      wait: { action: '决定是否弃牌', showPlayer: true,
+        ownTitle: matching.length ? '请决定是否弃置同花色手牌' : '没有同花色的手牌，请放弃响应' },
     }, { kind: 'fire-attack-cost', damage: resume.damage });
   } else if (resume.kind === 'fire-attack-cost') {
     const actor = seatOf(battle, choice.playerId);

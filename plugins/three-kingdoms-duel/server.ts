@@ -1,5 +1,5 @@
 import { getCard } from './cards/index.ts';
-import { cardDisplayLabel } from './cards/display.ts';
+import { cardDisplayLabel, publicCardFace } from './cards/display.ts';
 import type { GameRules, Json } from '../../packages/protocol/index.ts';
 import { describeEntry } from './cards/pool.ts';
 import { cardPoolForPacks, validatePackOptions } from './content-packs.ts';
@@ -62,12 +62,7 @@ const rules: GameRules = {
     const resume = waitingFrame?.resume;
     const sharedIds = new Set(battle.frames.flatMap(frame => frame.kind === 'event' ? (frame.sharedCardIds ?? []) : []));
     const sharedOptions = ownChoice?.kind === 'shared-card' && resume?.kind === 'zone-card' ? resume.cards : {};
-    const publicCard = (card: Card) => {
-      const definition = getCard(card.definition, registry.cards);
-      return { id: card.id, label: cardDisplayLabel(definition.id, definition.label, card.nature), definitionId: definition.id, description: definition.description, category: definition.category, suit: card.suit, rank: card.rank,
-        ...(card.nature ? { nature: card.nature } : {}), ...(definition.displayType ? { displayType: definition.displayType } : {}),
-        ...(definition.category === 'equipment' && definition.attackRange !== undefined ? { attackRange: definition.attackRange } : {}) };
-    };
+    const publicCard = (card: Card) => publicCardFace(card, getCard(card.definition, registry.cards));
     const judgmentCard = (card: Card, definitionId?: string) => publicCard(definitionId ? { ...card, definition: definitionId } : card);
     const responseTarget = resume?.kind === 'suit-card' && ownChoice?.kind === 'zone-card' ? resume.sourceId
       : resume?.kind === 'zone-card' && ownChoice?.kind === 'zone-card' ? resume.targetId
@@ -76,7 +71,10 @@ const rules: GameRules = {
       : resume && (resume.kind === 'assist-response' || resume.kind === 'ask-assist') ?
         (resume.original.kind === 'attack' || resume.original.kind === 'respond-or-damage' ? resume.original.damage.targetId
           : resume.original.kind === 'use-card-assist' ? resume.original.targetIds[0] : resume.original.targetId) : undefined;
-    const canPlay = !pendingJudgmentStage(battle) && playWindow(battle, playerId);
+    const judgmentPending = pendingJudgmentStage(battle);
+    const canPlay = !judgmentPending && playWindow(battle, playerId);
+    // 只在引擎真正等待出牌阶段的玩家操作时公开行动者。
+    const playPlayerId = !judgmentPending && !battle.heroSelection && playWindow(battle, battle.activeId) ? battle.activeId : undefined;
     const logs = battle.log.map((message, index) => {
       const variant = battle.logVariants?.[index];
       return variant?.viewers.includes(playerId) ? variant.message : message;
@@ -178,7 +176,8 @@ const rules: GameRules = {
         title: battle.heroSelection.pendingIds[0] === playerId ? '请选择武将'
           : `等待 ${battle.seats.find(seat => seat.id === battle.heroSelection!.pendingIds[0])?.nickname ?? '玩家'} 选择武将`,
         own: battle.heroSelection.pendingIds[0] === playerId,
-      } : pendingJudgmentStage(battle) ? { title: '正在展示判定', own: false } : waitingView(waiting, playerId, battle.seats),
+        ...(battle.seats.some(seat => seat.id === battle.heroSelection!.pendingIds[0]) ? { playerId: battle.heroSelection.pendingIds[0] } : {}),
+      } : judgmentPending ? { title: '正在展示判定', own: false } : waitingView(waiting, playerId, battle.seats, playPlayerId),
       seats: battle.seats.map(seat => ({
         id: seat.id, nickname: seat.nickname, hero: registry.heroes.get(seat.heroId)!.label, heroId: seat.heroId,
         ...(registry.heroes.get(seat.heroId)!.releaseYear !== undefined ? { heroReleaseYear: registry.heroes.get(seat.heroId)!.releaseYear } : {}),

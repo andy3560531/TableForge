@@ -32,7 +32,7 @@ const web = resolve('apps/web/dist');
 const mime = new Map([
   ['.html', 'text/html; charset=utf-8'], ['.js', 'text/javascript'], ['.mjs', 'text/javascript'],
   ['.css', 'text/css'], ['.txt', 'text/plain; charset=utf-8'], ['.svg', 'image/svg+xml'], ['.webp', 'image/webp'], ['.png', 'image/png'],
-  ['.jpg', 'image/jpeg'], ['.jpeg', 'image/jpeg'], ['.mp3', 'audio/mpeg'], ['.ogg', 'audio/ogg'],
+  ['.jpg', 'image/jpeg'], ['.jpeg', 'image/jpeg'], ['.gif', 'image/gif'], ['.mp3', 'audio/mpeg'], ['.ogg', 'audio/ogg'],
   ['.ttf', 'font/ttf'], ['.woff', 'font/woff'], ['.woff2', 'font/woff2'],
 ]);
 

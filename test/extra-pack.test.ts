@@ -12,6 +12,7 @@ import { duel } from '../plugins/three-kingdoms-duel/modes/duel.ts';
 import { registry } from '../plugins/three-kingdoms-duel/registry.ts';
 import rules from '../plugins/three-kingdoms-duel/server.ts';
 import { createBattleTable } from '../plugins/three-kingdoms-duel/battle-table.ts';
+import { passiveAction } from '../plugins/three-kingdoms-duel/bot/passive.ts';
 import { JSDOM } from 'jsdom';
 import type { GameRoomProps } from '../packages/protocol/index.ts';
 
@@ -176,9 +177,150 @@ test('火攻由目标展示手牌，使用者可弃同花色手牌造成火伤�
   s.act('a', { type: 'play-card', cardId: tactic.id, targetId: 'b' });
   assert.equal(waitingChoice(s.battle)!.choice.playerId, 'b'); s.answer('card', { cardId: shown.id });
   assert.equal(s.view('c').revealedHandCard!.card.id, shown.id);
+  assert.ok(s.battle.seats[1].hand.some(card => card.id === shown.id));
+  assert.ok(!s.battle.processing.some(card => card.id === shown.id));
   assert.ok(waitingChoice(s.battle)!.choice.cardIds.includes(cost.id)); s.restore(); s.answer('card', { cardId: cost.id });
   assert.equal(s.battle.seats[1].hp, 3); assert.equal(s.battle.history.findLast(entry => entry.type === 'hp-lost')!.nature, 'fire');
   assert.ok(s.battle.discard.some(card => card.id === cost.id)); assert.equal(s.battle.revealedHandCard, null);
+  assert.ok(s.battle.seats[1].hand.some(card => card.id === shown.id));
+});
+
+test('火攻没有同花色手牌时仍等待使用者放弃，机器人也能继续结算', () => {
+  for (const withOtherCard of [false, true]) {
+    const s = setup(); const tactic = s.give('a', 'extra-huogong');
+    const other = withOtherCard ? s.give('a', 'standard-sha') : null;
+    if (other) other.suit = 'spade';
+    const shown = s.give('b', 'standard-shan'); shown.suit = 'heart';
+    s.act('a', { type: 'play-card', cardId: tactic.id, targetId: 'b' });
+    s.answer('card', { cardId: shown.id });
+    const choice = waitingChoice(s.battle)!.choice;
+    assert.equal(choice.playerId, 'a'); assert.equal(choice.kind, 'respond');
+    assert.deepEqual(choice.cardIds, []); assert.equal(choice.canPass, true); assert.equal(choice.passLabel, '放弃响应');
+    assert.match(choice.text, /没有.*相同花色/);
+    assert.equal(s.view('a').revealedHandCard!.card.id, shown.id);
+    assert.equal(s.view('c').revealedHandCard!.card.id, shown.id);
+    assert.ok(s.battle.seats[1].hand.some(card => card.id === shown.id));
+    assert.ok(s.battle.processing.some(card => card.id === tactic.id));
+    if (other) assert.throws(() => s.act('a', { type: 'choose', choiceId: choice.id, selection: 'card', cardId: other.id }), /请选择响应牌/);
+    const action = passiveAction(s.view('a') as unknown as Json, 'a');
+    assert.deepEqual(action, { type: 'choose', turn: s.battle.turn, choiceId: choice.id, selection: 'pass' });
+    s.restore(); s.act('a', action as object);
+    assert.equal(waitingChoice(s.battle), null); assert.equal(s.battle.revealedHandCard, null);
+    assert.equal(s.battle.seats[1].hp, 4);
+    assert.ok(s.battle.seats[1].hand.some(card => card.id === shown.id));
+    assert.ok(s.battle.discard.some(card => card.id === tactic.id));
+    if (other) assert.ok(s.battle.seats[0].hand.some(card => card.id === other.id));
+  }
+});
+
+test('火攻展示牌从玩家手牌位置飞到交锋区，真人和机器人都保留实体牌', () => {
+  for (const viewer of ['a', 'b'] as const) {
+    const s = setup(); const tactic = s.give('a', 'extra-huogong');
+    const shown = s.give('b', 'standard-sha', 'thunder'); shown.suit = 'heart';
+    const other = s.give('b', 'standard-tao');
+    s.act('a', { type: 'play-card', cardId: tactic.id, targetId: 'b' });
+    const dom = new JSDOM('<main></main><div id="layer"></div>', { url: 'http://localhost/' }); const win = dom.window;
+    const previous = { document: globalThis.document, window: globalThis.window, HTMLButtonElement: globalThis.HTMLButtonElement,
+      requestAnimationFrame: globalThis.requestAnimationFrame, matchMedia: globalThis.matchMedia, getComputedStyle: globalThis.getComputedStyle };
+    const frames: FrameRequestCallback[] = [];
+    const animations: { element: HTMLElement; frames: Keyframe[]; options: KeyframeAnimationOptions; onfinish: (() => void) | null; oncancel: (() => void) | null }[] = [];
+    globalThis.document = win.document; globalThis.window = win as unknown as Window & typeof globalThis; globalThis.HTMLButtonElement = win.HTMLButtonElement;
+    globalThis.requestAnimationFrame = ((callback: FrameRequestCallback) => { frames.push(callback); return frames.length; }) as typeof requestAnimationFrame;
+    globalThis.matchMedia = (() => ({ matches: false })) as unknown as typeof matchMedia;
+    globalThis.getComputedStyle = win.getComputedStyle.bind(win) as typeof getComputedStyle;
+    const box = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON() {} }) as DOMRect;
+    win.HTMLElement.prototype.getBoundingClientRect = function () {
+      if (this.matches('.duel-hand [data-card-id]')) return box(20, 40, 80, 110);
+      if (this.matches('.duel-hand-count')) return box(90, 30, 50, 40);
+      if (this.matches('[data-revealed-hand-card-id]')) return box(300, 200, 130, 180);
+      return box(200, 100, 130, 180);
+    };
+    win.HTMLElement.prototype.animate = function (keyframes, options) {
+      const animation = { element: this, frames: keyframes as Keyframe[], options: options as KeyframeAnimationOptions, onfinish: null, oncancel: null };
+      animations.push(animation); return animation as unknown as Animation;
+    };
+    const flush = () => { while (frames.length) frames.shift()!(0); };
+    const props = { player: { id: viewer, nickname: viewer }, connected: true, message: '', asset: () => '/asset.png',
+      room: { phase: 'playing', matchId: 'one', modeId: 'duel', name: '测试', hostId: 'a' }, game: { modes: [{ id: 'duel', label: '测试' }] },
+      controls: { play: async () => true } } as unknown as GameRoomProps;
+    try {
+      const renderer = createBattleTable({ get: () => ({ bgm: 50, effects: 50 }), set: () => {} }, win.document.querySelector<HTMLElement>('#layer')!);
+      const before = renderer.render(props, s.view(viewer)); win.document.querySelector('main')!.append(before); flush();
+      if (viewer === 'a') {
+        const action = passiveAction(s.view('b') as unknown as Json, 'b') as Record<string, unknown>;
+        assert.equal(action.selection, 'card');
+        assert.equal(action.cardId, shown.id); s.act('b', action);
+      } else s.answer('card', { cardId: shown.id });
+      const flight = s.view('c').cardFlights!.at(-1)!;
+      assert.equal(flight.playerId, 'b'); assert.equal(flight.card.id, shown.id);
+      assert.equal(flight.card.label, '雷杀'); assert.equal(flight.card.nature, 'thunder'); assert.equal(flight.card.suit, 'heart');
+      assert.ok(!s.battle.history.some(item => (item.type === 'played' || item.type === 'responded') && item.cardIds?.includes(shown.id)));
+      assert.ok(!JSON.stringify(s.view('c')).includes(other.id));
+      const after = renderer.render(props, s.view(viewer)); win.document.querySelector('main')!.replaceChildren(after);
+      const tile = after.querySelector<HTMLElement>('[data-revealed-hand-card-id]')!;
+      assert.equal(tile.style.visibility, 'hidden'); flush();
+      const animation = animations.find(item => item.element.classList.contains('duel-play-card'))!;
+      assert.ok(animation); assert.equal(animation.element.getAttribute('aria-label'), '雷杀');
+      assert.equal(animation.options.duration, 500);
+      assert.match(String(animation.frames[0].transform), viewer === 'b' ? /translate\(60px, 95px\)/ : /translate\(115px, 50px\)/);
+      assert.match(String(animation.frames[1].transform), /translate\(365px, 290px\)/);
+      animation.onfinish!(); assert.equal(tile.style.visibility, '');
+      assert.ok(s.battle.seats[1].hand.some(card => card.id === shown.id));
+      assert.ok(!s.battle.processing.some(card => card.id === shown.id));
+    } finally {
+      globalThis.document = previous.document; globalThis.window = previous.window; globalThis.HTMLButtonElement = previous.HTMLButtonElement;
+      globalThis.requestAnimationFrame = previous.requestAnimationFrame; globalThis.matchMedia = previous.matchMedia; globalThis.getComputedStyle = previous.getComputedStyle;
+      win.close();
+    }
+  }
+});
+
+test('调试取牌可按真实牌类筛选牌堆和弃牌堆，并可直接取走筛选出的牌', async () => {
+  const s = setup(); s.battle.debugMode = true;
+  const wuxie = s.battle.deck.find(card => card.definition === 'standard-wuxie')!;
+  moveCard(s.battle, wuxie.id, { kind: 'discard' });
+  s.act('a', { type: 'use-skill', skillId: 'debug-take-card', targetIds: [], materialIds: [] });
+  const dom = new JSDOM('<main></main><div id="layer"></div>', { url: 'http://localhost/' }); const win = dom.window;
+  const previous = { document: globalThis.document, window: globalThis.window, HTMLButtonElement: globalThis.HTMLButtonElement,
+    requestAnimationFrame: globalThis.requestAnimationFrame, matchMedia: globalThis.matchMedia, getComputedStyle: globalThis.getComputedStyle };
+  globalThis.document = win.document; globalThis.window = win as unknown as Window & typeof globalThis; globalThis.HTMLButtonElement = win.HTMLButtonElement;
+  globalThis.requestAnimationFrame = (() => 0) as typeof requestAnimationFrame;
+  globalThis.matchMedia = (() => ({ matches: true })) as unknown as typeof matchMedia;
+  globalThis.getComputedStyle = win.getComputedStyle.bind(win) as typeof getComputedStyle;
+  const actions: Json[] = [];
+  const props = { player: { id: 'a', nickname: 'a' }, connected: true, message: '', asset: () => '/asset.png',
+    room: { phase: 'playing', matchId: 'one', modeId: 'duel', name: '测试', hostId: 'a' }, game: { modes: [{ id: 'duel', label: '测试' }] },
+    controls: { play: async (action: Json) => { actions.push(action); s.act('a', action as object); return true; } } } as unknown as GameRoomProps;
+  try {
+    const renderer = createBattleTable({ get: () => ({ bgm: 50, effects: 50 }), set: () => {} }, win.document.querySelector<HTMLElement>('#layer')!);
+    let table = renderer.render(props, s.view('a')); win.document.querySelector('main')!.append(table);
+    const cardId = (definitionId: string, nature?: string) => s.view('a').debugCards!.find(item => item.card.definitionId === definitionId && (!nature || item.card.nature === nature))!.card.id;
+    const examples = {
+      basic: [cardId('standard-sha'), cardId('standard-sha', 'fire'), cardId('standard-shan'), cardId('standard-tao'), cardId('extra-jiu')],
+      equipment: [cardId('standard-bagua')], trick: [wuxie.id, cardId('extra-huogong')],
+      delayed: [cardId('standard-lebu'), cardId('standard-shandian'), cardId('extra-bingliang')],
+    };
+    const select = (label: string) => [...table.querySelectorAll<HTMLButtonElement>('.duel-debug-filter')].find(button => button.textContent === label)!;
+    const visible = (id: string) => table.querySelector<HTMLElement>(`.duel-debug-picker [data-card-id="${id}"]`)!.style.display !== 'none';
+    for (const [type, label] of [['basic', '基本牌'], ['equipment', '装备牌'], ['trick', '锦囊（非延时）'], ['delayed', '延时锦囊']] as const) {
+      select(label).click(); assert.equal(select(label).getAttribute('aria-pressed'), 'true');
+      for (const [group, ids] of Object.entries(examples)) for (const id of ids) assert.equal(visible(id), group === type, `${label}: ${id}`);
+    }
+    select('锦囊（非延时）').click();
+    table = renderer.render(props, s.view('a')); win.document.querySelector('main')!.replaceChildren(table);
+    assert.equal(select('锦囊（非延时）').getAttribute('aria-pressed'), 'true'); assert.equal(visible(wuxie.id), true);
+    table.querySelector<HTMLButtonElement>(`.duel-debug-picker [data-card-id="${wuxie.id}"]`)!.click(); await Promise.resolve();
+    assert.equal((actions[0] as { cardId: string }).cardId, wuxie.id);
+    assert.ok(s.battle.seats[0].hand.some(card => card.id === wuxie.id));
+    renderer.render(props, s.view('a'));
+    s.act('a', { type: 'use-skill', skillId: 'debug-take-card', targetIds: [], materialIds: [] });
+    table = renderer.render(props, s.view('a')); win.document.querySelector('main')!.replaceChildren(table);
+    assert.equal(select('全部').getAttribute('aria-pressed'), 'true');
+  } finally {
+    globalThis.document = previous.document; globalThis.window = previous.window; globalThis.HTMLButtonElement = previous.HTMLButtonElement;
+    globalThis.requestAnimationFrame = previous.requestAnimationFrame; globalThis.matchMedia = previous.matchMedia; globalThis.getComputedStyle = previous.getComputedStyle;
+    win.close();
+  }
 });
 
 test('兵粮寸断判定非梅花跳过摸牌阶段，梅花不跳过', () => {
@@ -222,6 +364,55 @@ test('木牛流马离开装备区时弃置附属牌，使用附属牌不触发�
   s.run({ type: 'move', cardId: treasure.id, to: { kind: 'hand', playerId: 'b' } });
   assert.ok(s.battle.discard.some(card => card.id === second.id));
   assert.equal(s.battle.privatePiles![equipmentPileId(treasure.id)], undefined);
+});
+
+test('火攻展示牌与火攻牌并排显示，无同花色时只能放弃响应', async () => {
+  const s = setup(); const tactic = s.give('a', 'extra-huogong');
+  const other = s.give('a', 'standard-sha'); other.suit = 'spade';
+  const shown = s.give('b', 'standard-shan'); shown.suit = 'heart';
+  const hidden = s.give('b', 'standard-tao');
+  s.act('a', { type: 'play-card', cardId: tactic.id, targetId: 'b' });
+  s.answer('card', { cardId: shown.id });
+  const choice = waitingChoice(s.battle)!.choice;
+  const observerView = s.view('c');
+  assert.equal(observerView.revealedHandCard!.card.id, shown.id);
+  assert.equal(observerView.seats.find(seat => seat.id === 'b')!.hand.length, 0);
+  assert.ok(!JSON.stringify(observerView).includes(hidden.id));
+
+  const dom = new JSDOM('<main></main><div id="layer"></div>', { url: 'http://localhost/' }); const win = dom.window;
+  const previous = { document: globalThis.document, window: globalThis.window, HTMLButtonElement: globalThis.HTMLButtonElement,
+    requestAnimationFrame: globalThis.requestAnimationFrame, matchMedia: globalThis.matchMedia, getComputedStyle: globalThis.getComputedStyle };
+  globalThis.document = win.document; globalThis.window = win as unknown as Window & typeof globalThis; globalThis.HTMLButtonElement = win.HTMLButtonElement;
+  globalThis.requestAnimationFrame = (() => 0) as typeof requestAnimationFrame;
+  globalThis.matchMedia = (() => ({ matches: true })) as unknown as typeof matchMedia;
+  globalThis.getComputedStyle = win.getComputedStyle.bind(win) as typeof getComputedStyle;
+  const actions: Json[] = [];
+  const props = { player: { id: 'a', nickname: 'a' }, connected: true, message: '', asset: () => '/asset.png',
+    room: { phase: 'playing', matchId: 'one', modeId: 'duel', name: '测试', hostId: 'a' }, game: { modes: [{ id: 'duel', label: '测试' }] },
+    controls: { play: async (action: Json) => { actions.push(action); s.act('a', action as object); return true; } } } as unknown as GameRoomProps;
+  try {
+    const renderer = createBattleTable({ get: () => ({ bgm: 50, effects: 50 }), set: () => {} }, win.document.querySelector<HTMLElement>('#layer')!);
+    const table = renderer.render(props, s.view('a')); win.document.querySelector('main')!.append(table);
+    const row = table.querySelector<HTMLElement>('.duel-center > .duel-revealed')!;
+    const cards = [...row.querySelectorAll<HTMLElement>(':scope > .duel-card.duel-table-card')];
+    assert.equal(cards.length, 2); assert.equal(cards[0].dataset.cardId, tactic.id);
+    assert.equal(cards[1].dataset.revealedHandCardId, shown.id);
+    assert.equal(cards[1].getAttribute('aria-label'), '闪');
+    assert.equal(table.querySelector('.duel-center > .duel-fire-reveal')?.textContent, 'b展示的手牌');
+    assert.equal(table.querySelector<HTMLButtonElement>(`.duel-hand [data-card-id="${other.id}"]`)!.disabled, true);
+    const buttons = [...table.querySelectorAll<HTMLButtonElement>('.duel-toolbar button')];
+    assert.equal(buttons.find(button => button.textContent === '确认响应')!.disabled, true);
+    const pass = buttons.find(button => button.textContent === '放弃响应')!;
+    assert.equal(pass.disabled, false); pass.click(); await Promise.resolve();
+    assert.deepEqual(actions[0], { type: 'choose', turn: s.battle.turn, choiceId: choice.id, selection: 'pass' });
+    const after = renderer.render(props, s.view('a')); win.document.querySelector('main')!.replaceChildren(after);
+    assert.equal(after.querySelector('[data-revealed-hand-card-id]'), null);
+    assert.ok(s.battle.seats[1].hand.some(card => card.id === shown.id));
+  } finally {
+    globalThis.document = previous.document; globalThis.window = previous.window; globalThis.HTMLButtonElement = previous.HTMLButtonElement;
+    globalThis.requestAnimationFrame = previous.requestAnimationFrame; globalThis.matchMedia = previous.matchMedia; globalThis.getComputedStyle = previous.getComputedStyle;
+    win.close();
+  }
 });
 
 test('客户端可重铸铁索连环并使用木牛流马存牌', async () => {

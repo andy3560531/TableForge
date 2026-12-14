@@ -110,10 +110,11 @@ test('standard dodge cancels an attack even when damage was increased', () => {
   const choice = waitingChoice(battle)!.choice;
   const attacker = rules.view(battle as unknown as Json, 'a') as unknown as BattleView;
   const defender = rules.view(battle as unknown as Json, 'b') as unknown as BattleView;
-  assert.deepEqual(attacker.waiting, { title: '等待 b 响应「杀」', own: false });
-  assert.deepEqual(defender.waiting, { title: '请响应「杀」', detail: '请响应攻击，或放弃响应', own: true });
+  assert.deepEqual(attacker.waiting, { title: '等待 b 响应「杀」', own: false, playerId: 'b' });
+  assert.deepEqual(defender.waiting, { title: '请响应「杀」', detail: '请响应攻击，或放弃响应', own: true, playerId: 'b' });
   applyAction(battle, mode, registry, 'b', { type: 'choose', turn: 1, choiceId: choice.id, selection: 'card', cardId: shan.id });
-  assert.equal((rules.view(battle as unknown as Json, 'a') as unknown as BattleView).waiting, null);
+  assert.deepEqual((rules.view(battle as unknown as Json, 'a') as unknown as BattleView).waiting,
+    { title: '你的出牌阶段', own: true, playerId: 'a', kind: 'play' });
   assert.equal(battle.seats[1].hp, 4);
   assert.equal(battle.history.some(entry => entry.type === 'damage'), false);
 });

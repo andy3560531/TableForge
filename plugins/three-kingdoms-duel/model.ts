@@ -466,7 +466,7 @@ export type BattleView = {
     kind: Choice['kind'] | 'waiting';
     own: (Pick<Choice, 'id' | 'text' | 'cardIds' | 'playerIds' | 'cardTargets' | 'canPass' | 'options' | 'count' | 'min' | 'max' | 'conversions' | 'passLabel'> & { targetId?: string }) | null;
   } | null;
-  waiting?: { title: string; detail?: string; own: boolean } | null;
+  waiting?: { title: string; detail?: string; own: boolean; playerId?: string; kind?: 'play' } | null;
   deckCount: number; discardCount: number; log: string[]; logTimes?: string[]; logEpochs?: (number | null)[]; logIdentities?: Record<string, string>; logPlayers?: { start: number; length: number; playerId: string }[][]; logGroups?: string[]; logCatalog?: { cards: string[]; skills: string[] };
   cardVoices?: { seq: number; definitionId: string; gender: 'male' | 'female' }[];
   skillVoices?: { seq: number; skillId: string; variants: number }[];
