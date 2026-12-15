@@ -42,6 +42,7 @@ async function loadPlugin(manifest: GameManifest, directory: string, revision = 
     throw new Error('规则入口必须提供有效的 configureRoom');
   }
   if (rules.botAction !== undefined && typeof rules.botAction !== 'function') throw new Error('机器人规则无效');
+  if (rules.botTiming !== undefined && (typeof rules.botTiming !== 'function' || !rules.botAction)) throw new Error('机器人计时规则无效');
   if (rules.botProgressKey !== undefined && typeof rules.botProgressKey !== 'function') throw new Error('机器人进度规则无效');
   if ((rules.nextAutomatic !== undefined || rules.advanceAutomatic !== undefined) &&
       (typeof rules.nextAutomatic !== 'function' || typeof rules.advanceAutomatic !== 'function')) throw new Error('自动阶段规则无效');

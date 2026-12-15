@@ -9,12 +9,14 @@ import { applyAction, createBattle, heroOptions } from './engine/game.ts';
 import { availableSkills, cardOptions, usesLeft } from './engine/queries.ts';
 import { drain, waitingChoice } from './engine/schedule.ts';
 import { advanceJudgmentStage, pendingJudgmentStage } from './engine/judgment-presentation.ts';
+import { advanceCardPresentation, pendingCardPresentation } from './engine/card-presentation.ts';
 import { seatOf, usableHandCards } from './engine/zones.ts';
 import type { Battle, BattleView, Card } from './model.ts';
 import { getMode } from './modes/index.ts';
 import { registry } from './registry.ts';
 import { activeAction } from './bot/active.ts';
 import { choiceContext } from './bot/choice-context.ts';
+import { CARD_PRESENTATION_MS } from './presentation-settings.ts';
 import { waitingView } from './waiting-view.ts';
 
 function timestampLogs(battle: Battle) {
@@ -27,11 +29,20 @@ function timestampLogs(battle: Battle) {
 
 const rules: GameRules = {
   botAction: activeAction,
+  botTiming(state, playerId) {
+    const battle = state as unknown as Battle;
+    if (battle.result || pendingCardPresentation(battle) || pendingJudgmentStage(battle)) return null;
+    if (battle.heroSelection) return battle.heroSelection.pendingIds[0] === playerId ? { key: 'hero:' + playerId, delayMs: 100 } : null;
+    const choice = waitingChoice(battle)?.choice;
+    const delayMs = battle.cardPresentationMs ?? CARD_PRESENTATION_MS;
+    if (choice) return choice.playerId === playerId ? { key: 'choice:' + choice.id, delayMs } : null;
+    return playWindow(battle, playerId) ? { key: `play:${battle.turn}:${playerId}`, delayMs } : null;
+  },
   botProgressKey: state => String((state as unknown as Battle).turn),
   configureRoom: (modeId, options) => validatePackOptions(getMode(modeId), registry, options),
   create(players, modeId, options) {
     const mode = getMode(modeId);
-    const battle = createBattle(mode, registry, players, validatePackOptions(mode, registry, options), undefined, true);
+    const battle = createBattle(mode, registry, players, validatePackOptions(mode, registry, options), undefined, true, false);
     timestampLogs(battle);
     return battle as unknown as Json;
   },
@@ -39,30 +50,40 @@ const rules: GameRules = {
     const battle = state as unknown as Battle;
     applyAction(battle, getMode(battle.modeId), registry, playerId, action);
     timestampLogs(battle);
-    return { state, finished: battle.result !== null && !battle.judgmentPresentation };
+    return { state, finished: battle.result !== null && !battle.judgmentPresentation && !battle.cardPresentation };
   },
   nextAutomatic(state) {
-    return pendingJudgmentStage(state as unknown as Battle);
+    const battle = state as unknown as Battle;
+    return pendingCardPresentation(battle) ?? pendingJudgmentStage(battle);
   },
   advanceAutomatic(state, key) {
     const battle = state as unknown as Battle;
-    advanceJudgmentStage(battle, key);
+    if (pendingCardPresentation(battle)) advanceCardPresentation(battle, key);
+    else advanceJudgmentStage(battle, key);
     drain(battle, getMode(battle.modeId), registry);
     timestampLogs(battle);
-    return { state, finished: battle.result !== null && !battle.judgmentPresentation };
+    return { state, finished: battle.result !== null && !battle.judgmentPresentation && !battle.cardPresentation };
   },
   view(state, playerId) {
     const battle = state as unknown as Battle;
     const label = (card: Card | null) => card ? getCard(card.definition, registry.cards).label : null;
     const mode = getMode(battle.modeId);
     const cardPool = battle.cardPackIds ? cardPoolForPacks(mode, battle.cardPackIds) : mode.pool;
-    const visibleResult = battle.judgmentPresentation ? null : battle.result;
-    const waitingFrame = waitingChoice(battle);
+    const cardPending = pendingCardPresentation(battle);
+    const visibleResult = battle.judgmentPresentation || cardPending ? null : battle.result;
+    const waitingFrame = cardPending ? null : waitingChoice(battle);
     const waiting = waitingFrame?.choice;
     const attack = waiting?.attack;
     const ownChoice = waiting?.playerId === playerId ? waiting : null;
     const resume = waitingFrame?.resume;
     const sharedIds = new Set(battle.frames.flatMap(frame => frame.kind === 'event' ? (frame.sharedCardIds ?? []) : []));
+    // 根据正在结算的逻辑牌识别群体和多目标用牌，实体牌可能是技能转换的材料。
+    const groupUseIds = new Set(battle.frames.flatMap(frame => {
+      if (frame.kind !== 'event' || frame.event.type !== 'use-card') return [];
+      const definition = getCard(frame.event.card.definitionId, registry.cards);
+      return (definition.category === 'attack' || definition.category === 'tactic') && (definition.targets.all || frame.event.targetIds.length > 1)
+        ? frame.event.card.materialIds : [];
+    }));
     const sharedOptions = ownChoice?.kind === 'shared-card' && resume?.kind === 'zone-card' ? resume.cards : {};
     const publicCard = (card: Card) => publicCardFace(card, getCard(card.definition, registry.cards));
     const judgmentCard = (card: Card, definitionId?: string) => publicCard(definitionId ? { ...card, definition: definitionId } : card);
@@ -74,9 +95,9 @@ const rules: GameRules = {
         (resume.original.kind === 'attack' || resume.original.kind === 'respond-or-damage' ? resume.original.damage.targetId
           : resume.original.kind === 'use-card-assist' ? resume.original.targetIds[0] : resume.original.targetId) : undefined;
     const judgmentPending = pendingJudgmentStage(battle);
-    const canPlay = !judgmentPending && playWindow(battle, playerId);
+    const canPlay = !judgmentPending && !cardPending && playWindow(battle, playerId);
     // 只在引擎真正等待出牌阶段的玩家操作时公开行动者。
-    const playPlayerId = !judgmentPending && !battle.heroSelection && playWindow(battle, battle.activeId) ? battle.activeId : undefined;
+    const playPlayerId = !judgmentPending && !cardPending && !battle.heroSelection && playWindow(battle, battle.activeId) ? battle.activeId : undefined;
     const logs = battle.log.map((message, index) => {
       const variant = battle.logVariants?.[index];
       return variant?.viewers.includes(playerId) ? variant.message : message;
@@ -118,6 +139,7 @@ const rules: GameRules = {
         ...(battle.judgmentPresentation.delayed ? { delayed: publicCard(battle.judgmentPresentation.delayed) } : {}),
         ...(battle.judgmentPresentation.revealed ? { revealed: publicCard(battle.judgmentPresentation.revealed) } : {}),
       } : null,
+      cardPresentation: battle.cardPresentation ?? null,
       cardVoices: battle.cardVoices ?? [],
       cardFlights: battle.cardFlights ?? [],
       discardFlights: (battle.discardFlights ?? []).map(flight => ({ seq: flight.seq, card: publicCard(flight.card) })),
@@ -131,7 +153,10 @@ const rules: GameRules = {
       recoverySounds: battle.recoverySounds ?? [],
       recoveryEffects: battle.recoveryEffects ?? [],
       logCatalog: { cards: [...new Set([...registry.cards.values()].map(card => card.label))], skills: [...new Set([...registry.skills.values()].map(skill => skill.label))] },
-      processingCards: battle.processing.filter(card => !sharedIds.has(card.id)).map(publicCard),
+      processingCards: battle.processing.filter(card => !sharedIds.has(card.id)).map(card => ({
+        ...publicCard(card), ...(battle.processingCardPlayers?.[card.id] ? { playedBy: battle.processingCardPlayers[card.id] } : {}),
+        ...(groupUseIds.has(card.id) ? { groupUse: true } : {}),
+      })),
       ...(ownChoice?.kind === 'zone-card' && (resume?.kind === 'zone-card' || resume?.kind === 'suit-card') ? {
         zoneCards: (ownChoice.options ?? []).flatMap<NonNullable<BattleView['zoneCards']>[number]>(option => {
           const cardId = resume.cards[option.id];
@@ -180,7 +205,8 @@ const rules: GameRules = {
           : `等待 ${battle.seats.find(seat => seat.id === battle.heroSelection!.pendingIds[0])?.nickname ?? '玩家'} 选择武将`,
         own: battle.heroSelection.pendingIds[0] === playerId,
         ...(battle.seats.some(seat => seat.id === battle.heroSelection!.pendingIds[0]) ? { playerId: battle.heroSelection.pendingIds[0] } : {}),
-      } : judgmentPending ? { title: '正在展示判定', own: false } : waitingView(waiting, playerId, battle.seats, playPlayerId),
+      } : judgmentPending ? { title: '正在展示判定', own: false }
+        : cardPending ? { title: '正在展示卡牌', own: false } : waitingView(waiting, playerId, battle.seats, playPlayerId),
       seats: battle.seats.map(seat => ({
         id: seat.id, nickname: seat.nickname, hero: registry.heroes.get(seat.heroId)!.label, heroId: seat.heroId,
         ...(registry.heroes.get(seat.heroId)!.releaseYear !== undefined ? { heroReleaseYear: registry.heroes.get(seat.heroId)!.releaseYear } : {}),

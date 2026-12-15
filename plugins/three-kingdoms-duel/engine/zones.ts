@@ -100,6 +100,10 @@ export function moveCard(battle: Battle, id: string, to: CardZone): Card {
     if (index >= 0) card = seat.judgments.splice(index, 1)[0].card;
   }
   if (!card) throw new Error('牌不在对局中');
+  if (from?.kind === 'processing' && to.kind !== 'processing' && battle.processingCardPlayers) {
+    delete battle.processingCardPlayers[id];
+    if (!Object.keys(battle.processingCardPlayers).length) delete battle.processingCardPlayers;
+  }
   if (from && ((from.kind === 'processing' && (to.kind === 'equipment' || to.kind === 'judgment' || to.kind === 'hand')) ||
       (to.kind === 'hand' && (from.kind === 'deck' || from.kind === 'private' || from.kind === 'equipment' || from.kind === 'judgment' ||
         (from.kind === 'hand' && from.playerId !== to.playerId))))) {

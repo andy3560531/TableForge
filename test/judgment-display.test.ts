@@ -5,7 +5,7 @@ import { appendJudgmentResult, createJudgmentDisplay } from '../plugins/three-ki
 import { judgmentCards } from '../plugins/three-kingdoms-duel/battle-table.ts';
 import { JUDGMENT_FACE_HOLD_MS, JUDGMENT_REVEAL_MS } from '../plugins/three-kingdoms-duel/judgment-timing.ts';
 import { ZONE_FLIGHT_EASING, ZONE_FLIGHT_MS } from '../plugins/three-kingdoms-duel/zone-flight.ts';
-import type { JudgmentPresentationView, PublicCard } from '../plugins/three-kingdoms-duel/model.ts';
+import type { BattleView, JudgmentPresentationView, PublicCard } from '../plugins/three-kingdoms-duel/model.ts';
 import type { GameRoomProps } from '../packages/protocol/index.ts';
 
 test('判定动画按入场、翻牌、同时离场的顺序展示', () => {
@@ -33,18 +33,21 @@ test('判定动画按入场、翻牌、同时离场的顺序展示', () => {
     const delayed = card('乐'), revealed = card('杀');
     const departures: string[] = [];
     const display = createJudgmentDisplay(layer, (node, value) => { node.textContent = value.label; }, id => departures.push(id));
-    const props = {} as GameRoomProps;
+    const props = { room: { view: { seats: [{ id: 'a', nickname: '玩家甲', hero: '张飞' }] } } } as unknown as GameRoomProps;
     const view: JudgmentPresentationView = { eventId: 'j1', playerId: 'a', delayed, stage: 'enter' };
     display.update(view, table, null, props);
     assert.equal(layer.querySelectorAll('.duel-play-card').length, 1);
+    assert.equal(layer.querySelector('.duel-play-card .duel-card-actor')?.textContent, '张飞 · 判定');
     assert.equal(motions.length, 1);
     display.update({ ...view, stage: 'waiting' }, table, null, props);
     display.update({ ...view, stage: 'reveal', revealed, resultText: '判定结果：红桃，不跳过出牌阶段' }, table, null, props);
     assert.equal(layer.querySelectorAll('.duel-play-card').length, 2);
     assert.ok(layer.querySelector('.duel-play-card.back'));
+    assert.deepEqual([...layer.querySelectorAll('.duel-play-card .duel-card-actor')].map(node => node.textContent), ['张飞 · 判定', '张飞 · 判定']);
     assert.equal(layer.querySelector('.duel-judgment-result'), null);
     motions[1].onfinish!(); motions[2].onfinish!();
     assert.equal(layer.querySelector('.duel-play-card.back'), null);
+    assert.deepEqual([...layer.querySelectorAll('.duel-play-card .duel-card-actor')].map(node => node.textContent), ['张飞 · 判定', '张飞 · 判定']);
     assert.equal(layer.querySelector('.duel-judgment-result'), null);
     motions[3].onfinish!();
     assert.equal(layer.querySelector('.duel-judgment-result')?.textContent, '判定结果：红桃，不跳过出牌阶段');
@@ -64,6 +67,7 @@ test('判定动画按入场、翻牌、同时离场的顺序展示', () => {
     display.update({ eventId: 'j2', playerId: 'a', stage: 'reveal', revealed }, table, null, props, true);
     assert.equal(layer.querySelectorAll('.duel-play-card').length, 1);
     assert.ok(layer.querySelector('.duel-play-card.back'));
+    assert.equal(layer.querySelector('.duel-play-card .duel-card-actor')?.textContent, '张飞 · 判定');
     assert.equal(motions.length, prior + 1);
     display.reset();
     const ghost = win.document.createElement('span'); ghost.className = 'duel-judgment-card';
@@ -127,6 +131,33 @@ test('判定结果仅给花色及其点数着色', () => {
   } finally { globalThis.document = previous; dom.window.close(); }
 });
 
+test('判定标注使用牌桌当前的武将视角，并在状态更新后保持正确', () => {
+  const dom = new JSDOM('<div id="layer"></div><div id="table"><div class="duel-center"></div><div class="duel-pile draw"></div></div>');
+  const previous = { document: globalThis.document, matchMedia: globalThis.matchMedia, getComputedStyle: globalThis.getComputedStyle };
+  globalThis.document = dom.window.document;
+  globalThis.matchMedia = (() => ({ matches: true })) as unknown as typeof matchMedia;
+  globalThis.getComputedStyle = (() => ({ getPropertyValue: () => '' })) as unknown as typeof getComputedStyle;
+  try {
+    const layer = dom.window.document.querySelector<HTMLElement>('#layer')!;
+    const table = dom.window.document.querySelector<HTMLElement>('#table')!;
+    const display = createJudgmentDisplay(layer, (node, card) => { node.textContent = card.label; }, () => {});
+    const delayed: PublicCard = { id: 'lebu', label: '乐不思蜀', definitionId: 'standard-lebu', description: '', category: 'tactic' };
+    const view: JudgmentPresentationView = { eventId: 'j', playerId: 'target', stage: 'waiting', delayed };
+    const props = { room: { view: null } } as unknown as GameRoomProps;
+    const seats = [{ id: 'target', nickname: '玩家', hero: '张飞' }] as unknown as BattleView['seats'];
+    display.update(view, table, null, props, false, false, seats);
+    assert.equal(layer.querySelector('.duel-card-actor')?.textContent, '张飞 · 判定');
+    const nextSeats = [{ id: 'target', nickname: '玩家', hero: '关羽' }] as unknown as typeof seats;
+    display.update(view, table, null, props, false, false, nextSeats);
+    assert.equal(layer.querySelector('.duel-card-actor')?.textContent, '关羽 · 判定');
+    assert.equal(layer.querySelectorAll('.duel-card-actor').length, 1);
+    display.reset();
+  } finally {
+    globalThis.document = previous.document; globalThis.matchMedia = previous.matchMedia; globalThis.getComputedStyle = previous.getComputedStyle;
+    dom.window.close();
+  }
+});
+
 test('改判时替换展示中的牌并移除原判定结果', () => {
   const dom = new JSDOM('<div id="layer"></div><div id="table"><div class="duel-center"></div><div class="duel-pile draw"></div><div class="duel-pile discard"></div><div class="duel-seat" data-player-id="sima"></div></div>');
   const win = dom.window;
@@ -140,13 +171,16 @@ test('改判时替换展示中的牌并移除原判定结果', () => {
     const card=(id:string,suit:string):PublicCard=>({id,label:id,definitionId:'standard-sha',description:'',category:'attack',suit,rank:5});
     const original=card('原判定牌','spade'), replacement=card('鬼才手牌','heart');
     const first:JudgmentPresentationView={eventId:'judge',playerId:'target',stage:'reveal',revealed:original,resultText:'判定结果：黑桃，跳过出牌阶段'};
-    display.update(first,table,null,{} as GameRoomProps,true);
-    assert.equal(layer.querySelector('.duel-play-card')?.textContent,'原判定牌');
-    display.update({...first,stage:'resolving'},table,null,{} as GameRoomProps);
+    const props = { room: { view: { seats: [{ id: 'target', nickname: '玩家乙', hero: '夏侯惇' }, { id: 'sima', nickname: '玩家甲', hero: '司马懿' }] } } } as unknown as GameRoomProps;
+    display.update(first,table,null,props,true);
+    assert.equal(layer.querySelector('.duel-play-card')?.firstChild?.textContent,'原判定牌');
+    assert.equal(layer.querySelector('.duel-card-actor')?.textContent, '夏侯惇 · 判定');
+    display.update({...first,stage:'resolving'},table,null,props);
     assert.ok(layer.querySelector('.duel-judgment-result.leaving'));
-    display.update({...first,revealed:replacement,replacedBy:'sima',resultText:'判定结果：红桃，不跳过出牌阶段'},table,null,{} as GameRoomProps);
+    display.update({...first,revealed:replacement,replacedBy:'sima',resultText:'判定结果：红桃，不跳过出牌阶段'},table,null,props);
     assert.equal(layer.querySelectorAll('.duel-play-card').length,1);
-    assert.equal(layer.querySelector('.duel-play-card')?.textContent,'鬼才手牌');
+    assert.equal(layer.querySelector('.duel-play-card')?.firstChild?.textContent,'鬼才手牌');
+    assert.deepEqual([...layer.querySelectorAll('.duel-card-actor')].map(node => node.textContent), ['夏侯惇 · 判定', '司马懿 · 改判']);
     assert.equal(layer.querySelector('.duel-judgment-result.leaving'),null);
     assert.equal(layer.querySelector('.duel-judgment-result')?.textContent,'判定结果：♥，不跳过出牌阶段');
     display.reset();

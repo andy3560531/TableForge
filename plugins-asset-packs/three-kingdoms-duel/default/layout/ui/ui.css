@@ -12,6 +12,12 @@
 .duel-debug-filter:focus-visible { outline: 2px solid #ffe5a5; outline-offset: 2px; }
 .duel-debug-filter:disabled { opacity: .5; cursor: default; }
 .duel-debug-empty { color: #dccba6; font-size: .85rem; }
+
+/* 交锋区牌面下方标注出牌或展示的武将。 */
+.duel-card-actor { display: block; width: max-content; max-width: 100%; padding: 2px 7px; overflow: hidden;
+  border: 1px solid #c8aa6b80; border-radius: 5px; background: #17271fe8; color: #f7e5bb;
+  font: 600 clamp(.7rem, 1.2vw, .85rem)/1.25 TableForgeUI, sans-serif; text-align: center;
+  text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 3px #000; pointer-events: none; }
 @media (max-width: 620px) { .duel-toolbar button { font-size: .74rem; padding: 4px 10px; min-height: 38px; } }
 @media (max-width: 800px) { .duel-toolbar button { min-height: 42px; } }
 

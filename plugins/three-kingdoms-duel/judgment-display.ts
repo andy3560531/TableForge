@@ -1,8 +1,9 @@
 import type { GameRoomProps } from '../../packages/protocol/index.ts';
-import type { CardZone, JudgmentPresentationView, PublicCard } from './model.ts';
+import type { BattleView, CardZone, JudgmentPresentationView, PublicCard } from './model.ts';
 import { judgmentRank, judgmentSuit } from './cards/judgment-text.ts';
 import { JUDGMENT_FACE_HOLD_MS, JUDGMENT_REVEAL_MS } from './judgment-timing.ts';
 import { findJudgmentIcon, zoneFlightEndScale, ZONE_FLIGHT_EASING, ZONE_FLIGHT_MS } from './zone-flight.ts';
+import { appendCardAttribution } from './card-attribution.ts';
 
 type RenderCard = (tile: HTMLElement, card: PublicCard, props: GameRoomProps) => void;
 
@@ -52,6 +53,15 @@ export function createJudgmentDisplay(layer: HTMLElement, renderCard: RenderCard
     root!.append(node);
     return node;
   }
+  function annotate(node: HTMLElement, view: JudgmentPresentationView, seats: BattleView['seats'], replacement = false) {
+    node.querySelector(':scope > .duel-judgment-card-actors')?.remove();
+    const labels = document.createElement('span');
+    labels.className = 'duel-judgment-card-actors';
+    appendCardAttribution(labels, seats, view.playerId, '判定');
+    if (replacement && view.replacedBy) appendCardAttribution(labels, seats, view.replacedBy, '改判');
+    node.classList.toggle('has-actor', labels.childElementCount > 0);
+    if (labels.childElementCount) node.append(labels);
+  }
   function center(box: DOMRect) { return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; }
   function transform(x: number, y: number, scale: number) {
     return `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${scale})`;
@@ -77,7 +87,7 @@ export function createJudgmentDisplay(layer: HTMLElement, renderCard: RenderCard
     const motion = node.animate([{ transform: from }, { transform: to }], { duration, easing });
     motion.onfinish = () => { if (token === generation) end?.(); };
   }
-  function update(view: JudgmentPresentationView | null | undefined, table: HTMLElement, origin: DOMRect | null, props: GameRoomProps, animateInitial = false, preparing = false) {
+  function update(view: JudgmentPresentationView | null | undefined, table: HTMLElement, origin: DOMRect | null, props: GameRoomProps, animateInitial = false, preparing = false, visibleSeats?: BattleView['seats']) {
     suppressMotion = preparing;
     if (!view) { reset(); return; }
     const centerNode = table.querySelector<HTMLElement>('.duel-center');
@@ -95,7 +105,9 @@ export function createJudgmentDisplay(layer: HTMLElement, renderCard: RenderCard
     }
     currentTable = table;
     const previousStage = stage;
+    const seats = visibleSeats ?? (props.room?.view as BattleView | null)?.seats ?? [];
     if (view.delayed && !delayed) delayed = tile(view.delayed, props);
+    if (delayed) annotate(delayed, view, seats);
     const width = delayed?.offsetWidth || parseFloat(styles.getPropertyValue('--hand-card-width')) || 130;
     const height = delayed?.offsetHeight || parseFloat(styles.getPropertyValue('--hand-card-height')) || 180;
     const field = centerNode.getBoundingClientRect(), fieldCenter = center(field);
@@ -125,6 +137,7 @@ export function createJudgmentDisplay(layer: HTMLElement, renderCard: RenderCard
         if (label.dataset.judgmentEventId === view.eventId) label.remove();
       }
     }
+    if (revealed) annotate(revealed, view, seats, true);
     if (previousStage === view.stage && !changedCard) {
       for (const cardId of arrivedInJudgment) {
         const icon = findJudgmentIcon(table, cardId);
@@ -165,6 +178,7 @@ export function createJudgmentDisplay(layer: HTMLElement, renderCard: RenderCard
       const showFlight = !preparing && view.stage === 'reveal' && (!newEvent || animateInitial);
       const fromPlayer = !!view.replacedBy;
       revealed = tile(view.revealed, props, showFlight && !fromPlayer);
+      annotate(revealed, view, seats, true);
       revealedId = view.revealed.id;
       if (showFlight) {
         const card = view.revealed;
@@ -174,12 +188,12 @@ export function createJudgmentDisplay(layer: HTMLElement, renderCard: RenderCard
         animate(element, transform(start.x, start.y, Math.min(scale, draw.getBoundingClientRect().width / width)), rightTransform, drawMs, easing, () => {
           if (!root?.isConnected || stage !== 'reveal') return;
           if (fromPlayer) { showResult(); return; }
-          if (matchMedia('(prefers-reduced-motion: reduce)').matches) { element.classList.remove('back'); renderCard(element, card, props); showResult(); return; }
+          if (matchMedia('(prefers-reduced-motion: reduce)').matches) { element.classList.remove('back'); renderCard(element, card, props); annotate(element, view, seats, true); showResult(); return; }
           const first = element.animate([{ transform: rightTransform + ' scaleX(1)' }, { transform: rightTransform + ' scaleX(0)' }], { duration: flipMs, easing: 'ease-in' });
           const token = generation;
           first.onfinish = () => {
             if (token !== generation || !root?.isConnected) return;
-            element.classList.remove('back'); renderCard(element, card, props);
+            element.classList.remove('back'); renderCard(element, card, props); annotate(element, view, seats, true);
             const second = element.animate([{ transform: rightTransform + ' scaleX(0)' }, { transform: rightTransform + ' scaleX(1)' }], { duration: flipMs, easing: 'ease-out' });
             second.onfinish = () => { if (token === generation) showResult(); };
           };

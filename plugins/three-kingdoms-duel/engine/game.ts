@@ -11,11 +11,14 @@ import { availableSkills, cardOptions, countUse } from './queries.ts';
 import { answer, drain, parentEvent, waitingChoice } from './schedule.ts';
 import { seatOrder } from './skills.ts';
 import { draw, moveCardWithLoss, randomIndex, seatOf, shuffle, usableHandCards } from './zones.ts';
+import { pendingCardPresentation } from './card-presentation.ts';
+import { CARD_PRESENTATION_MS } from '../presentation-settings.ts';
 
 export function createBattle(
   mode: ModeDefinition, registry: Registry, players: Player[], options: CardPoolOptions,
   seed = crypto.getRandomValues(new Uint32Array(1))[0],
   presentJudgments = false,
+  presentCards = false,
 ): Battle {
   const heroPoolIds = options.heroPackIds ? heroIdsForPacks(options.heroPackIds, registry, options.heroPackYears) : undefined;
   const initialHero = heroPoolIds ? registry.heroes.get(heroPoolIds[0]) : undefined;
@@ -40,7 +43,7 @@ export function createBattle(
       : definition.category !== 'equipment' && definition.response ? [definition.response.window] : [];
   }));
   const battle: Battle = {
-    modeId: mode.id, ...(options.cardPackIds ? { cardPackIds: [...options.cardPackIds] } : {}), ...(heroPoolIds ? { heroPoolIds } : {}), ...(options.debugMode ? { debugMode: true } : {}), ...(presentJudgments ? { judgmentPresentationEnabled: true } : {}), seats, deck, discard: [], processing: [],
+    modeId: mode.id, ...(options.cardPackIds ? { cardPackIds: [...options.cardPackIds] } : {}), ...(heroPoolIds ? { heroPoolIds } : {}), ...(options.debugMode ? { debugMode: true } : {}), ...(presentJudgments ? { judgmentPresentationEnabled: true } : {}), ...(presentCards ? { cardPresentationEnabled: true } : {}), cardPresentationMs: options.cardPresentationMs ?? CARD_PRESENTATION_MS, seats, deck, discard: [], processing: [],
     activeId: '', turn: 1, phase: mode.phases[0], usage: {}, skipPhases: [],
     responseWindows: [...responseWindows], impact: null, impactSeq: null, result: null, log: [],
     history: [], frames: [{ kind: 'turn', nextPhase: -1 }], nextId: 1, rngState: seed >>> 0,
@@ -182,6 +185,7 @@ export function applyAction(
 ) {
   if (battle.result) throw new Error('本局已结束');
   if (battle.judgmentPresentation && ['enter', 'reveal', 'depart'].includes(battle.judgmentPresentation.stage)) throw new Error('正在展示判定，请稍候');
+  if (pendingCardPresentation(battle)) throw new Error('正在展示卡牌，请稍候');
   if (!action || typeof action !== 'object' || Array.isArray(action) || action.turn !== battle.turn) {
     throw new Error('回合已变化，请重试');
   }

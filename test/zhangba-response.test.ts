@@ -295,9 +295,13 @@ test('丈八蛇矛的两张实体牌分别飞入交锋区，并按到达位置�
       const nextTable = renderer.render(props, after); firstTable.replaceWith(nextTable);
       if (waitForDodge) {
         for (const id of [one.id, two.id]) assert.equal(nextTable.querySelector<HTMLElement>(`.duel-center [data-card-id="${id}"]`)!.style.visibility, 'hidden');
+        for (const label of nextTable.querySelectorAll<HTMLElement>('.duel-center-card .duel-card-actor')) {
+          assert.equal(label.textContent, '烽台校尉 · 出牌'); assert.equal(label.style.visibility, 'hidden');
+        }
       }
       flushFrames();
       assert.deepEqual(animations.map(item => item.label), ['桃', '杀']);
+      assert.deepEqual([...layer.querySelectorAll('.duel-play-card .duel-card-actor')].map(node => node.textContent), ['烽台校尉 · 出牌', '烽台校尉 · 出牌']);
       assert.ok(String(animations[0].frames[0].transform).includes('translate(150px, 670px)'));
       assert.ok(String(animations[1].frames[0].transform).includes('translate(290px, 670px)'));
       assert.notEqual(animations[0].frames[1].transform, animations[1].frames[1].transform);
@@ -305,6 +309,7 @@ test('丈八蛇矛的两张实体牌分别飞入交锋区，并按到达位置�
       animations[0].onfinish!(); animations[1].onfinish!();
       if (waitForDodge) {
         for (const id of [one.id, two.id]) assert.equal(nextTable.querySelector<HTMLElement>(`.duel-center [data-card-id="${id}"]`)!.style.visibility, '');
+        for (const label of nextTable.querySelectorAll<HTMLElement>('.duel-center-card .duel-card-actor')) assert.equal(label.style.visibility, '');
         assert.equal(timers.length, 0);
       } else {
         assert.equal(timers.length, 2);

@@ -17,6 +17,7 @@ import { healthImage } from './health-display.ts';
 import { displayLogs } from './log-display.ts';
 import { createFlightTracker } from './flight-tracker.ts';
 import { createDiscardPresentation } from './discard-presentation.ts';
+import { appendCardAttribution } from './card-attribution.ts';
 import type { AudioSetting, AudioSettings } from './audio-settings.ts';
 
 type Seat = BattleView['seats'][number];
@@ -473,7 +474,8 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       const showWaitingFor = (seat: Seat) => !seat.eliminated && (hiddenResponse || (!!waitingInfo && 'playerId' in waitingInfo && waitingInfo.playerId === seat.id));
       const ownChoice = !finished && !paused ? choice?.own ?? null : null;
       const judgmentBusy = !!battle.judgmentPresentation && ['enter', 'reveal', 'depart'].includes(battle.judgmentPresentation.stage);
-      const isMyTurn = !finished && !paused && !choice && !battle.heroSelection && !judgmentBusy && battle.phase === 'play' && active.id === self.id;
+      const cardBusy = !!battle.cardPresentation;
+      const isMyTurn = !finished && !paused && !choice && !battle.heroSelection && !judgmentBusy && !cardBusy && battle.phase === 'play' && active.id === self.id;
       const nextChoiceId = ownChoice?.id ?? null;
       const nextMatch = !!props.room.matchId && matchId !== props.room.matchId;
       if (nextMatch || nextChoiceId !== choiceId) debugCardFilter = 'all';
@@ -678,7 +680,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         : winners.length ? winners.map(seat => seat.nickname).join('、') + ' 获胜' : '本局平局')
         : paused ? '对局暂停，等待玩家重连'
         : battle.heroSelection ? (battle.heroSelection.playerId === self.id ? '请选择武将' : '等待玩家选择武将')
-        : judgmentBusy ? '正在展示判定' : ownChoice ? ownChoice.text : choice ? '等待玩家完成选择' : isMyTurn ? '你的回合' : active.nickname + ' 的回合';
+        : judgmentBusy ? '正在展示判定' : cardBusy ? '正在展示卡牌' : ownChoice ? ownChoice.text : choice ? '等待玩家完成选择' : isMyTurn ? '你的回合' : active.nickname + ' 的回合';
       const info = el('div', 'duel-top-info');
       const title = el('strong', 'duel-room-name', props.room.name);
       const mode = props.game.modes.find(mode => mode.id === props.room.modeId);
@@ -912,26 +914,34 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       if (processingCards.length || shownHand) {
         const revealed = el('div', 'duel-revealed');
         const count = processingCards.length + (shownHand ? 1 : 0);
-        if (count > 3) {
+        const groupUse = processingCards.some(card => card.groupUse);
+        if (groupUse) revealed.classList.add('group-use');
+        if (count > 3 && !groupUse) {
           revealed.classList.add('many');
           revealed.style.setProperty('--card-columns', String(Math.ceil(count / 2)));
         }
         for (const card of processingCards) {
+          const entry = el('div', 'duel-center-card');
           const tile = el('div', 'duel-card duel-table-card');
           renderCardFace(tile, card, props);
           tile.dataset.cardId = card.id;
+          entry.append(tile);
+          const label = appendCardAttribution(entry, battle.seats, card.playedBy, '出牌');
           const hidden = activeFlights.get(card.id);
-          if (hidden) { tile.style.visibility = 'hidden'; hidden.add(tile); }
-          revealed.append(tile);
+          if (hidden) { tile.style.visibility = 'hidden'; hidden.add(tile); if (label) { label.style.visibility = 'hidden'; hidden.add(label); } }
+          revealed.append(entry);
         }
         if (shownHand) {
+          const entry = el('div', 'duel-center-card');
           const tile = el('div', 'duel-card duel-table-card');
           renderCardFace(tile, shownHand.card, props);
           tile.dataset.cardId = shownHand.card.id;
           tile.dataset.revealedHandCardId = shownHand.card.id;
+          entry.append(tile);
+          const label = appendCardAttribution(entry, battle.seats, shownHand.playerId, '展示');
           const hidden = activeFlights.get(shownHand.card.id);
-          if (hidden) { tile.style.visibility = 'hidden'; hidden.add(tile); }
-          revealed.append(tile);
+          if (hidden) { tile.style.visibility = 'hidden'; hidden.add(tile); if (label) { label.style.visibility = 'hidden'; hidden.add(label); } }
+          revealed.append(entry);
         }
         center.append(revealed);
         if (shownHand) {
@@ -1483,7 +1493,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       }
       lastTable = table;
       lastProps = props;
-      afterMount(table, () => judgmentDisplay.update(presentation, table, judgmentOrigin, props, animateFlights, preparing));
+      afterMount(table, () => judgmentDisplay.update(presentation, table, judgmentOrigin, props, animateFlights, preparing, battle.seats));
       lastHandCards = new Map(cardButtons);
       lastPanels = new Map(panels);
       for (const flight of newFlights) {
@@ -1509,6 +1519,8 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           }
           const tile = el('div', 'duel-card duel-play-card');
           renderCardFace(tile, flight.card, props);
+          const action = shownHand?.card.id === flight.card.id && shownHand.playerId === flight.playerId ? '展示' : '出牌';
+          if (appendCardAttribution(tile, battle.seats, flight.playerId, action)) tile.classList.add('has-actor');
           playLayer.append(tile);
           const width = tile.getBoundingClientRect().width || 130;
           const height = tile.getBoundingClientRect().height || 180;

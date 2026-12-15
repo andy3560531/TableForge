@@ -25,6 +25,7 @@ export type JudgmentPresentation = {
 export type JudgmentPresentationView = Omit<JudgmentPresentation, 'delayed' | 'revealed'> & { delayed?: PublicCard; revealed?: PublicCard };
 
 export type CardFlight = { seq: number; playerId: string; card: PublicCard; materialGroup?: { index: number; count: number } };
+export type CardPresentation = { eventId: string; kind: 'use' | 'respond' | 'reveal' };
 export type DiscardFlight = { seq: number; card: Card };
 export type ZoneFlight = { seq: number; card: Card; from: CardZone; to: CardZone };
 export type Seat = Player & {
@@ -61,7 +62,7 @@ export type CardSource = {
 /** 不限制的武将包无需列入年份筛选；null 表示未标注发行年份。 */
 export type HeroReleaseYear = number | null;
 export type HeroPackYears = Record<string, HeroReleaseYear[]>;
-export type CardPoolOptions = { cardCounts: Record<string, number>; cardPackIds?: string[]; heroPackIds?: string[]; heroPackYears?: HeroPackYears; debugMode?: boolean };
+export type CardPoolOptions = { cardCounts: Record<string, number>; cardPackIds?: string[]; heroPackIds?: string[]; heroPackYears?: HeroPackYears; debugMode?: boolean; cardPresentationMs?: number };
 export type CardPoolEntry = {
   id: string;
   defaultCount: number;
@@ -415,6 +416,8 @@ export type Battle = {
   deck: Card[];
   discard: Card[];
   processing: Card[];
+  /** 处理区实体牌当前对应的出牌或打出角色，离开处理区时清除。 */
+  processingCardPlayers?: Record<string, string>;
   privatePiles?: Record<string, { ownerId: string; cards: Card[]; equipmentId?: string }>;
   revealedHandCard?: { playerId: string; card: Card } | null;
   activeId: string;
@@ -449,6 +452,9 @@ export type Battle = {
   judgmentPresentationEnabled?: boolean;
   judgmentPresentation?: JudgmentPresentation | null;
   judgmentPresentationStack?: JudgmentPresentation[];
+  cardPresentationEnabled?: boolean;
+  cardPresentationMs?: number;
+  cardPresentation?: CardPresentation | null;
   cardFlights?: CardFlight[];
   cardFlightSeq?: number;
   discardFlights?: DiscardFlight[];
@@ -487,6 +493,7 @@ export type BattleView = {
   recoverySounds?: { seq: number }[];
   recoveryEffects?: { seq: number; targetId: string; label: string; amount: number }[];
   judgmentPresentation?: JudgmentPresentationView | null;
+  cardPresentation?: CardPresentation | null;
   cardFlights?: CardFlight[];
   discardFlights?: { seq: number; card: PublicCard }[];
   zoneFlights?: { seq: number; from: CardZone; to: CardZone; card?: PublicCard }[];
@@ -494,7 +501,7 @@ export type BattleView = {
   discardCards?: NonNullable<BattleView['processingCards']>;
   revealedCards?: { label: string; suit?: string; rank?: number }[];
   revealedHandCard?: { playerId: string; card: PublicCard } | null;
-  processingCards?: PublicCard[];
+  processingCards?: (PublicCard & { playedBy?: string; groupUse?: boolean })[];
   sharedCards?: { id: string; label: string; definitionId: string; description: string; category: CardDefinition['category']; suit?: string; rank?: number; optionId?: string }[];
   zoneCards?: { optionId: string; zone: 'hand' | 'equipment' | 'judgment'; card?: NonNullable<BattleView['processingCards']>[number] }[];
   debugCards?: { zone: 'deck' | 'discard'; card: NonNullable<BattleView['processingCards']>[number] }[];

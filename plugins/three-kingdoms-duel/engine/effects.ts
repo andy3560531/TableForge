@@ -11,6 +11,7 @@ import { cardZoneOf, draw, ensureDeckCards, equipmentPileId, moveCard, moveCardW
 import type { CardLoss } from '../model.ts';
 import { skillVoice } from './skill-voice.ts';
 import { revealJudgmentPresentation } from './judgment-presentation.ts';
+import { startCardPresentation } from './card-presentation.ts';
 
 function withCardOrigin(effects: readonly Effect[], materialIds: readonly string[], directHit = false, originCard?: CardOrigin): Effect[] {
   return effects.map(effect => {
@@ -39,6 +40,9 @@ function recordPlayPhaseCard(battle: Battle, playerId: string, definitionId: str
 
 function cardFlight(battle: Battle, registry: Registry, playerId: string, definitionId: string, materialIds: readonly string[], eventId: string, skillId?: string, nature?: DamageNature) {
   const definition = getCard(definitionId, registry.cards);
+  for (const id of materialIds) {
+    if (battle.processing.some(card => card.id === id)) (battle.processingCardPlayers ??= {})[id] = playerId;
+  }
   const flights = battle.cardFlights ??= [];
   if (skillId === 'standard-zhangba' && materialIds.length > 1) {
     const materials = materialIds.flatMap(id => { const card = findPublicCard(battle, [id]); return card ? [card] : []; });
@@ -251,6 +255,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
           type: 'card-target' as const, sourceId: source.id, targetId, card: event.card, ...(event.uncounterable ? { uncounterable: true } : {}),
         })),
       ], id);
+      startCardPresentation(battle, id, 'use');
       break;
     }
     case 'card-target': {
@@ -431,6 +436,8 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       if (!event.assisted) {
         cardVoice(battle, registry, event.playerId, event.definitionId, nature);
         cardFlight(battle, registry, event.playerId, event.definitionId, materialIds, id, event.skillId, nature);
+        // 改判牌已有独立的判定展示阶段，避免重复等待和播放。
+        if (event.continuation.kind !== 'judgment-replacement') startCardPresentation(battle, id, 'respond');
       }
       record(battle, { type: 'responded', eventId: id, ids: [event.playerId], cardIds: materialIds });
       break;

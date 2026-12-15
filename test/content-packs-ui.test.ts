@@ -42,6 +42,8 @@ test('房主可独立多选两类牌包并保存，切换模式保留各自草�
     const form = root.querySelector<HTMLFormElement>('details.room-options form')!;
     assert.ok(form);
     assert.equal(checkbox('[data-card-pack="example"]').checked, true);
+    assert.equal(checkbox('[data-card-pack="extra"]').checked, true);
+    change(checkbox('[data-card-pack="extra"]'), false);
     assert.equal(checkbox('[data-hero-pack="example"]').checked, true);
     assert.equal(root.querySelector<HTMLElement>('.pack-notice')!.hidden, true);
     change(checkbox('[data-card-pack="standard"]'), true);
@@ -78,7 +80,36 @@ test('非房主可以看到牌包配置，但不能修改房间设置', () => {
     props.room.members.push({ id: 'b', nickname: '乙', ready: false, online: true, reconnectBy: null, bot: false });
     room.update(props);
     assert.match(root.querySelector('.room-pack-summary')!.textContent!, /示例手牌包.*示例武将包/);
+    assert.match(root.querySelector('.waiting-settings-list')!.textContent!, /机器人思考等待.*1000 毫秒/);
     assert.equal(root.querySelector('details.room-options'), null);
+  } finally { cleanup(); }
+});
+
+test('房主可在房间设置调整展示等待时间，未保存时保留输入并阻止无效值', () => {
+  const { dom, root, props, settings, room, cleanup } = setup();
+  try {
+    const input = () => root.querySelector<HTMLInputElement>('[data-card-presentation-ms]')!;
+    const form = () => root.querySelector<HTMLFormElement>('details.room-options form')!;
+    const set = (value: string) => { input().value = value; input().dispatchEvent(new dom.window.Event('input')); };
+    assert.equal(input().value, '1000');
+    assert.match(form().textContent!, /机器人思考等待/);
+    assert.match(form().textContent!, /出牌阶段行动、响应或选择前等待/);
+    set('1200');
+    props.room.members[0].ready = true;
+    room.update(props);
+    assert.equal(input().value, '1200');
+    const mode = form().querySelector('select')!;
+    mode.value = 'identity'; mode.dispatchEvent(new dom.window.Event('change'));
+    assert.equal(input().value, '1000');
+    mode.value = 'duel'; mode.dispatchEvent(new dom.window.Event('change'));
+    assert.equal(input().value, '1200');
+    set('10001');
+    form().dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
+    assert.equal(settings.length, 0);
+    assert.match([...form().querySelectorAll<HTMLElement>('[role="alert"]')].find(node => !node.hidden)!.textContent!, /0–10000/);
+    set('0');
+    form().dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
+    assert.equal((settings[0].gameOptions as { cardPresentationMs: number }).cardPresentationMs, 0);
   } finally { cleanup(); }
 });
 

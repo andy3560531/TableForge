@@ -367,7 +367,7 @@ test('木牛流马离开装备区时弃置附属牌，使用附属牌不触发�
 });
 
 test('火攻展示牌与火攻牌并排显示，无同花色时只能放弃响应', async () => {
-  const s = setup(); const tactic = s.give('a', 'extra-huogong');
+  const s = setup(['standard-caocao', 'standard-zhangfei']); const tactic = s.give('a', 'extra-huogong');
   const other = s.give('a', 'standard-sha'); other.suit = 'spade';
   const shown = s.give('b', 'standard-shan'); shown.suit = 'heart';
   const hidden = s.give('b', 'standard-tao');
@@ -394,9 +394,11 @@ test('火攻展示牌与火攻牌并排显示，无同花色时只能放弃响�
     const renderer = createBattleTable({ get: () => ({ bgm: 50, effects: 50 }), set: () => {} }, win.document.querySelector<HTMLElement>('#layer')!);
     const table = renderer.render(props, s.view('a')); win.document.querySelector('main')!.append(table);
     const row = table.querySelector<HTMLElement>('.duel-center > .duel-revealed')!;
-    const cards = [...row.querySelectorAll<HTMLElement>(':scope > .duel-card.duel-table-card')];
+    const cards = [...row.querySelectorAll<HTMLElement>(':scope > .duel-center-card > .duel-card.duel-table-card')];
     assert.equal(cards.length, 2); assert.equal(cards[0].dataset.cardId, tactic.id);
     assert.equal(cards[1].dataset.revealedHandCardId, shown.id);
+    assert.equal(cards[0].parentElement!.querySelector('.duel-card-actor')?.textContent, '曹操 · 出牌');
+    assert.equal(cards[1].parentElement!.querySelector('.duel-card-actor')?.textContent, '张飞 · 展示');
     assert.equal(cards[1].getAttribute('aria-label'), '闪');
     assert.equal(table.querySelector('.duel-center > .duel-fire-reveal')?.textContent, 'b展示的手牌');
     assert.equal(table.querySelector<HTMLButtonElement>(`.duel-hand [data-card-id="${other.id}"]`)!.disabled, true);

@@ -16,8 +16,8 @@ const open = { type: 'use-skill', turn: 1, skillId: 'debug-take-card', targetIds
 test('debug mode defaults on, can be disabled and cannot be used by another player', () => {
   const options = rules.configureRoom!('duel') as {cardCounts: Record<string, number>};
   assert.equal((options as {debugMode?: boolean}).debugMode, true);
-  assert.equal((rules.configureRoom!('duel', { cardCounts: options.cardCounts, debugMode: false }) as {debugMode?: boolean}).debugMode, false);
-  assert.throws(() => rules.configureRoom!('duel', { cardCounts: options.cardCounts, debugMode: 'yes' }), /格式/);
+  assert.equal((rules.configureRoom!('duel', { ...options, debugMode: false }) as {debugMode?: boolean}).debugMode, false);
+  assert.throws(() => rules.configureRoom!('duel', { ...options, debugMode: 'yes' }), /格式/);
   const battle = createBattle(duel, registry, players, { ...defaultPool(duel.pool), debugMode: false }, 0);
   assert.throws(() => applyAction(battle, duel, registry, battle.activeId, open), /未开启/);
   assert.equal(view(battle, battle.activeId).skills.some(s => s.id === 'debug-take-card'), false);

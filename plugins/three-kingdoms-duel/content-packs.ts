@@ -6,6 +6,7 @@ import { extraPool } from './cards/extra-pool.ts';
 import { examplePool } from './cards/example-pool.ts';
 import { standardHeroes } from './heroes/standard.ts';
 import { frontierCaptain } from './heroes/frontier-captain.ts';
+import { CARD_PRESENTATION_MS, MAX_CARD_PRESENTATION_MS, validCardPresentationMs } from './presentation-settings.ts';
 
 /** 内容包属于游戏插件，可以被多个游戏模式组合使用。 */
 export const cardPacks = [
@@ -83,7 +84,7 @@ export function heroIdsForPacks(ids: readonly string[], registry: Registry, year
 export function defaultPackOptions(mode: ModeDefinition): CardPoolOptions {
   const cardPackIds = [...(mode.defaultCardPackIds ?? ['example'])];
   const heroPackIds = [...(mode.defaultHeroPackIds ?? ['example'])];
-  return { ...defaultPool(cardPoolForPacks(mode, cardPackIds)), cardPackIds, heroPackIds };
+  return { ...defaultPool(cardPoolForPacks(mode, cardPackIds)), cardPackIds, heroPackIds, cardPresentationMs: CARD_PRESENTATION_MS };
 }
 
 /** 兼容已有逐张牌数配置；显式选择牌包时，牌数由所选内容包生成。 */
@@ -94,9 +95,14 @@ export function validatePackOptions(mode: ModeDefinition, registry: Registry, va
     return defaults;
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('牌包配置格式无效');
-  const allowed = new Set(['cardCounts', 'cardPackIds', 'heroPackIds', 'heroPackYears', 'debugMode']);
+  const allowed = new Set(['cardCounts', 'cardPackIds', 'heroPackIds', 'heroPackYears', 'debugMode', 'cardPresentationMs']);
   if (Object.keys(value).some(key => !allowed.has(key)) || (value.debugMode !== undefined && typeof value.debugMode !== 'boolean')) throw new Error('牌包配置格式无效');
-  if (value.cardPackIds === undefined && value.heroPackIds === undefined && value.heroPackYears === undefined && value.cardCounts !== undefined) return validatePool(mode.pool, registry, value);
+  const cardPresentationMs = value.cardPresentationMs === undefined ? CARD_PRESENTATION_MS : value.cardPresentationMs;
+  if (!validCardPresentationMs(cardPresentationMs)) throw new Error(`机器人思考等待时间须为 0–${MAX_CARD_PRESENTATION_MS} 毫秒的整数`);
+  if (value.cardPackIds === undefined && value.heroPackIds === undefined && value.heroPackYears === undefined && value.cardCounts !== undefined) {
+    const { cardPresentationMs: _duration, ...legacyOptions } = value;
+    return { ...validatePool(mode.pool, registry, legacyOptions), cardPresentationMs };
+  }
   const cardPackIds = selectedIds(value.cardPackIds, cardPacks, mode.defaultCardPackIds ?? ['example'], '手牌包');
   const heroPackIds = selectedIds(value.heroPackIds, heroPacks, mode.defaultHeroPackIds ?? ['example'], '武将包');
   const heroPackYears = validateHeroPackYears(value.heroPackYears, heroPackIds, registry);
@@ -104,5 +110,5 @@ export function validatePackOptions(mode: ModeDefinition, registry: Registry, va
   const pool = cardPoolForPacks(mode, cardPackIds);
   const counts = defaultPool(pool).cardCounts;
   const checked = validatePool(pool, registry, { cardCounts: value.cardCounts ?? counts, debugMode: value.debugMode ?? true });
-  return { ...checked, cardPackIds, heroPackIds, ...(heroPackYears ? { heroPackYears } : {}) };
+  return { ...checked, cardPackIds, heroPackIds, ...(heroPackYears ? { heroPackYears } : {}), cardPresentationMs };
 }

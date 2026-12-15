@@ -10,6 +10,7 @@ import { createBackgroundMusic } from './background-music.ts';
 import { createCardVoices, createVoiceTracker } from './card-voices.ts';
 import { createAudioSettings } from './audio-settings.ts';
 import { createInitialLoadGate, createStylesheetLoader, waitForVisibleImages } from './room-readiness.ts';
+import { CARD_PRESENTATION_MS, MAX_CARD_PRESENTATION_MS, validCardPresentationMs } from './presentation-settings.ts';
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string) {
   const node = document.createElement(tag);
@@ -70,6 +71,7 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
   setting('手牌包', names(selectedCards, cardPacks)); setting('武将包', heroSummary);
   setting('房间权限', room.locked ? '密码房间' : '公开房间');
   setting('调试模式', activePool.debugMode ? '开启' : '关闭');
+  setting('机器人思考等待', `${activePool.cardPresentationMs ?? CARD_PRESENTATION_MS} 毫秒`);
   settingsPanel.append(settingsList, packSummary);
   const totalCards = Object.values(activePool.cardCounts).reduce((total, count) => total + count, 0);
   const requiredOpeningCards = room.count * modeRules.openingHand;
@@ -291,6 +293,23 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
     debug.type = 'checkbox';
     debug.checked = activePool.debugMode === true;
     appendLabel(form, '开启调试模式（所有玩家均可在出牌阶段取牌）', debug);
+    const presentation = element('input');
+    presentation.type = 'number';
+    presentation.min = '0';
+    presentation.max = String(MAX_CARD_PRESENTATION_MS);
+    presentation.step = '1';
+    presentation.required = true;
+    presentation.dataset.cardPresentationMs = '';
+    presentation.setAttribute('aria-describedby', 'presentation-hint');
+    presentation.value = String(draft(select.value).cardPresentationMs ?? CARD_PRESENTATION_MS);
+    const presentationError = element('p', `请输入 0–${MAX_CARD_PRESENTATION_MS} 毫秒的整数。`);
+    presentationError.className = 'pack-error'; presentationError.setAttribute('role', 'alert'); presentationError.hidden = true;
+    presentation.oninput = () => { draft(select.value).cardPresentationMs = presentation.valueAsNumber; presentationError.hidden = true; };
+    select.onchange = () => { populateEditor(); presentation.value = String(draft(select.value).cardPresentationMs ?? CARD_PRESENTATION_MS); presentationError.hidden = true; };
+    appendLabel(form, '机器人思考等待（毫秒）', presentation);
+    const presentationHint = element('p', '机器人出牌阶段行动、响应或选择前等待；开局选将和真人操作不受影响。设为 0 表示不额外等待。');
+    presentationHint.className = 'waiting-time-hint'; presentationHint.id = 'presentation-hint';
+    form.append(presentationHint, presentationError);
     const password = element('input');
     password.type = 'password';
     password.maxLength = 128;
@@ -309,10 +328,11 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
       if (!pending.cardPackIds?.length || !pending.heroPackIds?.length) {
         error.textContent = '请至少选择一个手牌包和一个武将包。'; error.hidden = false; return;
       }
+      if (!validCardPresentationMs(presentation.valueAsNumber)) { presentationError.hidden = false; return; }
       controls.configure({
         name: name.value, modeId: select.value,
         password: password.value || (clear.checked ? '' : undefined),
-        gameOptions: { ...pending, debugMode: debug.checked },
+        gameOptions: { ...pending, debugMode: debug.checked, cardPresentationMs: presentation.valueAsNumber },
       });
       password.value = '';
     };

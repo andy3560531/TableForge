@@ -9,6 +9,7 @@ import { recordSkillAdjustment } from './skill-results.ts';
 import { applicableHook, collectHooks, sameSkill, seatOrder, skillsInPlay } from './skills.ts';
 import { cardZoneOf, moveCard, moveCardWithLoss, seatOf, shuffle, usableHandCards } from './zones.ts';
 import { departJudgmentPresentation, endJudgmentPresentation, pendingJudgmentStage, revealJudgmentPresentation, startJudgmentPresentation } from './judgment-presentation.ts';
+import { pendingCardPresentation, startCardPresentation } from './card-presentation.ts';
 import { judgmentRank, judgmentSuit } from '../cards/judgment-text.ts';
 import { skillVoice } from './skill-voice.ts';
 
@@ -346,6 +347,7 @@ function settleChoice(battle: Battle, registry: Registry, frame: Extract<Frame, 
       wait: { action: '决定是否弃牌', showPlayer: true,
         ownTitle: matching.length ? '请决定是否弃置同花色手牌' : '没有同花色的手牌，请放弃响应' },
     }, { kind: 'fire-attack-cost', damage: resume.damage });
+    startCardPresentation(battle, eventId, 'reveal');
   } else if (resume.kind === 'fire-attack-cost') {
     const actor = seatOf(battle, choice.playerId);
     const shown = battle.revealedHandCard?.card;
@@ -699,7 +701,7 @@ function stepEvent(battle: Battle, mode: ModeDefinition, registry: Registry, fra
 
 export function drain(battle: Battle, mode: ModeDefinition, registry: Registry) {
   for (let work = 0; work < 10_000; work++) {
-    if (pendingJudgmentStage(battle)) return;
+    if (pendingCardPresentation(battle) || pendingJudgmentStage(battle)) return;
     const frame = battle.frames.at(-1);
     if (battle.result) {
       if (battle.pendingResultAnnouncement && !battle.judgmentPresentation) {

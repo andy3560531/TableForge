@@ -5,7 +5,7 @@ import type { ModeDefinition } from '../model.ts';
 export const duel: ModeDefinition = {
   id: 'duel',
   pool: examplePool,
-  defaultCardPackIds: ['example'], defaultHeroPackIds: ['example'],
+  defaultCardPackIds: ['example', 'extra'], defaultHeroPackIds: ['example'],
   phases: ['prepare', 'judge', 'draw', 'play', 'discard', 'end'],
   openingHand: 2,
   drawPerTurn: 1,

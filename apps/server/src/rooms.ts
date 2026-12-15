@@ -14,7 +14,7 @@ export class Rooms {
   private readonly memberships = new Map<string, Room>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly notices = new Map<string, string>();
-  private readonly botTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly botTimers = new Map<string, { timer: ReturnType<typeof setTimeout>; matchId: string; key: string }>();
   private readonly botSteps = new Map<string, number>();
   private readonly botProgressKeys = new Map<string, string>();
   private readonly automaticTimers = new Map<string, { timer: ReturnType<typeof setTimeout>; matchId: string; key: string }>();
@@ -245,7 +245,7 @@ export class Rooms {
     if (!member || member.reconnectBy !== null) return;
     member.reconnectBy = Date.now() + this.graceMs;
     const room = this.memberships.get(id);
-    if (room) this.cancelAutomatic(room);
+    if (room) { this.cancelAutomatic(room); this.cancelBotTimer(room); }
     this.timers.set(id, setTimeout(() => {
       this.leave(id, true);
       this.publish();
@@ -308,21 +308,45 @@ export class Rooms {
     this.automaticTimers.set(room.id, { timer, matchId: match.id, key: next.key });
   }
 
-  private cancelBot(room: Room) {
-    clearTimeout(this.botTimers.get(room.id));
+  private cancelBotTimer(room: Room) {
+    const pending = this.botTimers.get(room.id);
+    if (pending) clearTimeout(pending.timer);
     this.botTimers.delete(room.id);
+  }
+  private cancelBot(room: Room) {
+    this.cancelBotTimer(room);
     this.botSteps.delete(room.id);
     this.botProgressKeys.delete(room.id);
   }
   private scheduleBot(room: Room) {
-    if (!room.match || this.paused(room) || !room.plugin.rules.botAction || this.botTimers.has(room.id)) return;
+    if (!room.match || this.paused(room) || !room.plugin.rules.botAction) { this.cancelBotTimer(room); return; }
+    const timing = room.plugin.rules.botTiming;
+    let selected: { id: string; key: string; delayMs: number } | null = null;
+    if (timing) {
+      for (const bot of room.members.values()) {
+        if (!bot.bot) continue;
+        const next = timing(structuredClone(room.match.state), bot.id);
+        if (!next) continue;
+        if (typeof next.key !== 'string' || !next.key || next.key.length > 200 || !Number.isFinite(next.delayMs) || next.delayMs < 0 || next.delayMs > 60_000) throw new Error('机器人计时参数无效');
+        if (!selected || next.delayMs < selected.delayMs) selected = { id: bot.id, ...next };
+      }
+      if (!selected) { this.cancelBotTimer(room); return; }
+    }
     const matchId = room.match.id;
+    const key = selected ? selected.id + ':' + selected.key : 'default';
+    const existing = this.botTimers.get(room.id);
+    if (existing?.matchId === matchId && existing.key === key) return;
+    this.cancelBotTimer(room);
     const timer = setTimeout(() => {
       this.botTimers.delete(room.id);
       if (!room.match || room.match.id !== matchId || this.paused(room) || !this.rooms.has(room.id)) return;
       try {
+        if (selected && timing) {
+          const current = timing(structuredClone(room.match.state), selected.id);
+          if (!current || current.key !== selected.key) { this.scheduleBot(room); return; }
+        }
         for (const bot of room.members.values()) {
-          if (!bot.bot) continue;
+          if (!bot.bot || (selected && bot.id !== selected.id)) continue;
           const view = room.plugin.rules.view(structuredClone(room.match.state), bot.id);
           const action = room.plugin.rules.botAction!(structuredClone(view), bot.id);
           if (action === null) continue;
@@ -345,8 +369,8 @@ export class Rooms {
         this.notices.set(room.hostId, '机器人行动失败，对局已停止自动推进。');
         this.publish();
       }
-    }, 100);
+    }, selected?.delayMs ?? 100);
     timer.unref();
-    this.botTimers.set(room.id, timer);
+    this.botTimers.set(room.id, { timer, matchId, key });
   }
 }

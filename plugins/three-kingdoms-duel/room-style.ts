@@ -27,6 +27,11 @@ article.at-table { padding: 0; border: 0; border-radius: 0; background: transpar
 .duel-play-layer { position: fixed; inset: 0; z-index: 30; pointer-events: none; overflow: hidden; }
 .duel-play-layer .duel-play-card { position: absolute; left: 0; top: 0; width: var(--hand-card-width, 130px); height: var(--hand-card-height, 180px); min-height: 0; max-width: none; margin: 0; pointer-events: none; transition: none; will-change: transform; }
 .duel-play-layer .duel-play-card.back { background: #364f41 var(--card-back-background) center / 100% 100% no-repeat; }
+.duel-play-layer .duel-play-card.has-actor { overflow: visible; }
+.duel-play-layer .duel-card-actor { position: absolute; top: calc(100% + 3px); left: 0; right: 0; margin: auto; }
+.duel-play-layer .duel-judgment-card-actors { position: absolute; top: calc(100% + 3px); left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; pointer-events: none; }
+.duel-play-layer .duel-judgment-card-actors .duel-card-actor { position: static; margin: 0; }
+@media (max-width: 800px) { .duel-play-layer .duel-judgment-card-actors .duel-card-actor { padding-inline: 1px; font-size: .65rem; } }
 .duel-table {
   --seat-width: 150px;
   --seat-height: 210px;
@@ -190,6 +195,16 @@ button.quiet { background: #293b31; color: #ead9ae; border: 1px solid #597060; }
 .duel-discard-dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .duel-discard-list { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px; overflow: visible; }
 .duel-revealed.many { display: grid; grid-template-columns: repeat(var(--card-columns), max-content); justify-content: safe center; }
+/* 群体牌从入场开始预留响应牌空间，响应牌进出时不重新居中已有的牌。 */
+.duel-center .duel-revealed.group-use {
+  justify-content: flex-start;
+  padding-inline-start: max(0px, min(calc((100% - var(--hand-card-width, 130px)) / 2),
+    calc(100% - var(--hand-card-width, 130px) - var(--hand-card-width, 130px) - 4px)));
+}
+.duel-center .duel-center-card { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: start; gap: 3px; flex: 0 0 var(--hand-card-width, 130px); width: var(--hand-card-width, 130px); min-width: 0; }
+@media (max-width: 800px) {
+  .duel-center .duel-revealed.group-use .duel-card-actor { padding-inline: 1px; font-size: .65rem; }
+}
 .duel-center .duel-revealed .duel-table-card { pointer-events: none; width: var(--hand-card-width, 130px); }
 .duel-center .duel-center-mark { font: 1.9rem TableForgeUI, sans-serif; color: #d8c593; }
 .duel-last-card {

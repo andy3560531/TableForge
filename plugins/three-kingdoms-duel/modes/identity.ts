@@ -12,7 +12,7 @@ const roles: Record<number, string[]> = {
 
 /** 身份、胜负和回合规则与所选内容包分开。 */
 export const identity: ModeDefinition = {
-  id: 'identity', pool: standardPool, defaultCardPackIds: ['standard'], defaultHeroPackIds: ['standard'], chooseHeroes: true,
+  id: 'identity', pool: standardPool, defaultCardPackIds: ['standard', 'extra'], defaultHeroPackIds: ['standard'], chooseHeroes: true,
   heroMaxHp: (seat, hero, battle) => hero.maxHp + (seat.identity === '主公' && battle.seats.length >= 5 ? 1 : 0),
   phases: ['prepare', 'judge', 'draw', 'play', 'discard', 'end'],
   openingHand: 4, drawPerTurn: 2, firstTurnDraw: 2,

@@ -16,13 +16,13 @@ test('模式拥有独立默认配置，可以组合标准和示例牌包', () =>
   assert.deepEqual(cardPacks.map(pack => pack.id), ['standard', 'extra', 'example']);
   assert.deepEqual(heroPacks.map(pack => pack.id), ['standard', 'example']);
   const duelDefault = defaultPackOptions(duel);
-  assert.deepEqual(duelDefault.cardPackIds, ['example']);
+  assert.deepEqual(duelDefault.cardPackIds, ['example', 'extra']);
   assert.deepEqual(duelDefault.heroPackIds, ['example']);
-  assert.equal(count(duelDefault.cardCounts), 30);
+  assert.equal(count(duelDefault.cardCounts), 83);
   const identityDefault = defaultPackOptions(identity);
-  assert.deepEqual(identityDefault.cardPackIds, ['standard']);
+  assert.deepEqual(identityDefault.cardPackIds, ['standard', 'extra']);
   assert.deepEqual(identityDefault.heroPackIds, ['standard']);
-  assert.equal(count(identityDefault.cardCounts), 108);
+  assert.equal(count(identityDefault.cardCounts), 161);
 
   const mixed = validatePackOptions(identity, registry, { cardPackIds: ['standard', 'example'], heroPackIds: ['example', 'standard'] });
   assert.equal(count(mixed.cardCounts), 138);
@@ -92,10 +92,23 @@ test('房间配置拒绝空、重复、未知牌包和未选包里的牌，旧�
   ];
   for (const config of configs) assert.throws(() => validatePackOptions(identity, registry, config));
   const old = defaultPool(duel.pool);
-  assert.deepEqual(validatePackOptions(duel, registry, old), old);
+  assert.deepEqual(validatePackOptions(duel, registry, old), { ...old, cardPresentationMs: 1000 });
   const battle = createBattle(duel, registry, players.slice(0, 2), old, 5);
   assert.equal(battle.heroPoolIds, undefined);
   assert.equal(allCards(battle).length, 30);
+});
+
+test('卡牌展示等待按房间保存，兼容旧配置并校验上下限', () => {
+  assert.equal(defaultPackOptions(duel).cardPresentationMs, 1000);
+  assert.equal(validatePackOptions(identity, registry, { cardPackIds: ['standard'], heroPackIds: ['standard'] }).cardPresentationMs, 1000);
+  for (const cardPresentationMs of [0, 1, 1200, 10000]) {
+    assert.equal(validatePackOptions(duel, registry, { cardCounts: { strike: 16 }, cardPresentationMs }).cardPresentationMs, cardPresentationMs);
+    assert.equal(validatePackOptions(identity, registry, { cardPackIds: ['standard'], heroPackIds: ['standard'], cardPresentationMs }).cardPresentationMs, cardPresentationMs);
+  }
+  for (const cardPresentationMs of [-1, 10001, 0.5, '500', null, true, [], {}]) {
+    assert.throws(() => validatePackOptions(duel, registry, { cardCounts: { strike: 16 }, cardPresentationMs } as Json), /等待时间/);
+    assert.throws(() => validatePackOptions(identity, registry, { cardPackIds: ['standard'], heroPackIds: ['standard'], cardPresentationMs } as Json), /等待时间/);
+  }
 });
 
 

@@ -7,7 +7,7 @@ import { choosePlay } from './play.ts';
 /** 机器人和真人共享同一玩家视角，由引擎负责规则及隐藏信息。 */
 export function activeAction(view: Json, playerId: string): Json | null {
   const battle = view as unknown as BattleView;
-  if (battle.result || (battle.judgmentPresentation && ['enter', 'reveal', 'depart'].includes(battle.judgmentPresentation.stage))) return null;
+  if (battle.result || battle.cardPresentation || (battle.judgmentPresentation && ['enter', 'reveal', 'depart'].includes(battle.judgmentPresentation.stage))) return null;
   if (battle.heroSelection) {
     if (battle.heroSelection.playerId !== playerId) return null;
     const score = (id: string) => {

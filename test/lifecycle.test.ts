@@ -12,6 +12,8 @@ import type { Socket } from 'socket.io-client';
 import type { Reply, Session, Snapshot } from '@tableforge/protocol';
 import { readPluginArchive } from '../apps/server/src/plugin-archive.ts';
 import { createFixtureGame, fixtureSecondArchive } from './fixtures/plugins.ts';
+import { defaultPackOptions } from '../plugins/three-kingdoms-duel/content-packs.ts';
+import { duel } from '../plugins/three-kingdoms-duel/modes/duel.ts';
 
 function reply<T>(socket: Socket, event: string, value: unknown = null): Promise<Reply<T>> {
   return socket.timeout(2000).emitWithAck(event, value);
@@ -215,14 +217,13 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   const duelId = rivalLobby.rooms[0].id;
   await command(rival.socket, 'room:join', { id: duelId });
   const initial = await rival.until(s => s.room?.id === duelId);
-  const extra = { brace: 6, 'field-dressing': 4, scouting: 4, 'frontier-blade': 2, 'riveted-shield': 2 };
-  assert.deepEqual(initial.room!.gameOptions, { cardCounts: { strike: 12, ...extra }, debugMode: true, cardPackIds: ['example'], heroPackIds: ['example'] });
+  assert.deepEqual(initial.room!.gameOptions, defaultPackOptions(duel));
   await command(recovered.socket, 'room:ready', true);
   await command(rival.socket, 'room:ready', true);
-  const configuration = { name: '边烽', modeId: 'duel', gameOptions: { cardCounts: { strike: 16 } } };
+  const configuration = { name: '边烽', modeId: 'duel', gameOptions: { cardCounts: { strike: 16 }, cardPresentationMs: 120 } };
   const options = { cardCounts: {
     strike: 16, brace: 0, 'field-dressing': 0, scouting: 0, 'frontier-blade': 0, 'riveted-shield': 0,
-  }, debugMode: true };
+  }, debugMode: true, cardPresentationMs: 120 };
   assert.equal((await reply(rival.socket, 'room:configure', configuration)).ok, false);
   for (const cardCounts of [{ strike: 0 }, { strike: 121 }, { strike: 8.5 }, { brace: 10 }, { unknown: 20 }]) {
     assert.equal((await reply(recovered.socket, 'room:configure', { ...configuration, gameOptions: { cardCounts } })).ok, false);
@@ -263,7 +264,7 @@ test('room lifecycle, authorized plugin installation and persistence across rest
     if (turn === 7) break;
     const hit = await target.until(s => {
       const view = s.room?.view as View | null;
-      return view?.turn === turn && !view.canAttack;
+      return view?.turn === turn && view.impact?.turn === turn && view.impact.targetId === target.auth.id;
     });
     const impact = (hit.room!.view as View).impact;
     assert.deepEqual(impact, { turn, sourceId: actor.auth.id, targetId: target.auth.id, label: '杀', amount: 1 });
