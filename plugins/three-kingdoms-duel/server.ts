@@ -13,7 +13,8 @@ import { seatOf, usableHandCards } from './engine/zones.ts';
 import type { Battle, BattleView, Card } from './model.ts';
 import { getMode } from './modes/index.ts';
 import { registry } from './registry.ts';
-import { passiveAction } from './bot/passive.ts';
+import { activeAction } from './bot/active.ts';
+import { choiceContext } from './bot/choice-context.ts';
 import { waitingView } from './waiting-view.ts';
 
 function timestampLogs(battle: Battle) {
@@ -25,7 +26,8 @@ function timestampLogs(battle: Battle) {
 }
 
 const rules: GameRules = {
-  botAction: passiveAction,
+  botAction: activeAction,
+  botProgressKey: state => String((state as unknown as Battle).turn),
   configureRoom: (modeId, options) => validatePackOptions(getMode(modeId), registry, options),
   create(players, modeId, options) {
     const mode = getMode(modeId);
@@ -99,7 +101,7 @@ const rules: GameRules = {
         playerId: battle.heroSelection.pendingIds[0],
         options: battle.heroSelection.pendingIds[0] === playerId ? heroOptions(battle, registry).map(hero => ({ id: hero.id, label: hero.label, ...(hero.releaseYear !== undefined ? { releaseYear: hero.releaseYear } : {}) })) : [],
       } : null,
-      activeId: battle.activeId, turn: battle.turn, phase: battle.phase,
+      modeId: battle.modeId, activeId: battle.activeId, turn: battle.turn, phase: battle.phase,
       canAttack: !battle.result && usesLeft(battle, registry, {
         playerId: battle.activeId, definitionId: strike.id, category: strike.category,
       }, strike.usage),
@@ -170,6 +172,7 @@ const rules: GameRules = {
           ...(ownChoice.options ? { options: ownChoice.options } : {}),
           ...(ownChoice.conversions?.length ? { conversions: ownChoice.conversions } : {}),
           ...(ownChoice.passLabel ? { passLabel: ownChoice.passLabel } : {}),
+          ...(waitingFrame ? { context: choiceContext(battle, waitingFrame, registry) } : {}),
         } : null,
       } : null,
       waiting: battle.heroSelection ? {

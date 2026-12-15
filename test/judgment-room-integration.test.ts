@@ -74,7 +74,7 @@ test('最终胜负在判定牌离场展示结束后才公开', () => {
 });
 
 
-test('被动机器人在入场结束后放弃无懈并让判定继续', async () => {
+test('主动机器人在入场结束后用无懈保护自己', async () => {
   const host = { id: 'a', nickname: '甲' };
   const plugin: Plugin = {
     directory: '', info: { id: 'three-kingdoms-duel', version: '0.14.0', apiVersion: 5, name: '测试', clientUrl: '', assetBase: '', modes: [{ id: 'duel', label: '测试', minPlayers: 2, maxPlayers: 2 }] },
@@ -96,8 +96,9 @@ test('被动机器人在入场结束后放弃无懈并让判定继续', async ()
   try {
     const view = () => rooms.snapshot(host).room!.view as unknown as BattleView;
     assert.equal(view().judgmentPresentation?.stage, 'enter');
-    await until(() => view().judgmentPresentation?.stage === 'reveal', 3000);
-    assert.ok(view().judgmentPresentation?.revealed);
+    await until(() => view().judgmentPresentation?.stage === 'depart', 3000);
+    assert.equal(view().judgmentPresentation?.revealed, undefined);
+    assert.ok(view().log.some(line => line.includes('跳过') && line.includes('判定')));
     assert.equal(rooms.snapshot(host).notice, null);
   } finally { rooms.finishByHost(host.id); }
 });

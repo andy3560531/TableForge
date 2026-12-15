@@ -302,6 +302,18 @@ export type ResponseConversionOption = {
   skillId: string; label: string; definitionId: string; materialCount: number; materialIds: string[];
 };
 
+/** 当前选择者已经知道的结算上下文，供机器人判断，不包含其他人的暗置牌和身份。 */
+export type ChoiceContext = {
+  kind: string;
+  sourceId?: string;
+  targetId?: string;
+  skillId?: string;
+  remaining?: number;
+  optionPlayers?: Record<string, string>;
+  counter?: { definitionId: string; negated: boolean };
+  judgment?: { ruleId: string; card: PublicCard; targetId: string; relatedTargetId?: string };
+};
+
 export type Choice = {
   id: string;
   eventId: string;
@@ -458,13 +470,14 @@ export type ReadonlySeat = ReadonlyData<Seat>;
 export type ReadonlyEvent = ReadonlyData<RuleEvent>;
 
 export type BattleView = {
+  modeId?: string;
   heroSelection?: { playerId: string; options: { id: string; label: string; releaseYear?: number }[] } | null;
   activeId: string; turn: number; phase: Phase; canAttack: boolean; winnerId: string | null; result: Result | null;
   impact: Impact | null; impactSeq: number | null; optionalDiscard: boolean;
   pendingAttack: { sourceId: string | null; targetId: string; label: string; damage: number } | null;
   choice: {
     kind: Choice['kind'] | 'waiting';
-    own: (Pick<Choice, 'id' | 'text' | 'cardIds' | 'playerIds' | 'cardTargets' | 'canPass' | 'options' | 'count' | 'min' | 'max' | 'conversions' | 'passLabel'> & { targetId?: string }) | null;
+    own: (Pick<Choice, 'id' | 'text' | 'cardIds' | 'playerIds' | 'cardTargets' | 'canPass' | 'options' | 'count' | 'min' | 'max' | 'conversions' | 'passLabel'> & { targetId?: string; context?: ChoiceContext }) | null;
   } | null;
   waiting?: { title: string; detail?: string; own: boolean; playerId?: string; kind?: 'play' | 'hidden-response' } | null;
   deckCount: number; discardCount: number; log: string[]; logTimes?: string[]; logEpochs?: (number | null)[]; logIdentities?: Record<string, string>; logPlayers?: { start: number; length: number; playerId: string }[][]; logGroups?: string[]; logCatalog?: { cards: string[]; skills: string[] };

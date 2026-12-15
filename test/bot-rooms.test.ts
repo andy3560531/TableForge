@@ -58,3 +58,28 @@ test('bot scheduling pauses on disconnect, resumes on reconnect and stops on err
   assert.match(bad.rooms.snapshot(bad.host).notice!, /机器人行动失败/);
   bad.rooms.finishByHost(bad.host.id);
 });
+
+test('机器人连续行动保护在游戏推进后重置，同一进度下仍会阻止死循环', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const progresses of [true, false]) {
+    const plugin: Plugin = {
+      directory: '', info: { id: 'loop-test', version: '1.0.0', apiVersion: 5, name: 'test', clientUrl: '', assetBase: '',
+        modes: [{ id: 'test', label: 'test', minPlayers: 2, maxPlayers: 2 }] },
+      rules: {
+        create: () => ({ count: 0 }), view: state => state,
+        botAction: () => ({ type: 'step' }),
+        botProgressKey: state => String(progresses ? Math.floor((state as { count: number }).count / 5) : 0),
+        apply(state) { (state as { count: number }).count++; return { state }; },
+      },
+    };
+    const host = { id: progresses ? 'host-progress' : 'host-loop', nickname: 'host' };
+    const rooms = new Rooms(new Map([[plugin.info.id, plugin]]), 1000, () => {});
+    rooms.create(host, 'room', plugin.info.id, 'test', ''); rooms.addBot(host.id); rooms.ready(host.id, true); rooms.start(host.id);
+    for (let i = 0; i < 300; i++) t.mock.timers.tick(100);
+    const snapshot = rooms.snapshot(host);
+    assert.equal((snapshot.room!.view as { count: number }).count, progresses ? 300 : 256);
+    if (progresses) assert.equal(snapshot.notice, null);
+    else assert.match(snapshot.notice!, /机器人行动失败/);
+    rooms.finishByHost(host.id);
+  }
+});

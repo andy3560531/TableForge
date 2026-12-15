@@ -11,7 +11,7 @@ import type { Reply, Session, Snapshot } from '@tableforge/protocol';
 import type { BattleView } from '../plugins/three-kingdoms-duel/model.ts';
 import { readPluginArchive } from '../apps/server/src/plugin-archive.ts';
 
-test('one human can fill an identity room with passive bots and reach their turn', { timeout: 30000 }, async t => {
+test('one human can fill an identity room with active bots and reach their next decision', { timeout: 30000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'tableforge-bot-'));
   const manifest = JSON.parse(await readFile('plugins/three-kingdoms-duel/manifest.json', 'utf8'));
   const files = await readPluginArchive(await readFile(`release/three-kingdoms-duel@${manifest.version}.zip`));
@@ -63,7 +63,7 @@ test('one human can fill an identity room with passive bots and reach their turn
   } });
   const ready = await until(state => {
     const view = state.room?.view as BattleView | undefined;
-    return !!view && !view.heroSelection && view.activeId === user.id && view.phase === 'play' && !view.choice;
+    return !!view && !view.heroSelection && (!!view.choice?.own || (view.activeId === user.id && view.phase === 'play' && !view.choice));
   });
   assert.equal((ready.room!.view as BattleView).seats.length, 4);
   assert.ok((ready.room!.view as BattleView).seats.every(seat => seat.heroId === 'frontier-captain'));

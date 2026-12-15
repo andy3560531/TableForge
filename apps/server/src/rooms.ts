@@ -16,6 +16,7 @@ export class Rooms {
   private readonly notices = new Map<string, string>();
   private readonly botTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly botSteps = new Map<string, number>();
+  private readonly botProgressKeys = new Map<string, string>();
   private readonly automaticTimers = new Map<string, { timer: ReturnType<typeof setTimeout>; matchId: string; key: string }>();
   private readonly automaticSteps = new Map<string, number>();
 
@@ -155,6 +156,7 @@ export class Rooms {
     room.match = { id: randomUUID(), state: room.plugin.rules.create(players, room.mode.id, structuredClone(room.gameOptions)) };
     room.lastResults.clear();
     this.botSteps.set(room.id, 0);
+    this.botProgressKeys.delete(room.id);
     this.scheduleAutomatic(room);
     this.scheduleBot(room);
   }
@@ -310,6 +312,7 @@ export class Rooms {
     clearTimeout(this.botTimers.get(room.id));
     this.botTimers.delete(room.id);
     this.botSteps.delete(room.id);
+    this.botProgressKeys.delete(room.id);
   }
   private scheduleBot(room: Room) {
     if (!room.match || this.paused(room) || !room.plugin.rules.botAction || this.botTimers.has(room.id)) return;
@@ -323,6 +326,11 @@ export class Rooms {
           const view = room.plugin.rules.view(structuredClone(room.match.state), bot.id);
           const action = room.plugin.rules.botAction!(structuredClone(view), bot.id);
           if (action === null) continue;
+          const progress = room.plugin.rules.botProgressKey?.(structuredClone(room.match.state));
+          if (progress !== undefined && this.botProgressKeys.get(room.id) !== progress) {
+            this.botProgressKeys.set(room.id, progress);
+            this.botSteps.set(room.id, 0);
+          }
           const steps = (this.botSteps.get(room.id) ?? 0) + 1;
           if (steps > 256) throw new Error('连续行动超过上限');
           this.botSteps.set(room.id, steps);

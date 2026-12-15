@@ -19,6 +19,8 @@ export interface GameRules {
   apply(state: Json, playerId: string, action: Json): { state: Json; finished?: boolean };
   view(state: Json, playerId: string): Json;
   botAction?(view: Json, playerId: string): Json | null;
+  /** 推进到新的游戏阶段时重置机器人连续行动保护计数。 */
+  botProgressKey?(state: Json): string;
   /** 可选的服务端自动阶段：由房间调度，客户端不能伪造推进。 */
   nextAutomatic?(state: Json): { key: string; delayMs: number } | null;
   advanceAutomatic?(state: Json, key: string): { state: Json; finished?: boolean };
