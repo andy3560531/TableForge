@@ -5,7 +5,7 @@ import { waitingChoice } from '../plugins/three-kingdoms-duel/engine/schedule.ts
 import { moveCard, createSeat } from '../plugins/three-kingdoms-duel/engine/zones.ts';
 import { duel } from '../plugins/three-kingdoms-duel/modes/duel.ts';
 import { registry } from '../plugins/three-kingdoms-duel/registry.ts';
-import type { Battle, CardDefinition, ModeDefinition, Registry } from '../plugins/three-kingdoms-duel/model.ts';
+import type { Battle, Card, CardDefinition, ModeDefinition, Registry } from '../plugins/three-kingdoms-duel/model.ts';
 import { waitingView } from '../plugins/three-kingdoms-duel/waiting-view.ts';
 
 const source = { packId: 'test', packName: 'test' };
@@ -37,7 +37,7 @@ test('counter chains negate by parity, retain independent card materials and sur
     const target = battle.seats.find(seat => seat.id !== actor.id)!;
     const played = give(battle, actor.id, trick.id);
     const first = give(battle, target.id, counter.id);
-    const second = double ? give(battle, actor.id, counter.id) : null;
+    const second: Card | null = double ? give(battle, actor.id, counter.id) : null;
     applyAction(battle, mode, rules, actor.id, { turn: battle.turn, type: 'play-card', cardId: played.id, targetId: target.id });
     const current = waitingChoice(battle)!.choice;
     const observer = battle.seats.find(seat => seat.id !== current.playerId)!;
@@ -46,6 +46,11 @@ test('counter chains negate by parity, retain independent card materials and sur
     assert.deepEqual(waitingView(current, current.playerId, battle.seats), { title: '请决定是否使用无懈可击', detail: `是否使用无懈可击，响应 ${context}？`, own: true, kind: 'hidden-response' });
     if (double) choose(battle); // actor passes first opportunity
     choose(battle, first.id);
+    const initialEntries = battle.clash!.events.filter(event => event.kind === 'enter');
+    assert.equal(initialEntries[0].group.slot, 'main');
+    assert.equal(initialEntries[1].group.slot, 'secondary');
+    assert.equal(initialEntries[1].group.contextId, initialEntries[0].group.contextId);
+    assert.deepEqual(initialEntries[1].group.materialIds, [first.id]);
     assert.ok(battle.log.includes(`${target.nickname} 打出无懈，解除 ${target.nickname} 的锦囊效果。`));
     battle = JSON.parse(JSON.stringify(battle));
     if (double) {
@@ -53,12 +58,18 @@ test('counter chains negate by parity, retain independent card materials and sur
       assert.match(next.text, new RegExp(`${target.nickname} 打出的无懈`));
       assert.ok(next.text.includes(context));
       choose(battle, second!.id);
+      const entries = battle.clash!.events.filter(event => event.kind === 'enter');
+      assert.equal(entries[2].group.slot, 'secondary');
+      assert.equal(entries[2].group.contextId, entries[0].group.contextId);
+      assert.deepEqual(entries[2].group.materialIds, [second!.id]);
       assert.ok(battle.log.includes(`${actor.nickname} 打出无懈，解除 ${target.nickname} 的无懈效果。`));
     }
     assert.equal(waitingChoice(battle), null);
     assert.equal(battle.seats.find(seat => seat.id === target.id)!.hp, double ? 3 : 4);
     assert.equal(battle.discard.filter(card => card.definition === counter.id).length, double ? 2 : 1);
     assert.equal(battle.processing.length, 0);
+    assert.ok(battle.clash!.events.some(event => event.kind === 'move' && event.cardId === played.id && event.to.kind === 'discard'));
+    assert.ok(battle.clash!.events.some(event => event.kind === 'release' && event.groupId === (double ? battle.clash!.events.filter(item => item.kind === 'enter')[2].group.id : initialEntries[1].group.id)));
   }
 });
 

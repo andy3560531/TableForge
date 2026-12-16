@@ -49,6 +49,8 @@ export type RoomView = RoomSummary & {
   gameOptions?: Json;
 };
 export type Snapshot = {
+  /** 同一服务进程中快照的递增序号，用于丢弃过期推送。 */
+  revision?: number;
   me: Player;
   games: GameInfo[];
   rooms: RoomSummary[];
@@ -79,5 +81,6 @@ export type GameRoomProps = {
 export type GameRoom = (container: HTMLElement) => {
   /** 可返回准备首屏资源的 Promise；同步插件仍可直接返回。 */
   update(props: GameRoomProps): void | Promise<void>;
+  /** 恢复连接或重新可见时平台可能销毁并重建房间；须清理动画、计时器和回调。 */
   dispose(): void;
 };

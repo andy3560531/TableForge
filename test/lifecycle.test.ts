@@ -69,6 +69,7 @@ test('room lifecycle, authorized plugin installation and persistence across rest
       socket.once('connect_error', reject);
       socket.connect();
     });
+    assert.equal((await reply(socket, 'snapshot:sync')).ok, false);
     const auth = await command<Session>(socket, 'auth', form);
     return {
       socket, auth,
@@ -85,6 +86,9 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   const a = await guest({ kind: 'register', nickname: '房主', password: 'guest-password' });
   const b = await guest({ kind: 'register', nickname: '访客' });
   const lobby = await a.until(s => s.games.length === 1);
+  const synced = await command<Snapshot>(a.socket, 'snapshot:sync');
+  assert.equal(synced.me.id, a.auth.id);
+  assert.ok(typeof synced.revision === 'number' && synced.revision > (lobby.revision ?? -1));
   assert.match(await (await fetch(url)).text(), /TableForge/);
   assert.equal((await fetch(url + lobby.games[0].clientUrl)).status, 200);
   assert.equal((await fetch(url + lobby.games[0].assetBase + 'fixture-game.background.table.svg')).status, 200);
@@ -110,6 +114,11 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   await command(a.socket, 'match:action', action);
   const otherView = await b.until(s => (s.room?.view as { count?: number })?.count === 1);
   assert.deepEqual(otherView.room!.view, { count: 1, greeted: false });
+  const syncedHost = await command<Snapshot>(a.socket, 'snapshot:sync');
+  const syncedGuest = await command<Snapshot>(b.socket, 'snapshot:sync');
+  assert.deepEqual(syncedHost.room!.view, { count: 1, greeted: true });
+  assert.deepEqual(syncedGuest.room!.view, { count: 1, greeted: false });
+  assert.ok(syncedGuest.revision! > syncedHost.revision!);
 
   b.socket.disconnect();
   await a.until(s => s.room?.phase === 'paused');
@@ -251,7 +260,7 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   for (let turn = 1; turn <= 7; turn++) {
     const actor = turn % 2 ? first : second;
     const target = turn % 2 ? second : first;
-    const state = (await actor.until(s => (s.room?.view as View | null)?.turn === turn)).room!.view as View;
+    const state = (await actor.until(s => { const view = s.room?.view as View | null; return view?.turn === turn && !view.turnStartPending; })).room!.view as View;
     const self = state.seats.find(seat => seat.id === actor.auth.id)!;
     const other = state.seats.find(seat => seat.id === target.auth.id)!;
     assert.equal(other.hand.length, 0);
@@ -294,7 +303,7 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   await command(recovered.socket, 'room:ready', true);
   await command(rival.socket, 'room:ready', true);
   await command(recovered.socket, 'match:start');
-  const oldDuel = await recovered.until(s => s.room?.phase === 'playing');
+  const oldDuel = await recovered.until(s => s.room?.phase === 'playing' && !(s.room.view as View | null)?.turnStartPending);
   const currentMatchId = oldDuel.room!.matchId;
   const duelAction = (client: typeof recovered, action: object) => reply(
     client.socket, 'match:action', { matchId: currentMatchId, action },
@@ -303,7 +312,7 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   if (opening.activeId === rival.auth.id) {
     assert.equal((await duelAction(rival, { type: 'end-turn', turn: opening.turn })).ok, true);
   }
-  const actingView = (await recovered.until(s => (s.room?.view as View | null)?.activeId === recovered.auth.id)).room!.view as View;
+  const actingView = (await recovered.until(s => { const view = s.room?.view as View | null; return view?.activeId === recovered.auth.id && !view.turnStartPending; })).room!.view as View;
   const attack = actingView.seats.find(seat => seat.id === recovered.auth.id)!.hand.find(card => card.category === 'attack')!;
   assert.equal((await duelAction(recovered, {
     type: 'play-card', turn: actingView.turn, cardId: attack.id, targetIds: [rival.auth.id],

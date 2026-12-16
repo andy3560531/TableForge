@@ -61,6 +61,13 @@ export function createJudgmentDisplay(layer: HTMLElement, renderCard: RenderCard
     if (replacement && view.replacedBy) appendCardAttribution(labels, seats, view.replacedBy, '改判');
     node.classList.toggle('has-actor', labels.childElementCount > 0);
     if (labels.childElementCount) node.append(labels);
+    if (replacement) {
+      node.querySelector(':scope > .duel-judgment-source')?.remove();
+      if (view.sourceName) {
+        const source = document.createElement('span'); source.className = 'duel-judgment-source';
+        source.textContent = `${view.sourceName} · 判定`; node.append(source);
+      }
+    }
   }
   function center(box: DOMRect) { return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; }
   function transform(x: number, y: number, scale: number) {
@@ -111,9 +118,11 @@ export function createJudgmentDisplay(layer: HTMLElement, renderCard: RenderCard
     const width = delayed?.offsetWidth || parseFloat(styles.getPropertyValue('--hand-card-width')) || 130;
     const height = delayed?.offsetHeight || parseFloat(styles.getPropertyValue('--hand-card-height')) || 180;
     const field = centerNode.getBoundingClientRect(), fieldCenter = center(field);
-    const scale = Math.min(1, Math.max(.4, (field.width - 8) / (width * (view.delayed ? 2 : 1))));
-    const left = { x: fieldCenter.x - width * scale * .53, y: fieldCenter.y };
-    const right = { x: fieldCenter.x + (view.delayed ? width * scale * .53 : 0), y: fieldCenter.y };
+    // 判定始终预留两个槽位，与出牌的主、从槽位共用位置。
+    const scale = matchMedia('(max-width: 360px)').matches ? .85 : 1;
+    const offset = (width + 4) * scale / 2;
+    const left = { x: fieldCenter.x - offset, y: fieldCenter.y - 13 * scale };
+    const right = { x: fieldCenter.x + offset, y: fieldCenter.y - 13 * scale };
     const leftTransform = transform(left.x, left.y, scale);
     const rightTransform = transform(right.x, right.y, scale);
     const easing = styles.getPropertyValue('--judgment-flight-easing').trim() || 'cubic-bezier(.22,.75,.25,1)';

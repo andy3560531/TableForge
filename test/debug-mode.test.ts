@@ -49,3 +49,45 @@ test('debug choice takes cards from both piles repeatedly and supports cancel', 
   act({ type: 'choose', turn: 1, choiceId: third.id, selection: 'pass' });
   assert.ok(view(battle, actor).skills.some(s => s.id === 'debug-take-card'));
 });
+
+test('一次选择牌堆和弃牌堆的多张牌，按选择顺序加入手牌', () => {
+  const battle = createBattle(duel, registry, players, { ...defaultPool(duel.pool), debugMode: true }, 0);
+  const actor = battle.activeId, other = players.find(player => player.id !== actor)!.id;
+  const [discard, first, second] = battle.deck.slice(0, 3);
+  moveCard(battle, discard.id, { kind: 'discard' });
+  const hand = battle.seats.find(seat => seat.id === actor)!.hand;
+  const before = hand.map(card => card.id);
+  applyAction(battle, duel, registry, actor, open);
+  const choice = view(battle, actor).choice!.own!;
+  assert.equal(view(battle, other).debugCards, undefined);
+  const selected = [second.id, discard.id, first.id];
+  applyAction(battle, duel, registry, actor, { type: 'choose', turn: 1, choiceId: choice.id, selection: 'cards', cardIds: selected });
+  assert.deepEqual(hand.map(card => card.id), [...before, ...selected]);
+  assert.ok(selected.every(id => !battle.deck.some(card => card.id === id) && !battle.discard.some(card => card.id === id)));
+  assert.equal(view(battle, actor).choice, null);
+  applyAction(battle, duel, registry, actor, open);
+  assert.ok(view(battle, actor).choice?.own);
+});
+
+test('多选拒绝空列表、重复、其他玩家手牌及失效牌，且不会部分取牌', () => {
+  const battle = createBattle(duel, registry, players, { ...defaultPool(duel.pool), debugMode: true }, 0);
+  const actor = battle.activeId, other = players.find(player => player.id !== actor)!.id;
+  applyAction(battle, duel, registry, actor, open);
+  const choice = view(battle, actor).choice!.own!;
+  const [valid, stale] = battle.deck.slice(0, 2).map(card => card.id);
+  const hidden = battle.seats.find(seat => seat.id === other)!.hand[0].id;
+  const choose = (cardIds: string[]) => applyAction(battle, duel, registry, actor, { type: 'choose', turn: 1, choiceId: choice.id, selection: 'cards', cardIds });
+  const before = battle.seats.find(seat => seat.id === actor)!.hand.map(card => card.id);
+  for (const ids of [[], [valid, valid], [valid, hidden], [valid, '不存在']]) {
+    assert.throws(() => choose(ids), /所选操作无效|所选牌已失效/);
+    assert.deepEqual(battle.seats.find(seat => seat.id === actor)!.hand.map(card => card.id), before);
+    assert.equal(view(battle, actor).choice!.own!.id, choice.id);
+  }
+  assert.throws(() => applyAction(battle, duel, registry, other, { type: 'choose', turn: 1, choiceId: choice.id, selection: 'cards', cardIds: [valid] }), /等待/);
+  moveCard(battle, stale, { kind: 'hand', playerId: other });
+  assert.throws(() => choose([valid, stale]), /所选牌已失效/);
+  assert.ok(battle.deck.some(card => card.id === valid));
+  assert.equal(view(battle, actor).choice!.own!.id, choice.id);
+  choose([valid]);
+  assert.ok(battle.seats.find(seat => seat.id === actor)!.hand.some(card => card.id === valid));
+});

@@ -51,6 +51,10 @@ test('出牌和响应牌各自等待展示，期间不提前询问、结算或�
   assert.ok(choice);
   assert.ok(choice.cardIds.includes(s.dodge.id));
   s.action(s.target.id, { type: 'choose', choiceId: choice.id, selection: 'card', cardId: s.dodge.id });
+  const groups = s.battle.clash!.events.filter(event => event.kind === 'enter');
+  assert.deepEqual(groups.map(event => event.group.slot), ['main', 'secondary']);
+  assert.equal(groups[0].group.contextId, groups[1].group.contextId);
+  assert.deepEqual(groups.map(event => event.group.materialIds), [[s.attack.id], [s.dodge.id]]);
   assert.equal(s.view(s.actor.id).cardPresentation?.kind, 'respond');
   assert.equal(s.view(s.actor.id).choice, null);
   assert.ok(s.view(s.actor.id).processingCards?.some(card => card.id === s.dodge.id));
@@ -60,6 +64,8 @@ test('出牌和响应牌各自等待展示，期间不提前询问、结算或�
   assert.equal(s.view(s.actor.id).cardPresentation, null);
   assert.equal(s.target.hp, 4);
   assert.ok(s.battle.discard.some(card => card.id === s.dodge.id));
+  assert.ok(s.battle.clash!.events.some(event => event.kind === 'move' && event.cardId === s.attack.id && event.to.kind === 'discard'));
+  assert.ok(s.battle.clash!.events.some(event => event.kind === 'move' && event.cardId === s.dodge.id && event.to.kind === 'discard'));
 });
 
 test('交锋区对使用牌和响应牌分别记录真实出牌者，离开处理区后清除', () => {

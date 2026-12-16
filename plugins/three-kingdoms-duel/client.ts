@@ -71,7 +71,7 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
   setting('手牌包', names(selectedCards, cardPacks)); setting('武将包', heroSummary);
   setting('房间权限', room.locked ? '密码房间' : '公开房间');
   setting('调试模式', activePool.debugMode ? '开启' : '关闭');
-  setting('机器人思考等待', `${activePool.cardPresentationMs ?? CARD_PRESENTATION_MS} 毫秒`);
+  setting('回合与机器人等待', `${activePool.cardPresentationMs ?? CARD_PRESENTATION_MS} 毫秒`);
   settingsPanel.append(settingsList, packSummary);
   const totalCards = Object.values(activePool.cardCounts).reduce((total, count) => total + count, 0);
   const requiredOpeningCards = room.count * modeRules.openingHand;
@@ -306,8 +306,8 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
     presentationError.className = 'pack-error'; presentationError.setAttribute('role', 'alert'); presentationError.hidden = true;
     presentation.oninput = () => { draft(select.value).cardPresentationMs = presentation.valueAsNumber; presentationError.hidden = true; };
     select.onchange = () => { populateEditor(); presentation.value = String(draft(select.value).cardPresentationMs ?? CARD_PRESENTATION_MS); presentationError.hidden = true; };
-    appendLabel(form, '机器人思考等待（毫秒）', presentation);
-    const presentationHint = element('p', '机器人出牌阶段行动、响应或选择前等待；开局选将和真人操作不受影响。设为 0 表示不额外等待。');
+    appendLabel(form, '回合与机器人等待（毫秒）', presentation);
+    const presentationHint = element('p', '每个回合开始前、弃牌阶段展示弃牌时，以及机器人行动、响应或选择前等待；开局选将不受影响。设为 0 表示不额外等待。');
     presentationHint.className = 'waiting-time-hint'; presentationHint.id = 'presentation-hint';
     form.append(presentationHint, presentationError);
     const password = element('input');

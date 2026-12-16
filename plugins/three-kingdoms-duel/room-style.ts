@@ -195,6 +195,13 @@ button.quiet { background: #293b31; color: #ead9ae; border: 1px solid #597060; }
 .duel-discard-dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .duel-discard-list { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px; overflow: visible; }
 .duel-revealed.many { display: grid; grid-template-columns: repeat(var(--card-columns), max-content); justify-content: safe center; }
+.duel-clash-slots { display: grid; grid-template-columns: repeat(2, var(--hand-card-width, 130px)); justify-content: center; gap: 4px; }
+.duel-clash-slot { position: relative; width: var(--hand-card-width, 130px); height: calc(var(--hand-card-height, 180px) + 26px); }
+.duel-discard-slot { position: absolute; z-index: 6; top: 50%; left: 50%; transform: translate(-50%, -50%); width: calc(2 * var(--hand-card-width, 130px) + 4px); height: var(--hand-card-height, 180px); pointer-events: none; }
+.duel-discard-slot > .duel-card-actor { position: absolute; top: calc(var(--hand-card-height, 180px) * var(--discard-card-scale, 1) + 3px); left: 50%; transform: translateX(-50%); }
+.duel-center .duel-clash-card { position: absolute; top: 0; transform-origin: top center; }
+.duel-center .duel-clash-card .duel-table-card { pointer-events: none; width: var(--hand-card-width, 130px); }
+@media (max-width: 360px) { .duel-clash-slots { transform: scale(.85); } }
 /* 群体牌从入场开始预留响应牌空间，响应牌进出时不重新居中已有的牌。 */
 .duel-center .duel-revealed.group-use {
   justify-content: flex-start;

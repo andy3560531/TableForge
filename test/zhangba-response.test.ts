@@ -68,6 +68,11 @@ test('南蛮响应：双手牌合法性、隐私、序列化和清理', () => {
   assert.equal(saved.processing.length, 0);
   assert.ok([one.id, two.id].every(id => saved.discard.some(card => card.id === id)));
   assert.deepEqual(saved.history.find(entry => entry.type === 'responded' && entry.ids?.[0] === 'b')?.cardIds?.sort(), [one.id, two.id].sort());
+  const groups = saved.clash!.events.filter(event => event.kind === 'enter');
+  assert.equal(groups[0].group.slot, 'main');
+  assert.equal(groups[1].group.slot, 'secondary');
+  assert.deepEqual(groups[1].group.materialIds, [one.id, two.id]);
+  assert.deepEqual(groups[1].group.cards.map(card => card.id), [one.id, two.id]);
   assert.equal(saved.usage.attack, undefined);
 });
 
@@ -87,6 +92,7 @@ test('决斗中双牌打杀后对手未响应，奸雄取得决斗牌而非响�
   assert.equal(choice.kind, 'trigger');
   act('a', { type: 'choose', choiceId: choice.id, selection: 'accept' });
   assert.deepEqual(battle.seats[0].hand.map(card => card.id), [duelCard.id]);
+  assert.ok(battle.clash!.events.some(event => event.kind === 'move' && event.cardId === duelCard.id && event.to.kind === 'hand' && event.to.playerId === 'a'));
   assert.ok([one.id, two.id].every(id => battle.discard.some(card => card.id === id)));
   assert.equal(battle.processing.length, 0);
 });
@@ -240,6 +246,34 @@ test('丈八蛇矛响应时发送两张带原始牌面和花色的飞行事件',
   assert.ok([one.id, two.id].every(id => battle.discardFlights!.some(flight => flight.card.id === id)));
 });
 
+test('主动使用装备后记录实际装备区去向', () => {
+  const { battle, give, act } = setup();
+  const weapon = give('a', 'standard-zhangba');
+  act('a', { type: 'play-card', cardId: weapon.id, targetId: 'a' });
+  const entry = battle.clash!.events.find(event => event.kind === 'enter');
+  assert.ok(entry && entry.kind === 'enter');
+  assert.equal(entry.group.slot, 'main');
+  const movement = battle.clash!.events.find(event => event.kind === 'move' && event.cardId === weapon.id);
+  assert.ok(movement && movement.kind === 'move');
+  assert.deepEqual(movement.to, { kind: 'equipment', playerId: 'a', slot: 'weapon' });
+});
+
+test('决斗双方依次打出的杀属于同一个从槽位，决斗牌始终是主牌', () => {
+  const { battle, give, act } = setup();
+  const duelCard = give('a', 'standard-juedou');
+  const first = give('b', 'standard-sha'); const second = give('a', 'standard-sha');
+  act('a', { type: 'play-card', cardId: duelCard.id, targetId: 'b' });
+  for (const [playerId, card] of [['b', first], ['a', second]] as const) {
+    const choice = waitingChoice(battle)!.choice;
+    assert.equal(choice.playerId, playerId);
+    act(playerId, { type: 'choose', choiceId: choice.id, selection: 'card', cardId: card.id });
+  }
+  const groups = battle.clash!.events.filter(event => event.kind === 'enter');
+  assert.deepEqual(groups.map(event => event.group.slot), ['main', 'secondary', 'secondary']);
+  assert.deepEqual(groups.map(event => event.group.materialIds), [[duelCard.id], [first.id], [second.id]]);
+  assert.ok(groups.every(event => event.group.contextId === groups[0].group.contextId));
+});
+
 test('丈八蛇矛的两张实体牌分别飞入交锋区，并按到达位置衔接弃牌', () => {
   for (const waitForDodge of [true, false]) {
     const { battle, give, equip, act } = setup();
@@ -312,8 +346,8 @@ test('丈八蛇矛的两张实体牌分别飞入交锋区，并按到达位置�
         for (const label of nextTable.querySelectorAll<HTMLElement>('.duel-center-card .duel-card-actor')) assert.equal(label.style.visibility, '');
         assert.equal(timers.length, 0);
       } else {
-        assert.equal(timers.length, 2);
-        for (const run of timers) run(); flushFrames();
+        assert.equal(timers.length, 0);
+        flushFrames();
         assert.equal(animations.length, 4);
         assert.deepEqual(animations.slice(2).map(item => item.frames[0].transform), arrivals);
       }

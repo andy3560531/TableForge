@@ -34,7 +34,7 @@ test('判定动画按入场、翻牌、同时离场的顺序展示', () => {
     const departures: string[] = [];
     const display = createJudgmentDisplay(layer, (node, value) => { node.textContent = value.label; }, id => departures.push(id));
     const props = { room: { view: { seats: [{ id: 'a', nickname: '玩家甲', hero: '张飞' }] } } } as unknown as GameRoomProps;
-    const view: JudgmentPresentationView = { eventId: 'j1', playerId: 'a', delayed, stage: 'enter' };
+    const view: JudgmentPresentationView = { eventId: 'j1', playerId: 'a', delayed, sourceName: '乐不思蜀', stage: 'enter' };
     display.update(view, table, null, props);
     assert.equal(layer.querySelectorAll('.duel-play-card').length, 1);
     assert.equal(layer.querySelector('.duel-play-card .duel-card-actor')?.textContent, '张飞 · 判定');
@@ -43,10 +43,12 @@ test('判定动画按入场、翻牌、同时离场的顺序展示', () => {
     display.update({ ...view, stage: 'reveal', revealed, resultText: '判定结果：红桃，不跳过出牌阶段' }, table, null, props);
     assert.equal(layer.querySelectorAll('.duel-play-card').length, 2);
     assert.ok(layer.querySelector('.duel-play-card.back'));
+    assert.equal(layer.querySelector('.duel-play-card.back .duel-judgment-source')?.textContent, '乐不思蜀 · 判定');
     assert.deepEqual([...layer.querySelectorAll('.duel-play-card .duel-card-actor')].map(node => node.textContent), ['张飞 · 判定', '张飞 · 判定']);
     assert.equal(layer.querySelector('.duel-judgment-result'), null);
     motions[1].onfinish!(); motions[2].onfinish!();
     assert.equal(layer.querySelector('.duel-play-card.back'), null);
+    assert.equal(layer.querySelector('.duel-judgment-source')?.textContent, '乐不思蜀 · 判定');
     assert.deepEqual([...layer.querySelectorAll('.duel-play-card .duel-card-actor')].map(node => node.textContent), ['张飞 · 判定', '张飞 · 判定']);
     assert.equal(layer.querySelector('.duel-judgment-result'), null);
     motions[3].onfinish!();
@@ -69,6 +71,7 @@ test('判定动画按入场、翻牌、同时离场的顺序展示', () => {
     assert.ok(layer.querySelector('.duel-play-card.back'));
     assert.equal(layer.querySelector('.duel-play-card .duel-card-actor')?.textContent, '张飞 · 判定');
     assert.equal(motions.length, prior + 1);
+    assert.match(String(motions[prior].frames[1].transform), /translate\(517px, 277px\)/);
     display.reset();
     const ghost = win.document.createElement('span'); ghost.className = 'duel-judgment-card';
     ghost.dataset.cardId = delayed.id; ghost.style.visibility = 'hidden'; ghost.setAttribute('aria-hidden', 'true'); table.append(ghost);

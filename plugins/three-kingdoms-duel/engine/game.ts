@@ -13,12 +13,15 @@ import { seatOrder } from './skills.ts';
 import { draw, moveCardWithLoss, randomIndex, seatOf, shuffle, usableHandCards } from './zones.ts';
 import { pendingCardPresentation } from './card-presentation.ts';
 import { CARD_PRESENTATION_MS } from '../presentation-settings.ts';
+import { pendingTurnStart } from './turn-presentation.ts';
+import { pendingDiscardPresentation } from './discard-presentation.ts';
 
 export function createBattle(
   mode: ModeDefinition, registry: Registry, players: Player[], options: CardPoolOptions,
   seed = crypto.getRandomValues(new Uint32Array(1))[0],
   presentJudgments = false,
   presentCards = false,
+  waitForTurnStart = false,
 ): Battle {
   const heroPoolIds = options.heroPackIds ? heroIdsForPacks(options.heroPackIds, registry, options.heroPackYears) : undefined;
   const initialHero = heroPoolIds ? registry.heroes.get(heroPoolIds[0]) : undefined;
@@ -44,7 +47,7 @@ export function createBattle(
   }));
   const battle: Battle = {
     modeId: mode.id, ...(options.cardPackIds ? { cardPackIds: [...options.cardPackIds] } : {}), ...(heroPoolIds ? { heroPoolIds } : {}), ...(options.debugMode ? { debugMode: true } : {}), ...(presentJudgments ? { judgmentPresentationEnabled: true } : {}), ...(presentCards ? { cardPresentationEnabled: true } : {}), cardPresentationMs: options.cardPresentationMs ?? CARD_PRESENTATION_MS, seats, deck, discard: [], processing: [],
-    activeId: '', turn: 1, phase: mode.phases[0], usage: {}, skipPhases: [],
+    ...(waitForTurnStart ? { turnStartWaitEnabled: true } : {}), activeId: '', turn: 1, phase: mode.phases[0], usage: {}, skipPhases: [],
     responseWindows: [...responseWindows], impact: null, impactSeq: null, result: null, log: [],
     history: [], frames: [{ kind: 'turn', nextPhase: -1 }], nextId: 1, rngState: seed >>> 0,
   };
@@ -74,6 +77,7 @@ function finishSetup(battle: Battle, mode: ModeDefinition, registry: Registry) {
     const cardIds = draw(battle, seat.id, mode.openingHand);
     record(battle, { type: 'opening-hand', eventId: 'setup', ids: [seat.id], cardIds, visibleTo: seat.id });
   }
+  if (battle.turnStartWaitEnabled) battle.turnStartPending = true;
   drain(battle, mode, registry);
 }
 
@@ -184,6 +188,8 @@ export function applyAction(
   battle: Battle, mode: ModeDefinition, registry: Registry, playerId: string, action: Json,
 ) {
   if (battle.result) throw new Error('本局已结束');
+  if (pendingTurnStart(battle)) throw new Error('回合即将开始，请稍候');
+  if (pendingDiscardPresentation(battle)) throw new Error('正在展示弃牌，请稍候');
   if (battle.judgmentPresentation && ['enter', 'reveal', 'depart'].includes(battle.judgmentPresentation.stage)) throw new Error('正在展示判定，请稍候');
   if (pendingCardPresentation(battle)) throw new Error('正在展示卡牌，请稍候');
   if (!action || typeof action !== 'object' || Array.isArray(action) || action.turn !== battle.turn) {
@@ -235,7 +241,7 @@ export function applyAction(
         if (action.skillId === 'debug-take-card') {
           if (!battle.debugMode) throw new Error('未开启调试模式');
           if ((Array.isArray(action.materialIds) && action.materialIds.length) || (Array.isArray(action.targetIds) && action.targetIds.length)) throw new Error('调试技能不需要目标或材料');
-          ask(battle, { eventId: 'debug-' + battle.nextId++, playerId, kind: 'debug-card', text: '从牌堆或弃牌堆选择一张牌加入手牌', cardIds: [...battle.deck, ...battle.discard].map(card => card.id), canPass: true }, { kind: 'debug-card', playerId });
+          ask(battle, { eventId: 'debug-' + battle.nextId++, playerId, kind: 'debug-card', text: '从牌堆或弃牌堆选择一张或多张牌加入手牌', cardIds: [...battle.deck, ...battle.discard].map(card => card.id), canPass: true }, { kind: 'debug-card', playerId });
         } else playSkill(battle, registry, actor, action);
         break;
       case 'discard-card':

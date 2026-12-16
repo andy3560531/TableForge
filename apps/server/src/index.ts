@@ -130,10 +130,14 @@ const io = new Server(http, {
 });
 
 const active = new Map<string, { player: Player; socket: Socket }>();
+let snapshotRevision = 0;
+function currentSnapshot(player: Player) {
+  return { ...rooms.snapshot(player), revision: ++snapshotRevision };
+}
 function publish() {
   for (const { player, socket } of active.values()) {
     try {
-      socket.emit('snapshot', rooms.snapshot(player));
+      socket.emit('snapshot', currentSnapshot(player));
     } catch (error) {
       console.error('生成玩家视图失败', error);
       socket.emit('problem', '游戏插件无法生成当前画面');
@@ -195,6 +199,7 @@ io.on('connection', socket => {
     if (!player || active.get(player.id)?.socket !== socket) throw new Error('请先登录');
     return player;
   }
+  register(socket, 'snapshot:sync', () => currentSnapshot(identity()), false);
   function activate(guest: Guest, credential: string): Session {
     if (!socket.connected) throw new Error('连接已关闭');
     player = { id: guest.id, nickname: guest.nickname };

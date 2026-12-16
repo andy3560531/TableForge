@@ -10,6 +10,9 @@ import { applicableHook, collectHooks, sameSkill, seatOrder, skillsInPlay } from
 import { cardZoneOf, moveCard, moveCardWithLoss, seatOf, shuffle, usableHandCards } from './zones.ts';
 import { departJudgmentPresentation, endJudgmentPresentation, pendingJudgmentStage, revealJudgmentPresentation, startJudgmentPresentation } from './judgment-presentation.ts';
 import { pendingCardPresentation, startCardPresentation } from './card-presentation.ts';
+import { pendingTurnStart } from './turn-presentation.ts';
+import { pendingDiscardPresentation } from './discard-presentation.ts';
+import { endAllClashes, endClash, releaseClashResponse } from './clash-presentation.ts';
 import { judgmentRank, judgmentSuit } from '../cards/judgment-text.ts';
 import { skillVoice } from './skill-voice.ts';
 
@@ -310,6 +313,10 @@ function settleChoice(battle: Battle, registry: Registry, frame: Extract<Frame, 
     ], eventId);
   } else if (resume.kind === 'discard') {
     const cards = selection.kind === 'cards' ? selection.cardIds : selected ? [selected] : [];
+    if (battle.turnStartWaitEnabled && cards.length) {
+      const hand = seatOf(battle, resume.targetId).hand;
+      battle.discardPresentation = { id: choice.id, playerId: resume.targetId, stage: 'enter', cards: cards.map(id => ({ ...hand.find(card => card.id === id)! })) };
+    }
     enqueueEvents(battle, [
       ...cards.map(cardId => ({ type: 'move' as const, cardId, to: { kind: 'discard' as const }, reason: 'discard' as const })),
       { type: 'discard-excess', targetId: resume.targetId },
@@ -391,9 +398,11 @@ function settleChoice(battle: Battle, registry: Registry, frame: Extract<Frame, 
         : resume.destination === 'discard' ? { reason: 'discard' as const } : choice.kind === 'shared-card' ? { reason: 'shared-gain' as const } : {}),
     }], eventId);
   } else if (resume.kind === 'debug-card') {
-    if (selected) {
-      if (!battle.debugMode || ![...battle.deck, ...battle.discard].some(card => card.id === selected)) throw new Error('所选牌已失效');
-      enqueueEvents(battle, [{ type: 'move', cardId: selected, to: { kind: 'hand', playerId: resume.playerId } }], eventId);
+    const cardIds = selection.kind === 'cards' ? selection.cardIds : selected ? [selected] : [];
+    if (cardIds.length) {
+      const available = new Set([...battle.deck, ...battle.discard].map(card => card.id));
+      if (!battle.debugMode || cardIds.some(id => !available.has(id))) throw new Error('所选牌已失效');
+      enqueueEvents(battle, cardIds.map(cardId => ({ type: 'move' as const, cardId, to: { kind: 'hand' as const, playerId: resume.playerId } })), eventId);
     }
   } else if (resume.kind === 'force-target') {
     const targetId = selected && resume.players[selected];
@@ -483,6 +492,11 @@ export function answer(battle: Battle, playerId: string, choiceId: unknown, sele
   if (!frame || frame.choice.id !== choiceId) throw new Error('选择已变化，请重试');
   const { choice } = frame;
   if (choice.playerId !== playerId) throw new Error('等待被攻击者或当前玩家完成选择');
+  if (choice.kind === 'debug-card' && (selection.kind === 'card' || selection.kind === 'cards')) {
+    const available = new Set([...battle.deck, ...battle.discard].map(card => card.id));
+    const cardIds = selection.kind === 'card' ? [selection.cardId] : selection.cardIds;
+    if (!battle.debugMode || cardIds.some(id => !available.has(id))) throw new Error('所选牌已失效');
+  }
   const valid = selection.kind === 'card-target' ? choice.kind === 'select-card-target' &&
     choice.cardIds.includes(selection.cardId) && !!choice.cardTargets?.[selection.cardId]?.includes(selection.playerId)
     : selection.kind === 'distribution' ? choice.kind === 'distribute-private' && frame.resume.kind === 'distribute-private' &&
@@ -498,7 +512,8 @@ export function answer(battle: Battle, playerId: string, choiceId: unknown, sele
     : selection.kind === 'conversion' ? !!choice.conversions?.some(option => option.skillId === selection.skillId &&
     option.materialCount === selection.materialIds.length && new Set(selection.materialIds).size === selection.materialIds.length &&
     selection.materialIds.every(id => option.materialIds.includes(id)))
-    : selection.kind === 'cards' ? choice.kind === 'discard' && selection.cardIds.length === (choice.count ?? 1) && new Set(selection.cardIds).size === selection.cardIds.length && selection.cardIds.every(id => choice.cardIds.includes(id))
+    : selection.kind === 'cards' ? (choice.kind === 'discard' && selection.cardIds.length === (choice.count ?? 1) ||
+        choice.kind === 'debug-card' && selection.cardIds.length > 0) && new Set(selection.cardIds).size === selection.cardIds.length && selection.cardIds.every(id => choice.cardIds.includes(id))
     : selection.kind === 'players' ? choice.kind === 'select-players' && selection.playerIds.length >= (choice.min ?? 1) && selection.playerIds.length <= (choice.max ?? 1) && new Set(selection.playerIds).size === selection.playerIds.length && selection.playerIds.every(id => choice.playerIds?.includes(id))
     : selection.kind === 'pass' ? choice.canPass
     : selection.kind === 'accept' ? choice.kind === 'trigger'
@@ -510,6 +525,7 @@ export function answer(battle: Battle, playerId: string, choiceId: unknown, sele
 function finishBattle(battle: Battle, result: Result, eventId: string) {
   battle.result = result;
   clearMaterials(battle, battle.processing.map(card => card.id), eventId);
+  endAllClashes(battle);
   for (const pile of Object.values(battle.privatePiles ?? {})) for (const card of [...pile.cards]) moveCard(battle, card.id, { kind: 'discard' });
   delete battle.privatePiles;
   const presentation = battle.judgmentPresentation;
@@ -552,6 +568,7 @@ function advanceTurn(battle: Battle, mode: ModeDefinition) {
   }
   logPlayers(battle, [{ playerId: player.id }, ' 开始回合。']);
   battle.frames.push({ kind: 'turn', nextPhase: -1 });
+  if (battle.turnStartWaitEnabled) battle.turnStartPending = true;
 }
 
 function stepEvent(battle: Battle, mode: ModeDefinition, registry: Registry, frame: EventFrame) {
@@ -566,7 +583,8 @@ function stepEvent(battle: Battle, mode: ModeDefinition, registry: Registry, fra
         const delayed = entry?.card;
         const logical = delayed && entry?.definitionId ? { ...delayed, definition: entry.definitionId } : delayed;
         if (delayed) logPlayers(battle, [{ playerId: target.id }, ` 正在进行${describeCard(delayed, registry, entry?.definitionId ? registry.cards.get(entry.definitionId)?.label : undefined)}判定。`]);
-        if (!event.delayedCardId || delayed) startJudgmentPresentation(battle, frame.id, target.id, logical);
+        const sourceName = (logical && registry.cards.get(logical.definition)?.label) ?? registry.skills.get(event.ruleId)?.label ?? registry.cards.get(event.ruleId)?.label;
+        if (!event.delayedCardId || delayed) startJudgmentPresentation(battle, frame.id, target.id, logical, sourceName);
       }
       if (frame.event.type === 'phase' && frame.event.skipped) {
         frame.step = 'after';
@@ -618,7 +636,10 @@ function stepEvent(battle: Battle, mode: ModeDefinition, registry: Registry, fra
         if (current.delayed) departJudgmentPresentation(battle, frame.id, [{ cardId: current.delayed.id, to: cardZoneOf(battle, current.delayed.id) }]);
         else endJudgmentPresentation(battle);
       }
-      if (event.type === 'use-card') clearMaterials(battle, [...event.card.materialIds, ...(frame.sharedCardIds ?? [])], frame.id);
+      if (event.type === 'use-card') {
+        clearMaterials(battle, [...event.card.materialIds, ...(frame.sharedCardIds ?? [])], frame.id);
+        endClash(battle, frame.id);
+      }
       if (event.type === 'use-skill') clearMaterials(battle, event.materialIds, frame.id);
       if (event.type === 'respond' && (!['assist-result', 'judgment-replacement'].includes(event.continuation.kind) || frame.cancelled)) clearMaterials(battle, event.materialIds ?? (event.cardId ? [event.cardId] : []), frame.id);
       record(battle, { type: frame.cancelled ? event.type + '-cancelled' : event.type, eventId: frame.id, parentId: frame.parentId,
@@ -701,7 +722,7 @@ function stepEvent(battle: Battle, mode: ModeDefinition, registry: Registry, fra
 
 export function drain(battle: Battle, mode: ModeDefinition, registry: Registry) {
   for (let work = 0; work < 10_000; work++) {
-    if (pendingCardPresentation(battle) || pendingJudgmentStage(battle)) return;
+    if (pendingCardPresentation(battle) || pendingJudgmentStage(battle) || pendingTurnStart(battle) || pendingDiscardPresentation(battle)) return;
     const frame = battle.frames.at(-1);
     if (battle.result) {
       if (battle.pendingResultAnnouncement && !battle.judgmentPresentation) {
@@ -867,6 +888,7 @@ export function drain(battle: Battle, mode: ModeDefinition, registry: Registry) 
       case 'counter': {
         if (!frame.order.length || frame.passes >= frame.order.length) {
           battle.frames.pop();
+          releaseClashResponse(battle, frame.lastResponseId);
           const targetEvent = parentEvent(battle, frame.eventId);
           if (targetEvent && frame.negated) {
             targetEvent.cancelled = true;

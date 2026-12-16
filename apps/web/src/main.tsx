@@ -9,6 +9,8 @@ import { Maintenance } from './Maintenance.tsx';
 import { PluginRoom } from './PluginRoom.tsx';
 import { LoadingScreen } from './LoadingScreen.tsx';
 import { Lobby, LobbyHeader } from './Lobby.tsx';
+import { createSessionRecovery, createWakeMonitor } from './session-recovery.ts';
+import type { RecoveryState } from './session-recovery.ts';
 
 const socket = io({ autoConnect: false });
 const sessionKey = 'tableforge.session';
@@ -89,6 +91,23 @@ function App() {
   const [gameId, setGameId] = useState('');
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(() => !!localStorage.getItem(sessionKey));
+  const [recovery, setRecovery] = useState<RecoveryState>(() => ({ status: document.hidden ? 'hidden' : 'syncing', generation: 0 }));
+  const recoveryController = useRef<ReturnType<typeof createSessionRecovery<Snapshot>> | null>(null);
+  if (!recoveryController.current) recoveryController.current = createSessionRecovery<Snapshot>({
+    visible: !document.hidden,
+    async fetchSnapshot() {
+      const connectionId = socket.id;
+      const reply = await request<Snapshot>('snapshot:sync', null);
+      if (!reply.ok) throw new Error(reply.error);
+      if (!connectionId || socket.id !== connectionId) throw new Error('连接已变化');
+      return reply.data;
+    },
+    applySnapshot(next) {
+      setSnapshot(next);
+      if (next.notice) setMessage(next.notice);
+    },
+    onState: setRecovery,
+  });
   const authPending = useRef<string | undefined>(undefined);
   const currentToken = useRef(localStorage.getItem(sessionKey));
   const authenticate = useRef(async (payload: Record<string, unknown>) => {
@@ -113,6 +132,7 @@ function App() {
       localStorage.setItem(sessionKey, result.data.token);
       setSession(result.data);
       setSignedIn(true);
+      recoveryController.current!.authenticated();
     } catch (error) {
       if (socket.id === connectionId) {
         if (payload.kind === 'resume') setRestoring(false);
@@ -131,12 +151,15 @@ function App() {
       setConnected(true);
       if (currentToken.current) void authenticate.current({ kind: 'resume', token: currentToken.current });
     }
-    function disconnect() { setConnected(false); setSignedIn(false); }
+    function disconnect() { recoveryController.current!.disconnected(); setConnected(false); setSignedIn(false); }
     function update(next: Snapshot) {
-      setSnapshot(next);
+      wake.check();
+      recoveryController.current!.setVisible(!document.hidden);
       if (next.notice) setMessage(next.notice);
+      recoveryController.current!.receive(next);
     }
     function superseded() {
+      recoveryController.current!.disconnected();
       currentToken.current = null;
       setRestoring(false);
       setSignedIn(false);
@@ -146,8 +169,32 @@ function App() {
     }
     socket.on('connect', connect).on('disconnect', disconnect).on('snapshot', update)
       .on('superseded', superseded).on('problem', setMessage);
+    const wake = createWakeMonitor({ now: Date.now, visible: () => !document.hidden,
+      refresh: () => recoveryController.current!.refresh() });
+    const visibility = () => { wake.reset(); recoveryController.current!.setVisible(!document.hidden); };
+    const pagehide = () => { wake.reset(); recoveryController.current!.setVisible(false); };
+    const pageshow = (event: PageTransitionEvent) => {
+      wake.reset();
+      const changed = recoveryController.current!.setVisible(!document.hidden);
+      if (event.persisted && !document.hidden && !changed) recoveryController.current!.refresh();
+    };
+    const focus = () => wake.check();
+    const online = () => { if (!document.hidden && socket.connected) recoveryController.current!.refresh(); };
+    const watchdog = setInterval(() => wake.check(), 1000);
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('pagehide', pagehide);
+    window.addEventListener('pageshow', pageshow);
+    window.addEventListener('focus', focus);
+    window.addEventListener('online', online);
     socket.connect();
     return () => {
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('pagehide', pagehide);
+      window.removeEventListener('pageshow', pageshow);
+      window.removeEventListener('focus', focus);
+      window.removeEventListener('online', online);
+      clearInterval(watchdog);
+      recoveryController.current!.disconnected();
       socket.off('connect', connect).off('disconnect', disconnect).off('snapshot', update)
         .off('superseded', superseded).off('problem', setMessage).disconnect();
     };
@@ -161,7 +208,7 @@ function App() {
   }, [restoring, session, snapshot]);
 
   const send: Send = async (event, payload = null) => {
-    if (!socket.connected || !signedIn) return false;
+    if (!socket.connected || !signedIn || !recoveryController.current!.isReady()) return false;
     setMessage('');
     try {
       const response = await request(event, payload);
@@ -186,10 +233,11 @@ function App() {
   const waiting = room?.phase === 'waiting';
   const canStart = !!room && !!mode && room.count >= mode.minPlayers && room.members.every(item => item.ready && item.online);
   if (restoring && (!session || !snapshot)) return <LoadingScreen message="正在恢复游戏连接…"/>;
+  if (session && recovery.status !== 'ready') return <LoadingScreen message={connected ? '正在同步游戏状态…' : '正在重新连接…'}/>;
   const maintenanceLogin = (password: string) => request<string>('maintenance:auth', password);
   const maintenanceLogout = () => { if (socket.connected) void request('maintenance:logout', null).catch(() => {}); };
   if (room && roomGame?.roomUi === 'plugin' && snapshot) {
-    return <main className={room.phase === 'waiting' ? 'plugin-waiting-shell' : 'plugin-table-shell'}>{room.phase === 'waiting' && session && <LobbyHeader session={session} connected={connected} games={snapshot.games} maintenanceLogin={maintenanceLogin} maintenanceLogout={maintenanceLogout}/>}<PluginRoom key={room.id} room={room} game={roomGame} player={snapshot.me}
+    return <main className={room.phase === 'waiting' ? 'plugin-waiting-shell' : 'plugin-table-shell'}>{room.phase === 'waiting' && session && <LobbyHeader session={session} connected={connected} games={snapshot.games} maintenanceLogin={maintenanceLogin} maintenanceLogout={maintenanceLogout}/>}<PluginRoom key={`${room.id}:${recovery.generation}`} room={room} game={roomGame} player={snapshot.me}
       connected={signedIn} message={message}
       asset={filename => assetUrl(roomGame, filename)} controls={{
         configure: settings => { void send('room:configure', settings); },
@@ -246,7 +294,7 @@ function App() {
           </div>
           {host && roomGame && <details><summary>修改房间设置</summary><RoomForm key={`${room.id}:${room.modeId}:${room.name}:${room.locked}`} game={roomGame} room={room} onSave={payload => void send('room:configure', payload)}/></details>}
         </> : <>
-          {roomGame && <Table key={room.matchId} game={roomGame} room={room} send={send}/>}
+          {roomGame && <Table key={`${room.matchId}:${recovery.generation}`} game={roomGame} room={room} send={send}/>}
           {host && <button className="secondary" disabled={room.phase === 'paused'} onClick={() => void send('match:finish')}>结束本局</button>}
         </>}
       </section> : <div className="layout">

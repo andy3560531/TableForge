@@ -12,6 +12,7 @@ import type { CardLoss } from '../model.ts';
 import { skillVoice } from './skill-voice.ts';
 import { revealJudgmentPresentation } from './judgment-presentation.ts';
 import { startCardPresentation } from './card-presentation.ts';
+import { enterClash } from './clash-presentation.ts';
 
 function withCardOrigin(effects: readonly Effect[], materialIds: readonly string[], directHit = false, originCard?: CardOrigin): Effect[] {
   return effects.map(effect => {
@@ -38,31 +39,33 @@ function recordPlayPhaseCard(battle: Battle, playerId: string, definitionId: str
   if (battle.phase === 'play' && battle.activeId === playerId) battle.usage[`phase-card:${playerId}:${definitionId}`] = 1;
 }
 
-function cardFlight(battle: Battle, registry: Registry, playerId: string, definitionId: string, materialIds: readonly string[], eventId: string, skillId?: string, nature?: DamageNature) {
+function cardFlight(battle: Battle, registry: Registry, playerId: string, definitionId: string, materialIds: readonly string[], frame: EventFrame, nature?: DamageNature) {
   const definition = getCard(definitionId, registry.cards);
   for (const id of materialIds) {
     if (battle.processing.some(card => card.id === id)) (battle.processingCardPlayers ??= {})[id] = playerId;
   }
   const flights = battle.cardFlights ??= [];
-  if (skillId === 'standard-zhangba' && materialIds.length > 1) {
+  const created: typeof flights = [];
+  if (materialIds.length > 1) {
     const materials = materialIds.flatMap(id => { const card = findPublicCard(battle, [id]); return card ? [card] : []; });
     for (const [index, card] of materials.entries()) {
       const original = getCard(card.definition, registry.cards);
-      flights.push({ seq: battle.cardFlightSeq = (battle.cardFlightSeq ?? 0) + 1, playerId,
+      created.push({ seq: battle.cardFlightSeq = (battle.cardFlightSeq ?? 0) + 1, playerId,
         materialGroup: { index, count: materials.length },
         card: { id: card.id, label: cardDisplayLabel(original.id, original.label, card.nature), definitionId: original.id, description: original.description, category: original.category,
           ...(original.displayType ? { displayType: original.displayType } : {}), ...(card.nature ? { nature: card.nature } : {}),
           ...(card.suit ? { suit: card.suit } : {}), ...(card.rank !== undefined ? { rank: card.rank } : {}) } });
     }
-    if (flights.length > 64) flights.splice(0, flights.length - 64);
-    return;
+  } else {
+    const material = findPublicCard(battle, materialIds);
+    created.push({ seq: battle.cardFlightSeq = (battle.cardFlightSeq ?? 0) + 1, playerId, card: {
+      id: material?.id ?? frame.id, label: cardDisplayLabel(definitionId, definition.label, nature), definitionId, description: definition.description, category: definition.category,
+      ...(definition.displayType ? { displayType: definition.displayType } : {}), ...(nature ? { nature } : {}),
+      ...(materialIds.length === 1 && material?.suit ? { suit: material.suit } : {}), ...(materialIds.length === 1 && material?.rank !== undefined ? { rank: material.rank } : {}),
+    } });
   }
-  const material = findPublicCard(battle, materialIds);
-  flights.push({ seq: battle.cardFlightSeq = (battle.cardFlightSeq ?? 0) + 1, playerId, card: {
-    id: material?.id ?? eventId, label: cardDisplayLabel(definitionId, definition.label, nature), definitionId, description: definition.description, category: definition.category,
-    ...(definition.displayType ? { displayType: definition.displayType } : {}), ...(nature ? { nature } : {}),
-    ...(materialIds.length === 1 && material?.suit ? { suit: material.suit } : {}), ...(materialIds.length === 1 && material?.rank !== undefined ? { rank: material.rank } : {}),
-  } });
+  const groupId = enterClash(battle, frame, definition, created.map(flight => flight.card));
+  for (const flight of created) flights.push(groupId ? { ...flight, clashGroupId: groupId } : flight);
   if (flights.length > 64) flights.splice(0, flights.length - 64);
 }
 
@@ -241,7 +244,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       parts.push('。');
       logPlayers(battle, parts);
       cardVoice(battle, registry, source.id, event.card.definitionId, event.card.nature);
-      cardFlight(battle, registry, source.id, event.card.definitionId, event.card.materialIds, id, event.card.skillId, event.card.nature);
+      cardFlight(battle, registry, source.id, event.card.definitionId, event.card.materialIds, frame, event.card.nature);
       if (!event.ignoreUsage && event.card.definitionId === 'standard-sha' && battle.phase === 'play' && battle.activeId === source.id) {
         if (battle.shaUseTurn !== battle.turn) { battle.shaUseTurn = battle.turn; battle.shaUseCount = 0; }
         battle.shaUseCount = (battle.shaUseCount ?? 0) + 1;
@@ -435,7 +438,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       } else if (!event.assisted) logPlayers(battle, [{ playerId: event.playerId }, ` 打出${responseName}。`]);
       if (!event.assisted) {
         cardVoice(battle, registry, event.playerId, event.definitionId, nature);
-        cardFlight(battle, registry, event.playerId, event.definitionId, materialIds, id, event.skillId, nature);
+        cardFlight(battle, registry, event.playerId, event.definitionId, materialIds, frame, nature);
         // 改判牌已有独立的判定展示阶段，避免重复等待和播放。
         if (event.continuation.kind !== 'judgment-replacement') startCardPresentation(battle, id, 'respond');
       }

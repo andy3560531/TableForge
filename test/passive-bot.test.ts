@@ -12,6 +12,8 @@ import { registry } from '../plugins/three-kingdoms-duel/registry.ts';
 test('the full game log and server timestamps remain available to players', () => {
   let state = rules.create([{ id: 'a', nickname: 'a' }, { id: 'b', nickname: 'b' }], 'duel', rules.configureRoom!('duel'));
   for (let i = 0; i < 12; i++) {
+    const pending = rules.nextAutomatic!(state);
+    if (pending) rules.advanceAutomatic!(state, pending.key);
     const view = rules.view(state, 'a') as unknown as BattleView;
     state = rules.apply(state, view.activeId, { type: 'end-turn', turn: view.turn }).state;
   }
@@ -75,6 +77,8 @@ test('passive bots select heroes, end turns and discard down to the limit', () =
   let state = rules.create(players, 'identity', rules.configureRoom!('identity'));
   let reachedTurn = 0;
   for (let step = 0; step < 100; step++) {
+    const pending = rules.nextAutomatic!(state);
+    if (pending) { rules.advanceAutomatic!(state, pending.key); continue; }
     let moved = false;
     for (const player of players) {
       const visible = rules.view(state, player.id);

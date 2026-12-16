@@ -18,6 +18,8 @@ import { activeAction } from './bot/active.ts';
 import { choiceContext } from './bot/choice-context.ts';
 import { CARD_PRESENTATION_MS } from './presentation-settings.ts';
 import { waitingView } from './waiting-view.ts';
+import { advanceTurnStart, pendingTurnStart } from './engine/turn-presentation.ts';
+import { advanceDiscardPresentation, pendingDiscardPresentation } from './engine/discard-presentation.ts';
 
 function timestampLogs(battle: Battle) {
   const times = battle.logTimes ??= [];
@@ -31,7 +33,7 @@ const rules: GameRules = {
   botAction: activeAction,
   botTiming(state, playerId) {
     const battle = state as unknown as Battle;
-    if (battle.result || pendingCardPresentation(battle) || pendingJudgmentStage(battle)) return null;
+    if (battle.result || pendingCardPresentation(battle) || pendingJudgmentStage(battle) || pendingTurnStart(battle) || pendingDiscardPresentation(battle)) return null;
     if (battle.heroSelection) return battle.heroSelection.pendingIds[0] === playerId ? { key: 'hero:' + playerId, delayMs: 100 } : null;
     const choice = waitingChoice(battle)?.choice;
     const delayMs = battle.cardPresentationMs ?? CARD_PRESENTATION_MS;
@@ -42,7 +44,7 @@ const rules: GameRules = {
   configureRoom: (modeId, options) => validatePackOptions(getMode(modeId), registry, options),
   create(players, modeId, options) {
     const mode = getMode(modeId);
-    const battle = createBattle(mode, registry, players, validatePackOptions(mode, registry, options), undefined, true, false);
+    const battle = createBattle(mode, registry, players, validatePackOptions(mode, registry, options), undefined, true, false, true);
     timestampLogs(battle);
     return battle as unknown as Json;
   },
@@ -54,12 +56,14 @@ const rules: GameRules = {
   },
   nextAutomatic(state) {
     const battle = state as unknown as Battle;
-    return pendingCardPresentation(battle) ?? pendingJudgmentStage(battle);
+    return pendingCardPresentation(battle) ?? pendingJudgmentStage(battle) ?? pendingDiscardPresentation(battle) ?? pendingTurnStart(battle);
   },
   advanceAutomatic(state, key) {
     const battle = state as unknown as Battle;
     if (pendingCardPresentation(battle)) advanceCardPresentation(battle, key);
-    else advanceJudgmentStage(battle, key);
+    else if (pendingJudgmentStage(battle)) advanceJudgmentStage(battle, key);
+    else if (pendingDiscardPresentation(battle)) advanceDiscardPresentation(battle, key);
+    else advanceTurnStart(battle, key);
     drain(battle, getMode(battle.modeId), registry);
     timestampLogs(battle);
     return { state, finished: battle.result !== null && !battle.judgmentPresentation && !battle.cardPresentation };
@@ -118,6 +122,8 @@ const rules: GameRules = {
       }
     }
     const result: BattleView = {
+      discardPresentation: battle.discardPresentation ? { ...battle.discardPresentation, cards: battle.discardPresentation.cards.map(publicCard) } : null,
+      turnStartPending: !!pendingTurnStart(battle),
       heroSelection: battle.heroSelection ? {
         playerId: battle.heroSelection.pendingIds[0],
         options: battle.heroSelection.pendingIds[0] === playerId ? heroOptions(battle, registry).map(hero => ({ id: hero.id, label: hero.label, ...(hero.releaseYear !== undefined ? { releaseYear: hero.releaseYear } : {}) })) : [],
@@ -132,6 +138,7 @@ const rules: GameRules = {
       judgmentPresentation: battle.judgmentPresentation ? {
         eventId: battle.judgmentPresentation.eventId,
         playerId: battle.judgmentPresentation.playerId,
+        ...(battle.judgmentPresentation.sourceName ? { sourceName: battle.judgmentPresentation.sourceName } : {}),
         stage: battle.judgmentPresentation.stage,
         ...(battle.judgmentPresentation.replacedBy ? { replacedBy: battle.judgmentPresentation.replacedBy } : {}),
         ...(battle.judgmentPresentation.resultText ? { resultText: battle.judgmentPresentation.resultText } : {}),
@@ -140,10 +147,12 @@ const rules: GameRules = {
         ...(battle.judgmentPresentation.revealed ? { revealed: publicCard(battle.judgmentPresentation.revealed) } : {}),
       } : null,
       cardPresentation: battle.cardPresentation ?? null,
+      clash: battle.clash ? { events: battle.clash.events, active: battle.clash.contexts[battle.clash.order.at(-1) ?? ''] ?? null } : undefined,
       cardVoices: battle.cardVoices ?? [],
       cardFlights: battle.cardFlights ?? [],
-      discardFlights: (battle.discardFlights ?? []).map(flight => ({ seq: flight.seq, card: publicCard(flight.card) })),
+      discardFlights: (battle.discardFlights ?? []).map(flight => ({ seq: flight.seq, card: publicCard(flight.card), ...(flight.clashGroupId ? { clashGroupId: flight.clashGroupId } : {}) })),
       zoneFlights: (battle.zoneFlights ?? []).map(flight => ({ seq: flight.seq, from: flight.from, to: flight.to,
+        ...(flight.clashGroupId ? { clashGroupId: flight.clashGroupId } : {}),
         ...((flight.from.kind === 'processing' || flight.from.kind === 'equipment' || flight.from.kind === 'judgment' ||
           ((flight.from.kind === 'hand' || flight.from.kind === 'private') && flight.from.playerId === playerId) ||
           (flight.to.kind === 'hand' && flight.to.playerId === playerId)) ? { card: flight.to.kind === 'judgment' ? judgmentCard(flight.card, flight.to.definitionId) : publicCard(flight.card) } : {}),
@@ -155,6 +164,7 @@ const rules: GameRules = {
       logCatalog: { cards: [...new Set([...registry.cards.values()].map(card => card.label))], skills: [...new Set([...registry.skills.values()].map(skill => skill.label))] },
       processingCards: battle.processing.filter(card => !sharedIds.has(card.id)).map(card => ({
         ...publicCard(card), ...(battle.processingCardPlayers?.[card.id] ? { playedBy: battle.processingCardPlayers[card.id] } : {}),
+        ...(battle.clash?.cardGroups[card.id] ? { clashGroupId: battle.clash.cardGroups[card.id] } : {}),
         ...(groupUseIds.has(card.id) ? { groupUse: true } : {}),
       })),
       ...(ownChoice?.kind === 'zone-card' && (resume?.kind === 'zone-card' || resume?.kind === 'suit-card') ? {
@@ -205,15 +215,17 @@ const rules: GameRules = {
           : `等待 ${battle.seats.find(seat => seat.id === battle.heroSelection!.pendingIds[0])?.nickname ?? '玩家'} 选择武将`,
         own: battle.heroSelection.pendingIds[0] === playerId,
         ...(battle.seats.some(seat => seat.id === battle.heroSelection!.pendingIds[0]) ? { playerId: battle.heroSelection.pendingIds[0] } : {}),
-      } : judgmentPending ? { title: '正在展示判定', own: false }
+      } : pendingDiscardPresentation(battle) ? { title: '正在展示弃牌', own: false }
+      : pendingTurnStart(battle) ? { title: '回合即将开始', own: false }
+      : judgmentPending ? { title: '正在展示判定', own: false }
         : cardPending ? { title: '正在展示卡牌', own: false } : waitingView(waiting, playerId, battle.seats, playPlayerId),
       seats: battle.seats.map(seat => ({
         id: seat.id, nickname: seat.nickname, hero: registry.heroes.get(seat.heroId)!.label, heroId: seat.heroId,
         ...(registry.heroes.get(seat.heroId)!.releaseYear !== undefined ? { heroReleaseYear: registry.heroes.get(seat.heroId)!.releaseYear } : {}),
         identity: (mode.identityVisible?.(seat, playerId, battle) ?? true) ? seat.identity : '未知',
-        hp: seat.hp, maxHp: seat.maxHp, eliminated: seat.eliminated, linked: seat.linked === true, handCount: seat.hand.length,
+        hp: seat.hp, maxHp: seat.maxHp, eliminated: seat.eliminated, linked: seat.linked === true, handCount: seat.hand.length - (battle.discardPresentation?.playerId === seat.id ? battle.discardPresentation.cards.length : 0),
         ...(seat.equipment.treasure ? { treasureCount: Math.max(0, usableHandCards(battle, seat).length - seat.hand.length) } : {}),
-        hand: seat.id === playerId ? usableHandCards(battle, seat).map(card => {
+        hand: seat.id === playerId ? usableHandCards(battle, seat).filter(card => !battle.discardPresentation?.cards.some(item => item.id === card.id)).map(card => {
           const definition = getCard(card.definition, registry.cards);
           const options = canPlay ? cardOptions(battle, registry, seat, definition, card.id) : null;
           const entry = cardPool.entries.find(entry => entry.id === card.poolEntryId);

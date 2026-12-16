@@ -77,7 +77,7 @@ test('可选多目标的锦囊在实际选择多个角色时也固定原牌', ()
   assert.equal(view.processingCards?.find(item => item.id === card.id)?.groupUse, true);
 });
 
-test('群体牌的固定布局覆盖连续响应，并保留每张牌的独立节点', () => {
+test('群体牌及连续响应分别位于固定的主槽位和从槽位', () => {
   const s = setup('standard-nanman');
   const dom = new JSDOM('<main></main><div id="layer"></div>', { url: 'http://localhost/' });
   const win = dom.window;
@@ -95,10 +95,11 @@ test('群体牌的固定布局覆盖连续响应，并保留每张牌的独立�
     const renderer = createBattleTable({ get: () => ({ bgm: 50, effects: 50 }), set: () => {} }, win.document.querySelector<HTMLElement>('#layer')!);
     const render = (ids: string[]) => {
       const table = renderer.render(props, s.view()); win.document.querySelector('main')!.replaceChildren(table);
-      const row = table.querySelector<HTMLElement>('.duel-center > .duel-revealed.group-use');
-      assert.ok(row);
-      assert.deepEqual([...row.querySelectorAll<HTMLElement>('.duel-table-card')].map(card => card.dataset.cardId), ids);
-      assert.equal(row.classList.contains('many'), false);
+      const main = table.querySelector<HTMLElement>('.duel-center [data-clash-slot="main"]');
+      const secondary = table.querySelector<HTMLElement>('.duel-center [data-clash-slot="secondary"]');
+      assert.ok(main); assert.ok(secondary);
+      assert.deepEqual([...main.querySelectorAll<HTMLElement>('.duel-table-card')].map(card => card.dataset.cardId), ids.slice(0, 1));
+      assert.deepEqual([...secondary.querySelectorAll<HTMLElement>('.duel-table-card')].map(card => card.dataset.cardId), ids.slice(1));
     };
     s.action('a', { type: 'play-card', cardId: s.useCard.id, targetIds: ['b', 'c', 'd'] });
     render([s.useCard.id]);

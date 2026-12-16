@@ -16,6 +16,7 @@ export type PublicCard = { id: string; label: string; definitionId: string; desc
 /** 判定演示只保存公开的延时锦囊及已翻开的判定牌。 */
 export type JudgmentPresentation = {
   eventId: string; playerId: string; delayed?: Card;
+  sourceName?: string;
   stage: 'enter' | 'waiting' | 'reveal' | 'resolving' | 'depart';
   revealed?: Card;
   replacedBy?: string;
@@ -24,10 +25,20 @@ export type JudgmentPresentation = {
 };
 export type JudgmentPresentationView = Omit<JudgmentPresentation, 'delayed' | 'revealed'> & { delayed?: PublicCard; revealed?: PublicCard };
 
-export type CardFlight = { seq: number; playerId: string; card: PublicCard; materialGroup?: { index: number; count: number } };
+export type ClashSlot = 'main' | 'secondary';
+/** 同一张逻辑牌对应的一组公开实体牌；无实体牌时只用于视觉展示。 */
+export type ClashGroup = { id: string; contextId: string; slot: ClashSlot; playerId: string; cards: PublicCard[]; materialIds: string[]; multiTarget: boolean; responseKind?: string };
+export type ClashEvent =
+  | { seq: number; kind: 'enter'; group: ClashGroup }
+  | { seq: number; kind: 'move'; contextId: string; groupId: string; cardId: string; to: CardZone }
+  | { seq: number; kind: 'release'; contextId: string; groupId: string }
+  | { seq: number; kind: 'end'; contextId: string };
+export type ClashContext = { main: ClashGroup; secondary?: ClashGroup; destinations: Record<string, CardZone> };
+export type ClashJournal = { seq: number; events: ClashEvent[]; contexts: Record<string, ClashContext>; order: string[]; cardGroups: Record<string, string>; eventContexts: Record<string, string> };
+export type CardFlight = { seq: number; playerId: string; card: PublicCard; materialGroup?: { index: number; count: number }; clashGroupId?: string };
 export type CardPresentation = { eventId: string; kind: 'use' | 'respond' | 'reveal' };
-export type DiscardFlight = { seq: number; card: Card };
-export type ZoneFlight = { seq: number; card: Card; from: CardZone; to: CardZone };
+export type DiscardFlight = { seq: number; card: Card; clashGroupId?: string };
+export type ZoneFlight = { seq: number; card: Card; from: CardZone; to: CardZone; clashGroupId?: string };
 export type Seat = Player & {
   heroId: string;
   identity: string;
@@ -453,8 +464,12 @@ export type Battle = {
   judgmentPresentation?: JudgmentPresentation | null;
   judgmentPresentationStack?: JudgmentPresentation[];
   cardPresentationEnabled?: boolean;
+  turnStartWaitEnabled?: boolean;
+  turnStartPending?: boolean;
+  discardPresentation?: { id: string; playerId: string; stage: 'enter' | 'hold' | 'depart'; cards: Card[] } | null;
   cardPresentationMs?: number;
   cardPresentation?: CardPresentation | null;
+  clash?: ClashJournal;
   cardFlights?: CardFlight[];
   cardFlightSeq?: number;
   discardFlights?: DiscardFlight[];
@@ -476,6 +491,8 @@ export type ReadonlySeat = ReadonlyData<Seat>;
 export type ReadonlyEvent = ReadonlyData<RuleEvent>;
 
 export type BattleView = {
+  discardPresentation?: { id: string; playerId: string; stage: 'enter' | 'hold' | 'depart'; cards: PublicCard[] } | null;
+  turnStartPending?: boolean;
   modeId?: string;
   heroSelection?: { playerId: string; options: { id: string; label: string; releaseYear?: number }[] } | null;
   activeId: string; turn: number; phase: Phase; canAttack: boolean; winnerId: string | null; result: Result | null;
@@ -494,14 +511,15 @@ export type BattleView = {
   recoveryEffects?: { seq: number; targetId: string; label: string; amount: number }[];
   judgmentPresentation?: JudgmentPresentationView | null;
   cardPresentation?: CardPresentation | null;
+  clash?: { events: ClashEvent[]; active: ClashContext | null };
   cardFlights?: CardFlight[];
-  discardFlights?: { seq: number; card: PublicCard }[];
-  zoneFlights?: { seq: number; from: CardZone; to: CardZone; card?: PublicCard }[];
+  discardFlights?: { seq: number; card: PublicCard; clashGroupId?: string }[];
+  zoneFlights?: { seq: number; from: CardZone; to: CardZone; card?: PublicCard; clashGroupId?: string }[];
   discardTop?: NonNullable<BattleView['processingCards']>[number] | null;
   discardCards?: NonNullable<BattleView['processingCards']>;
   revealedCards?: { label: string; suit?: string; rank?: number }[];
   revealedHandCard?: { playerId: string; card: PublicCard } | null;
-  processingCards?: (PublicCard & { playedBy?: string; groupUse?: boolean })[];
+  processingCards?: (PublicCard & { playedBy?: string; groupUse?: boolean; clashGroupId?: string })[];
   sharedCards?: { id: string; label: string; definitionId: string; description: string; category: CardDefinition['category']; suit?: string; rank?: number; optionId?: string }[];
   zoneCards?: { optionId: string; zone: 'hand' | 'equipment' | 'judgment'; card?: NonNullable<BattleView['processingCards']>[number] }[];
   debugCards?: { zone: 'deck' | 'discard'; card: NonNullable<BattleView['processingCards']>[number] }[];

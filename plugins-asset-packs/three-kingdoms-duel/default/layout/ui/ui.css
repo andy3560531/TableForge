@@ -5,13 +5,17 @@
 .duel-toolbar button:focus-visible { outline: 2px solid #ffe5a5; outline-offset: 2px; }
 .duel-toolbar button[aria-pressed="true"] { box-shadow: 0 0 0 2px #eac77b; }
 .duel-toolbar button:disabled { opacity: .5; cursor: default; }
-.duel-debug-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.duel-debug-filters { position: sticky; top: -18px; z-index: 5; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; background: #1b2923f5; border-radius: 6px; }
 .duel-debug-filter { min-height: 30px; padding: 5px 12px; border: 1px solid #b59969; border-radius: 4px; color: #f1e1bd; background: #27392fd9; font: .82rem TableForgeUI, sans-serif; cursor: pointer; }
 .duel-debug-filter:not(:disabled):hover { background: #53604a; }
 .duel-debug-filter[aria-pressed="true"] { border-color: #f4d386; background: #d4b77f; color: #302418; box-shadow: 0 0 0 1px #f4d386; }
 .duel-debug-filter:focus-visible { outline: 2px solid #ffe5a5; outline-offset: 2px; }
 .duel-debug-filter:disabled { opacity: .5; cursor: default; }
 .duel-debug-empty { color: #dccba6; font-size: .85rem; }
+.duel-judgment-source { position: absolute; z-index: 5; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 90%; padding: 4px 8px; border-radius: 4px; background: #1b211fd9; color: #ffe7ad; font: 600 .85rem TableForgeUI, sans-serif; text-align: center; white-space: nowrap; pointer-events: none; }
+.duel-debug-picker .duel-zone-cards .duel-table-card[aria-pressed="true"] { transform: translateY(-5px); outline: 3px solid #ffe095; outline-offset: -3px; box-shadow: 0 0 0 2px #f4cf75, 0 5px 12px #0009; }
+.duel-debug-actions { position: sticky; bottom: -18px; z-index: 4; justify-content: flex-end; gap: 8px; padding: 10px 12px; border: 1px solid #b59969aa; border-radius: 6px; background: #1b2923ed; }
+.duel-debug-selected-count { margin-right: auto; color: #f3dfb6; font: .88rem TableForgeUI, sans-serif; }
 
 /* 交锋区牌面下方标注出牌或展示的武将。 */
 .duel-card-actor { display: block; width: max-content; max-width: 100%; padding: 2px 7px; overflow: hidden;

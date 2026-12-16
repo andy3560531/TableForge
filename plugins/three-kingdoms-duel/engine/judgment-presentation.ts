@@ -9,10 +9,10 @@ export function pendingJudgmentStage(battle: Battle) {
   const delayMs = duration[presentation.stage];
   return delayMs !== undefined ? { key: presentation.eventId + ':' + presentation.stage, delayMs } : null;
 }
-export function startJudgmentPresentation(battle: Battle, eventId: string, playerId: string, card?: Card) {
+export function startJudgmentPresentation(battle: Battle, eventId: string, playerId: string, card?: Card, sourceName?: string) {
   if (!battle.judgmentPresentationEnabled || battle.judgmentPresentation?.eventId === eventId) return;
   if (battle.judgmentPresentation) (battle.judgmentPresentationStack ??= []).push(battle.judgmentPresentation);
-  battle.judgmentPresentation = { eventId, playerId, ...(card ? { delayed: { ...card } } : {}), stage: card ? 'enter' : 'waiting' };
+  battle.judgmentPresentation = { eventId, playerId, ...(card ? { delayed: { ...card } } : {}), ...(sourceName ? { sourceName } : {}), stage: card ? 'enter' : 'waiting' };
 }
 export function revealJudgmentPresentation(battle: Battle, eventId: string, card: Card, resultText: string, replacedBy?: string) {
   const current = battle.judgmentPresentation;

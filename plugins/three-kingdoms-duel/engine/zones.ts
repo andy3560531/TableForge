@@ -1,5 +1,6 @@
 import type { Player } from '../../../packages/protocol/index.ts';
 import type { Battle, Card, CardLoss, CardZone, Hero, Seat } from '../model.ts';
+import { moveClashCard } from './clash-presentation.ts';
 
 export function seatOf(battle: Battle, id: string): Seat {
   const seat = battle.seats.find(seat => seat.id === id);
@@ -100,6 +101,7 @@ export function moveCard(battle: Battle, id: string, to: CardZone): Card {
     if (index >= 0) card = seat.judgments.splice(index, 1)[0].card;
   }
   if (!card) throw new Error('牌不在对局中');
+  const clashGroupId = from?.kind === 'processing' && to.kind !== 'processing' ? moveClashCard(battle, id, to) : undefined;
   if (from?.kind === 'processing' && to.kind !== 'processing' && battle.processingCardPlayers) {
     delete battle.processingCardPlayers[id];
     if (!Object.keys(battle.processingCardPlayers).length) delete battle.processingCardPlayers;
@@ -108,12 +110,12 @@ export function moveCard(battle: Battle, id: string, to: CardZone): Card {
       (to.kind === 'hand' && (from.kind === 'deck' || from.kind === 'private' || from.kind === 'equipment' || from.kind === 'judgment' ||
         (from.kind === 'hand' && from.playerId !== to.playerId))))) {
     const flights = battle.zoneFlights ??= [];
-    flights.push({ seq: battle.zoneFlightSeq = (battle.zoneFlightSeq ?? 0) + 1, card: { ...card }, from: { ...from }, to: { ...to } });
+    flights.push({ seq: battle.zoneFlightSeq = (battle.zoneFlightSeq ?? 0) + 1, card: { ...card }, from: { ...from }, to: { ...to }, ...(clashGroupId ? { clashGroupId } : {}) });
     if (flights.length > 64) flights.splice(0, flights.length - 64);
   }
   if (processingCard) {
     const flights = battle.discardFlights ??= [];
-    flights.push({ seq: battle.discardFlightSeq = (battle.discardFlightSeq ?? 0) + 1, card: { ...processingCard } });
+    flights.push({ seq: battle.discardFlightSeq = (battle.discardFlightSeq ?? 0) + 1, card: { ...processingCard }, ...(clashGroupId ? { clashGroupId } : {}) });
     if (flights.length > 64) flights.splice(0, flights.length - 64);
   }
   switch (to.kind) {
