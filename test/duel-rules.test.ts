@@ -199,6 +199,7 @@ test('lethal damage pauses for rescue and successful rescue retains the player',
   pick(battle, mode, rules);
   assert.equal(waitingChoice(battle)?.choice.playerId, a.id);
   pick(battle, mode, rules, rescue.id);
+  assert.deepEqual(battle.targetLines?.at(-1) && [battle.targetLines.at(-1)!.sourceId, battle.targetLines.at(-1)!.targetIds], [a.id, [b.id]]);
   assert.equal(b.hp, 1);
   assert.equal(battle.result, null);
   action(battle, mode, rules, a.id, { type: 'end-turn' });

@@ -80,6 +80,8 @@ test('area tactic requires all targets and resolves each response independently'
   const act = (id: string, action: object) => applyAction(battle, mode, registry, id, { turn: battle.turn, ...action });
   assert.throws(() => act('a', { type: 'play-card', cardId: nanman.id, targetIds: ['b'] }), /目标无效/);
   act('a', { type: 'play-card', cardId: nanman.id, targetIds: ['b', 'c'] });
+  assert.deepEqual(battle.targetLines, [{ seq: 1, sourceId: 'a', targetIds: ['b', 'c'] }]);
+  assert.deepEqual((rules.view(battle as unknown as Json, 'b') as unknown as BattleView).targetLines, battle.targetLines);
   const choice = waitingChoice(battle)!.choice;
   assert.equal(choice.playerId, 'b');
   act('b', { type: 'choose', choiceId: choice.id, selection: 'card', cardId: sha.id });
@@ -131,6 +133,7 @@ test('played and response cards emit public voice events with the acting hero ge
   const sha = take('standard-sha', 'a');
   const shan = take('standard-shan', 'b');
   applyAction(battle, mode, local, 'a', { type: 'play-card', turn: 1, cardId: sha.id, targetId: 'b' });
+  assert.deepEqual(battle.targetLines, [{ seq: 1, sourceId: 'a', targetIds: ['b'] }]);
   const choice = waitingChoice(battle)!.choice;
   applyAction(battle, mode, local, 'b', { type: 'choose', turn: 1, choiceId: choice.id, selection: 'card', cardId: shan.id });
   assert.deepEqual(battle.cardVoices, [
@@ -256,6 +259,7 @@ test('duel alternates sha responses and damages the first player unable to respo
   const choice = waitingChoice(battle)!.choice;
   assert.equal(choice.playerId, 'b');
   applyAction(battle, mode, registry, 'b', { type: 'choose', turn: 1, choiceId: choice.id, selection: 'card', cardId: sha.id });
+  assert.deepEqual(battle.targetLines?.map(line => [line.sourceId, line.targetIds]), [['a', ['b']], ['b', ['a']]]);
   assert.equal(battle.seats.find(seat => seat.id === 'a')!.hp, 3);
   assert.equal(battle.seats.find(seat => seat.id === 'b')!.hp, 4);
   assert.equal(battle.impact?.sourceId, 'b');

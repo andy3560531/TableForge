@@ -169,6 +169,7 @@ const rules: GameRules = {
       clash: battle.clash ? { events: battle.clash.events, active: battle.clash.contexts[battle.clash.order.at(-1) ?? ''] ?? null } : undefined,
       cardVoices: battle.cardVoices ?? [],
       cardFlights: battle.cardFlights ?? [],
+      targetLines: battle.targetLines ?? [],
       discardFlights: (battle.discardFlights ?? []).map(flight => ({ seq: flight.seq, card: publicCard(flight.card), ...(flight.clashGroupId ? { clashGroupId: flight.clashGroupId } : {}) })),
       zoneFlights: (battle.zoneFlights ?? []).map(flight => ({ seq: flight.seq, from: flight.from, to: flight.to,
         ...(flight.sharedGroupId ? { sharedGroupId: flight.sharedGroupId } : {}),

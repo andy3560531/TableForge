@@ -19,6 +19,7 @@ import { createFlightTracker } from './flight-tracker.ts';
 import { createDiscardPresentation } from './discard-presentation.ts';
 import { appendCardAttribution } from './card-attribution.ts';
 import { createClashDisplay } from './clash-display.ts';
+import { animateTargetLines } from './target-lines.ts';
 import type { AudioSetting, AudioSettings } from './audio-settings.ts';
 
 type Seat = BattleView['seats'][number];
@@ -326,6 +327,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
   const recoveryTracker = createFlightTracker<NonNullable<BattleView['recoveryEffects']>[number]>();
   const discardTracker = createFlightTracker<NonNullable<BattleView['discardFlights']>[number]>();
   const zoneTracker = createFlightTracker<NonNullable<BattleView['zoneFlights']>[number]>();
+  const targetLineTracker = createFlightTracker<NonNullable<BattleView['targetLines']>[number]>();
   const discardPresentation = createDiscardPresentation();
   let lastTable: HTMLElement | null = null;
   let lastHandCards = new Map<string, HTMLElement>();
@@ -481,6 +483,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       recoveryTracker.reset();
       discardTracker.reset();
       zoneTracker.reset();
+      targetLineTracker.reset();
       judgmentDisplay.reset(); heldJudgmentDiscard = null; lastJudgmentDiscardHeldId = null; lastProps = null;
       discardPresentation.reset();
       lastTable = null;
@@ -531,9 +534,10 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       const nextChoiceId = ownChoice?.id ?? null;
       const nextMatch = !!props.room.matchId && matchId !== props.room.matchId;
       if (nextMatch || nextChoiceId !== choiceId) debugCardFilter = 'all';
-      if (nextMatch) { judgmentDisplay.reset(); clashDisplay.reset(); heldJudgmentDiscard = null; lastJudgmentDiscardHeldId = null; heroDetailId = null; animatedZoneChoice = null; motionGeneration++; pendingMotions = 0; activeFlights.clear(); flightDestinations.clear(); materialFlights.clear(); activeDiscards.clear(); activeZones.clear(); priorEquipment.clear(); chosenZoneOrigin = null; chosenZoneChoiceId = null; delayedPickers.clear(); discardPresentation.reset(); playLayer.replaceChildren(); }
+      if (nextMatch) { targetLineTracker.reset(); judgmentDisplay.reset(); clashDisplay.reset(); heldJudgmentDiscard = null; lastJudgmentDiscardHeldId = null; heroDetailId = null; animatedZoneChoice = null; motionGeneration++; pendingMotions = 0; activeFlights.clear(); flightDestinations.clear(); materialFlights.clear(); activeDiscards.clear(); activeZones.clear(); priorEquipment.clear(); chosenZoneOrigin = null; chosenZoneChoiceId = null; delayedPickers.clear(); discardPresentation.reset(); playLayer.replaceChildren(); }
       const flights = battle.cardFlights ?? [];
       const animateFlights = !preparing && shown && !nextMatch && props.connected && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const newTargetLines = targetLineTracker.update(battle.targetLines ?? [], animateFlights);
       const allNewFlights = flightTracker.update(flights, animateFlights);
       const newFlights = allNewFlights.filter(flight => !flight.clashGroupId);
       const newRecoveries = recoveryTracker.update(battle.recoveryEffects ?? [], animateFlights);
@@ -1664,6 +1668,9 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       afterMount(table, () => judgmentDisplay.update(presentation, table, judgmentOrigin, props, animateFlights, preparing, battle.seats));
       lastHandCards = new Map(cardButtons);
       lastPanels = new Map(panels);
+      if (newTargetLines.length && !paused) requestAnimationFrame(() => {
+        if (generation === motionGeneration && lastTable?.isConnected) animateTargetLines(playLayer, lastPanels, newTargetLines);
+      });
       clashDisplay.mount(table, props, battle.seats, shownHand);
       if (animateDiscardStage && discardStage) afterMount(table, () => {
         if (!table.isConnected || !playLayer.isConnected) return;

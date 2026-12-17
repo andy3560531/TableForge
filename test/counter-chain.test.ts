@@ -46,6 +46,8 @@ test('counter chains negate by parity, retain independent card materials and sur
     assert.deepEqual(waitingView(current, current.playerId, battle.seats), { title: '请决定是否使用无懈可击', detail: `是否使用无懈可击，响应 ${context}？`, own: true, kind: 'hidden-response' });
     if (double) choose(battle); // actor passes first opportunity
     choose(battle, first.id);
+    assert.deepEqual(battle.targetLines?.slice(0, 2).map(line => [line.sourceId, line.targetIds]),
+      [[actor.id, [target.id]], [target.id, [actor.id]]]);
     const initialEntries = battle.clash!.events.filter(event => event.kind === 'enter');
     assert.equal(initialEntries[0].group.slot, 'main');
     assert.equal(initialEntries[1].group.slot, 'secondary');
@@ -58,6 +60,7 @@ test('counter chains negate by parity, retain independent card materials and sur
       assert.match(next.text, new RegExp(`${target.nickname} 打出的无懈`));
       assert.ok(next.text.includes(context));
       choose(battle, second!.id);
+      assert.deepEqual(battle.targetLines?.at(-1) && [battle.targetLines.at(-1)!.sourceId, battle.targetLines.at(-1)!.targetIds], [actor.id, [target.id]]);
       const entries = battle.clash!.events.filter(event => event.kind === 'enter');
       assert.equal(entries[2].group.slot, 'secondary');
       assert.equal(entries[2].group.contextId, entries[0].group.contextId);

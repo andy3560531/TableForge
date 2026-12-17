@@ -50,6 +50,29 @@ test('军争实体牌与参考牌堆一致，可与标准包组合且保留来�
   assert.equal(fire.packId, 'extra'); assert.equal(s.view('a').seats[0].hand[0].label, '火杀');
 });
 
+test('万箭和多目标牌生成一次公开目标连线，重铸与自己用牌不产生连线', () => {
+  const group = setup(); const arrows = group.give('a', 'standard-wanjian');
+  group.act('a', { type: 'play-card', cardId: arrows.id, targetIds: ['b', 'c', 'd'] });
+  assert.deepEqual(group.view('b').targetLines, [{ seq: 1, sourceId: 'a', targetIds: ['b', 'c', 'd'] }]);
+  assert.deepEqual(group.view('d').targetLines, group.view('b').targetLines);
+  const single = setup(); const link = single.give('a', 'extra-tiesuo');
+  single.act('a', { type: 'play-card', cardId: link.id, targetIds: ['b', 'c'] });
+  assert.deepEqual(single.battle.targetLines, [{ seq: 1, sourceId: 'a', targetIds: ['b', 'c'] }]);
+  const self = setup(); const wine = self.give('a', 'extra-jiu'); const recast = self.give('a', 'extra-tiesuo');
+  self.act('a', { type: 'play-card', cardId: wine.id, targetId: 'a' });
+  self.act('a', { type: 'recast-card', cardId: recast.id });
+  assert.deepEqual(self.battle.targetLines ?? [], []);
+});
+
+test('其他角色响应无懈时连向受影响的玩家', () => {
+  const s = setup(); const tactic = s.give('a', 'extra-huogong');
+  s.give('b', 'standard-shan'); const counter = s.give('c', 'standard-wuxie');
+  s.act('a', { type: 'play-card', cardId: tactic.id, targetId: 'b' });
+  assert.equal(waitingChoice(s.battle)!.choice.playerId, 'c');
+  s.answer('card', { cardId: counter.id });
+  assert.deepEqual(s.battle.targetLines?.map(line => [line.sourceId, line.targetIds]), [['a', ['b']], ['c', ['b']]]);
+});
+
 test('酒为下一张杀增加伤害、共用杀次数，且可在濒死时自救', () => {
   const s = setup(); const wine = s.give('a', 'extra-jiu'), fire = s.give('a', 'standard-sha', 'fire');
   s.act('a', { type: 'play-card', cardId: wine.id, targetId: 'a' });
@@ -175,6 +198,7 @@ test('火攻由目标展示手牌，使用者可弃同花色手牌造成火伤�
   const s = setup(); const tactic = s.give('a', 'extra-huogong'), cost = s.give('a', 'standard-sha');
   const shown = s.give('b', 'standard-shan'); shown.suit = 'heart'; cost.suit = 'heart';
   s.act('a', { type: 'play-card', cardId: tactic.id, targetId: 'b' });
+  assert.deepEqual(s.battle.targetLines, [{ seq: 1, sourceId: 'a', targetIds: ['b'] }]);
   assert.equal(waitingChoice(s.battle)!.choice.playerId, 'b'); s.answer('card', { cardId: shown.id });
   assert.equal(s.view('c').revealedHandCard!.card.id, shown.id);
   assert.ok(s.battle.seats[1].hand.some(card => card.id === shown.id));

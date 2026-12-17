@@ -13,6 +13,7 @@ import { skillVoice } from './skill-voice.ts';
 import { revealJudgmentPresentation } from './judgment-presentation.ts';
 import { startCardPresentation } from './card-presentation.ts';
 import { enterClash } from './clash-presentation.ts';
+import { recordTargetLines } from './target-presentation.ts';
 
 function withCardOrigin(effects: readonly Effect[], materialIds: readonly string[], directHit = false, originCard?: CardOrigin): Effect[] {
   return effects.map(effect => {
@@ -246,6 +247,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       logPlayers(battle, parts);
       cardVoice(battle, registry, source.id, event.card.definitionId, event.card.nature);
       cardFlight(battle, registry, source.id, event.card.definitionId, event.card.materialIds, frame, event.card.nature);
+      if (definition.category === 'attack' || definition.category === 'tactic') recordTargetLines(battle, source.id, event.targetIds);
       if (!event.ignoreUsage && event.card.definitionId === 'standard-sha' && battle.phase === 'play' && battle.activeId === source.id) {
         if (battle.shaUseTurn !== battle.turn) { battle.shaUseTurn = battle.turn; battle.shaUseCount = 0; }
         battle.shaUseCount = (battle.shaUseCount ?? 0) + 1;
@@ -436,7 +438,18 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
           : affected ? describeCard(affected, registry, originalLabel) : originalLabel ?? '锦囊';
         const affectedPlayer = previous?.ids?.[0] ?? event.targetId;
         logPlayers(battle, [{ playerId: event.playerId }, ` 打出${responseName}，解除 `, { playerId: affectedPlayer }, ` 的${affectedLabel}效果。`]);
+        // 与参考项目一致，优先指向锦囊当前影响的角色；自己响应时改指被抵消牌的使用者。
+        const lineTarget = event.targetId === event.playerId
+          ? previous?.ids?.[0] ?? (original?.type === 'card-target' ? original.sourceId : undefined)
+          : event.targetId;
+        if (lineTarget) recordTargetLines(battle, event.playerId, [lineTarget]);
       } else if (!event.assisted) logPlayers(battle, [{ playerId: event.playerId }, ` 打出${responseName}。`]);
+      if (event.continuation.kind === 'rescue') recordTargetLines(battle, event.playerId, [event.targetId]);
+      if (event.continuation.kind === 'duel') {
+        const duelId = event.continuation.duelId;
+        const duel = battle.frames.findLast(item => item.kind === 'duel' && item.eventId === duelId);
+        if (duel?.kind === 'duel') recordTargetLines(battle, event.playerId, [duel.opponentId]);
+      }
       if (!event.assisted) {
         cardVoice(battle, registry, event.playerId, event.definitionId, nature);
         cardFlight(battle, registry, event.playerId, event.definitionId, materialIds, frame, nature);

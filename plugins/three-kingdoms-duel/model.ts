@@ -36,6 +36,8 @@ export type ClashEvent =
 export type ClashContext = { main: ClashGroup; secondary?: ClashGroup; destinations: Record<string, CardZone> };
 export type ClashJournal = { seq: number; events: ClashEvent[]; contexts: Record<string, ClashContext>; order: string[]; cardGroups: Record<string, string>; eventContexts: Record<string, string> };
 export type CardFlight = { seq: number; playerId: string; card: PublicCard; materialGroup?: { index: number; count: number }; clashGroupId?: string };
+/** 已公开的用牌指向，独立于规则结算和实体牌飞行。 */
+export type TargetLine = { seq: number; sourceId: string; targetIds: string[] };
 export type CardPresentation = { eventId: string; kind: 'use' | 'respond' | 'reveal' };
 export type DiscardFlight = { seq: number; card: Card; clashGroupId?: string };
 export type ZoneFlight = { seq: number; card: Card; from: CardZone; to: CardZone; clashGroupId?: string; sharedGroupId?: string };
@@ -472,6 +474,8 @@ export type Battle = {
   clash?: ClashJournal;
   cardFlights?: CardFlight[];
   cardFlightSeq?: number;
+  targetLines?: TargetLine[];
+  targetLineSeq?: number;
   discardFlights?: DiscardFlight[];
   discardFlightSeq?: number;
   zoneFlights?: ZoneFlight[];
@@ -514,6 +518,7 @@ export type BattleView = {
   cardPresentation?: CardPresentation | null;
   clash?: { events: ClashEvent[]; active: ClashContext | null };
   cardFlights?: CardFlight[];
+  targetLines?: TargetLine[];
   discardFlights?: { seq: number; card: PublicCard; clashGroupId?: string }[];
   zoneFlights?: { seq: number; from: CardZone; to: CardZone; card?: PublicCard; clashGroupId?: string; sharedGroupId?: string }[];
   discardTop?: NonNullable<BattleView['processingCards']>[number] | null;
