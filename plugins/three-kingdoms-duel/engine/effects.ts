@@ -88,6 +88,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
         }
         case 'play': battle.frames.push({ kind: 'play', playerId: owner.id }); break;
         case 'discard':
+          logPlayers(battle, [{ playerId: owner.id }, ' 进入弃牌阶段。']);
           if (mode.discard.kind === 'hand-limit') enqueueEvents(battle, [{ type: 'discard-excess', targetId: owner.id }], id);
           break;
       }
@@ -479,6 +480,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
     }
     case 'heal': {
       if (target!.eliminated) break;
+      const rescuing = target!.hp <= 0 && battle.frames.some(item => item.kind === 'rescue' && item.targetId === target!.id);
       const gain = Math.min(Math.max(0, event.amount), target!.maxHp - target!.hp);
       if (gain > 0) {
         const sounds = battle.recoverySounds ??= [];
@@ -492,14 +494,19 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       }
       if (frame.skillLogGroup && gain !== event.amount) (battle.interruptedSkillLogs ??= {})[frame.skillLogGroup] = true;
       target!.hp += gain;
-      if (event.label && !frame.skillCause) { const card = findPublicCard(battle, event.originMaterialIds); logPlayers(battle, [{ playerId: target!.id }, ` 使用${card ? describeCard(card, registry, event.label) : `「${event.label}」`}，回复 ${gain} 点体力。`]); }
-      recordSkillResult(battle, frame, { kind: 'health-gained', playerId: target!.id, amount: gain }, registry);
+      if (rescuing && gain > 0) logPlayers(battle, [{ playerId: target!.id }, ` 回复 ${gain} 点体力。`]);
+      else if (event.label && !frame.skillCause) { const card = findPublicCard(battle, event.originMaterialIds); logPlayers(battle, [{ playerId: target!.id }, ` 使用${card ? describeCard(card, registry, event.label) : `「${event.label}」`}，回复 ${gain} 点体力。`]); }
+      recordSkillResult(battle, frame, { kind: 'health-gained', playerId: target!.id, amount: gain, ...(rescuing && gain > 0 ? { alreadyLogged: true } : {}) }, registry);
+      if (rescuing && gain > 0 && target!.hp <= 0) logPlayers(battle, [{ playerId: target!.id }, ` 仍处于濒死状态，需要回复 ${1 - target!.hp} 点体力才能解除濒死。`]);
       record(battle, { type: 'hp-gained', eventId: id, ids: [target!.id], amount: gain });
       break;
     }
     case 'draw': {
       if (target!.eliminated) break;
       const ids = draw(battle, target!.id, event.amount);
+      if (battle.frames.some(parent => parent.kind === 'event' && parent.id === frame.parentId && parent.event.type === 'phase-draw')) {
+        logPlayers(battle, [{ playerId: target!.id }, ` 在摸牌阶段摸了 ${ids.length} 张牌。`]);
+      }
       if (frame.skillLogGroup && ids.length !== event.amount) (battle.interruptedSkillLogs ??= {})[frame.skillLogGroup] = true;
       if (event.label && !frame.skillCause) { const card = findPublicCard(battle, event.originMaterialIds); logPlayers(battle, [{ playerId: target!.id }, ` 使用${card ? describeCard(card, registry, event.label) : `「${event.label}」`}，摸 ${ids.length} 张牌。`]); }
       recordSkillResult(battle, frame, { kind: 'cards-drawn', playerId: target!.id, amount: ids.length }, registry);
@@ -654,7 +661,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       break;
     case 'move': {
       if (event.to.kind === 'judgment' && !registry.judgments.has(event.to.ruleId)) throw new Error('未注册的判定规则');
-      const from = frame.skillCause ? cardZoneOf(battle, event.cardId) : null;
+      const from = frame.skillCause || event.reason === 'discard' ? cardZoneOf(battle, event.cardId) : null;
       const zoneOwner = event.zoneAction ? seatOf(battle, event.zoneAction.targetId) : null;
       const originalJudgment = zoneOwner?.judgments.find(entry => entry.card.id === event.cardId);
       const zone = zoneOwner?.hand.some(card => card.id === event.cardId) ? '手牌'
@@ -663,8 +670,19 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       const batch = battle.frames.find(item => item.kind === 'card-loss-batch' && item.id === frame.lossBatchId);
       const losses: CardLoss[] = batch?.kind === 'card-loss-batch' ? batch.losses : [];
       const card = moveCardWithLoss(battle, event.cardId, event.to, losses);
+      if (event.reason === 'shared-gain' && event.to.kind === 'hand') {
+        const parent = battle.frames.findLast(item => item.kind === 'event' && item.sharedCardIds?.includes(card.id));
+        if (parent?.kind === 'event') {
+          (parent.sharedSelections ??= []).push({ card: { ...card }, playerId: event.to.playerId });
+          const flight = battle.zoneFlights?.findLast(item => item.card.id === card.id && item.to.kind === 'hand');
+          if (flight) flight.sharedGroupId = parent.id;
+        }
+      }
       if (!batch) enqueueCardLosses(battle, losses, id);
-      if (event.reason === 'discard' && !frame.skillCause) log(battle, `弃置${describeCard(card, registry)}。`);
+      if (event.reason === 'discard' && !frame.skillCause) {
+        if (from && 'playerId' in from) logPlayers(battle, [{ playerId: from.playerId }, ` 弃置${describeCard(card, registry)}。`]);
+        else log(battle, `弃置${describeCard(card, registry)}。`);
+      }
       if (event.reason === 'equipment-spent') log(battle, `${describeCard(card, registry)}抵挡伤害后弃置。`);
       if (event.reason === 'shared-gain' && event.to.kind === 'hand') logPlayers(battle, [{ playerId: event.to.playerId }, ` 选择并获取了${describeCard(card, registry)}。`]);
       if (event.reason === 'zone-selection' && event.zoneAction && zone) {
@@ -676,7 +694,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
           logPrivatePlayers(battle, [actor, ` ${action} `, owner, ' 的一张手牌。'], details, [actor.playerId, owner.playerId]);
         } else logPlayers(battle, details);
       }
-      if (from) recordSkillResult(battle, frame, { kind: 'card-moved', card, from, to: event.to,
+      if (from && frame.skillCause) recordSkillResult(battle, frame, { kind: 'card-moved', card, from, to: event.to,
         alreadyLogged: event.reason === 'zone-selection' || event.reason === 'shared-gain' || event.reason === 'equipment-spent' }, registry);
       if (event.to.kind === 'hand') {
         record(battle, { type: 'moved-to-hand', eventId: id, cardIds: [card.id], visibleTo: event.to.playerId });
@@ -711,6 +729,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
     }
     case 'dying': {
       if (target!.hp > 0 || target!.eliminated) break;
+      logPlayers(battle, [{ playerId: target!.id }, ` 进入濒死状态，需要回复 ${1 - target!.hp} 点体力才能解除濒死。`]);
       const alive = seatOrder(battle, target!.id).filter(seat => !seat.eliminated);
       const responders = battle.responseWindows.includes('rescue') || alive.some(seat => responseConversions(battle, registry, seat, 'rescue').length)
         ? alive.map(seat => seat.id) : [];

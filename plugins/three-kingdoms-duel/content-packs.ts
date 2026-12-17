@@ -98,7 +98,7 @@ export function validatePackOptions(mode: ModeDefinition, registry: Registry, va
   const allowed = new Set(['cardCounts', 'cardPackIds', 'heroPackIds', 'heroPackYears', 'debugMode', 'cardPresentationMs']);
   if (Object.keys(value).some(key => !allowed.has(key)) || (value.debugMode !== undefined && typeof value.debugMode !== 'boolean')) throw new Error('牌包配置格式无效');
   const cardPresentationMs = value.cardPresentationMs === undefined ? CARD_PRESENTATION_MS : value.cardPresentationMs;
-  if (!validCardPresentationMs(cardPresentationMs)) throw new Error(`回合与机器人等待时间须为 0–${MAX_CARD_PRESENTATION_MS} 毫秒的整数`);
+  if (!validCardPresentationMs(cardPresentationMs)) throw new Error(`机器人与弃牌展示等待时间须为 0–${MAX_CARD_PRESENTATION_MS} 毫秒的整数`);
   if (value.cardPackIds === undefined && value.heroPackIds === undefined && value.heroPackYears === undefined && value.cardCounts !== undefined) {
     const { cardPresentationMs: _duration, ...legacyOptions } = value;
     return { ...validatePool(mode.pool, registry, legacyOptions), cardPresentationMs };

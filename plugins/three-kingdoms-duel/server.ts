@@ -12,28 +12,46 @@ import { advanceJudgmentStage, pendingJudgmentStage } from './engine/judgment-pr
 import { advanceCardPresentation, pendingCardPresentation } from './engine/card-presentation.ts';
 import { seatOf, usableHandCards } from './engine/zones.ts';
 import type { Battle, BattleView, Card } from './model.ts';
+import { logPlayers as appendPlayerLog } from './model.ts';
 import { getMode } from './modes/index.ts';
 import { registry } from './registry.ts';
 import { activeAction } from './bot/active.ts';
 import { choiceContext } from './bot/choice-context.ts';
 import { CARD_PRESENTATION_MS } from './presentation-settings.ts';
 import { waitingView } from './waiting-view.ts';
-import { advanceTurnStart, pendingTurnStart } from './engine/turn-presentation.ts';
 import { advanceDiscardPresentation, pendingDiscardPresentation } from './engine/discard-presentation.ts';
 
 function timestampLogs(battle: Battle) {
   const times = battle.logTimes ??= [];
   const epochs = battle.logEpochs ??= Array(times.length).fill(null);
   const now = new Date();
-  const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map(value => String(value).padStart(2, '0')).join(':');
+  const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map(value => String(value).padStart(2, '0')).join(':') +
+    (battle.debugMode ? '.' + String(now.getMilliseconds()).padStart(3, '0') : '');
   while (times.length < battle.log.length) { times.push(time); epochs.push(now.getTime()); }
 }
 
 const rules: GameRules = {
   botAction: activeAction,
+  recordWait(state, delayMs, context) {
+    const battle = state as unknown as Battle;
+    if (battle.debugMode) {
+      let reason = '自动阶段等待';
+      let playerId: string | undefined;
+      if (context.kind === 'bot') { playerId = context.playerId; reason = context.key.startsWith('hero:') ? '选将前思考' : context.key.startsWith('play:') ? '出牌前思考' : '响应或选择前思考'; }
+      else if (pendingCardPresentation(battle)?.key === context.key) reason = ({ use: '使用牌后展示', respond: '响应牌展示', reveal: '展示牌面' })[battle.cardPresentation!.kind];
+      else if (pendingJudgmentStage(battle)?.key === context.key) {
+        const judgment = battle.judgmentPresentation!;
+        playerId = judgment.playerId;
+        const source = judgment.sourceName ?? '判定';
+        reason = judgment.stage === 'enter' ? `${source}进入交锋区` : judgment.stage === 'reveal' ? `${source}判定牌翻面与展示` : `${source}判定牌离场`;
+      } else if (pendingDiscardPresentation(battle)?.key === context.key) { playerId = battle.discardPresentation!.playerId; reason = ({ enter: '弃牌进入槽位', hold: '弃牌槽位展示', depart: '弃牌离开槽位' })[battle.discardPresentation!.stage]; }
+      appendPlayerLog(battle, [`服务器等待（${delayMs}毫秒）：`, ...(playerId && battle.seats.some(seat => seat.id === playerId) ? [{ playerId }, ' '] : []), `${reason} 🐞`]); timestampLogs(battle);
+    }
+    return state;
+  },
   botTiming(state, playerId) {
     const battle = state as unknown as Battle;
-    if (battle.result || pendingCardPresentation(battle) || pendingJudgmentStage(battle) || pendingTurnStart(battle) || pendingDiscardPresentation(battle)) return null;
+    if (battle.result || pendingCardPresentation(battle) || pendingJudgmentStage(battle) || pendingDiscardPresentation(battle)) return null;
     if (battle.heroSelection) return battle.heroSelection.pendingIds[0] === playerId ? { key: 'hero:' + playerId, delayMs: 100 } : null;
     const choice = waitingChoice(battle)?.choice;
     const delayMs = battle.cardPresentationMs ?? CARD_PRESENTATION_MS;
@@ -56,14 +74,14 @@ const rules: GameRules = {
   },
   nextAutomatic(state) {
     const battle = state as unknown as Battle;
-    return pendingCardPresentation(battle) ?? pendingJudgmentStage(battle) ?? pendingDiscardPresentation(battle) ?? pendingTurnStart(battle);
+    return pendingCardPresentation(battle) ?? pendingJudgmentStage(battle) ?? pendingDiscardPresentation(battle);
   },
   advanceAutomatic(state, key) {
     const battle = state as unknown as Battle;
     if (pendingCardPresentation(battle)) advanceCardPresentation(battle, key);
     else if (pendingJudgmentStage(battle)) advanceJudgmentStage(battle, key);
     else if (pendingDiscardPresentation(battle)) advanceDiscardPresentation(battle, key);
-    else advanceTurnStart(battle, key);
+    else throw new Error('没有待推进的自动阶段');
     drain(battle, getMode(battle.modeId), registry);
     timestampLogs(battle);
     return { state, finished: battle.result !== null && !battle.judgmentPresentation && !battle.cardPresentation };
@@ -81,6 +99,8 @@ const rules: GameRules = {
     const ownChoice = waiting?.playerId === playerId ? waiting : null;
     const resume = waitingFrame?.resume;
     const sharedIds = new Set(battle.frames.flatMap(frame => frame.kind === 'event' ? (frame.sharedCardIds ?? []) : []));
+    const sharedTarget = battle.frames.findLast(frame => frame.kind === 'event' && !frame.cancelled &&
+      frame.event.type === 'card-target' && frame.event.card.definitionId === 'standard-wugu');
     // 根据正在结算的逻辑牌识别群体和多目标用牌，实体牌可能是技能转换的材料。
     const groupUseIds = new Set(battle.frames.flatMap(frame => {
       if (frame.kind !== 'event' || frame.event.type !== 'use-card') return [];
@@ -123,7 +143,6 @@ const rules: GameRules = {
     }
     const result: BattleView = {
       discardPresentation: battle.discardPresentation ? { ...battle.discardPresentation, cards: battle.discardPresentation.cards.map(publicCard) } : null,
-      turnStartPending: !!pendingTurnStart(battle),
       heroSelection: battle.heroSelection ? {
         playerId: battle.heroSelection.pendingIds[0],
         options: battle.heroSelection.pendingIds[0] === playerId ? heroOptions(battle, registry).map(hero => ({ id: hero.id, label: hero.label, ...(hero.releaseYear !== undefined ? { releaseYear: hero.releaseYear } : {}) })) : [],
@@ -152,6 +171,7 @@ const rules: GameRules = {
       cardFlights: battle.cardFlights ?? [],
       discardFlights: (battle.discardFlights ?? []).map(flight => ({ seq: flight.seq, card: publicCard(flight.card), ...(flight.clashGroupId ? { clashGroupId: flight.clashGroupId } : {}) })),
       zoneFlights: (battle.zoneFlights ?? []).map(flight => ({ seq: flight.seq, from: flight.from, to: flight.to,
+        ...(flight.sharedGroupId ? { sharedGroupId: flight.sharedGroupId } : {}),
         ...(flight.clashGroupId ? { clashGroupId: flight.clashGroupId } : {}),
         ...((flight.from.kind === 'processing' || flight.from.kind === 'equipment' || flight.from.kind === 'judgment' ||
           ((flight.from.kind === 'hand' || flight.from.kind === 'private') && flight.from.playerId === playerId) ||
@@ -180,11 +200,16 @@ const rules: GameRules = {
           return [];
         }),
       } : {}),
-      sharedCards: battle.processing.filter(card => sharedIds.has(card.id)).map(card => {
+      sharedCards: battle.frames.flatMap(frame => frame.kind === 'event' ? (frame.sharedCardIds ?? []).flatMap(id => {
+        const picked = frame.sharedSelections?.find(item => item.card.id === id);
+        const card = picked?.card ?? battle.processing.find(item => item.id === id);
+        if (!card) return [];
         const optionId = Object.entries(sharedOptions).find(([, id]) => id === card.id)?.[0];
-        return { ...publicCard(card), ...(optionId ? { optionId } : {}) };
-      }),
+        return [{ ...publicCard(card), ...(optionId ? { optionId } : {}), ...(picked ? { selectedBy: picked.playerId } : {}) }];
+      }) : []),
+      sharedBatches: (battle.sharedBatches ?? []).map(batch => ({ seq: batch.seq, selections: batch.selections.map(item => ({ playerId: item.playerId, card: publicCard(item.card) })) })),
       ...(waiting?.kind === 'shared-card' ? { sharedChooserId: waiting.playerId } : {}),
+      ...(sharedTarget?.kind === 'event' && sharedTarget.event.type === 'card-target' ? { sharedTargetId: sharedTarget.event.targetId } : {}),
       ...(ownChoice?.kind === 'arrange-deck' ? { arrangeDeckCards: ownChoice.cardIds.flatMap(id => { const card = battle.deck.find(item => item.id === id); return card ? [publicCard(card)] : []; }) } : {}),
       ...(ownChoice?.kind === 'distribute-private' && resume?.kind === 'distribute-private' ? { distributionCards: (battle.privatePiles?.[resume.pileId]?.cards ?? []).map(publicCard) } : {}),
       ...(ownChoice?.kind === 'debug-card' && battle.debugMode ? { debugCards: [...battle.deck.map(card => ({ zone: 'deck' as const, card: publicCard(card) })), ...battle.discard.map(card => ({ zone: 'discard' as const, card: publicCard(card) }))] } : {}),
@@ -216,7 +241,6 @@ const rules: GameRules = {
         own: battle.heroSelection.pendingIds[0] === playerId,
         ...(battle.seats.some(seat => seat.id === battle.heroSelection!.pendingIds[0]) ? { playerId: battle.heroSelection.pendingIds[0] } : {}),
       } : pendingDiscardPresentation(battle) ? { title: '正在展示弃牌', own: false }
-      : pendingTurnStart(battle) ? { title: '回合即将开始', own: false }
       : judgmentPending ? { title: '正在展示判定', own: false }
         : cardPending ? { title: '正在展示卡牌', own: false } : waitingView(waiting, playerId, battle.seats, playPlayerId),
       seats: battle.seats.map(seat => ({

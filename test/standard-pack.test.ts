@@ -284,6 +284,8 @@ test('harvest reveal is serialized, honors a countered target and discards the u
   const waitingObserver = rules.view(battle as unknown as Json, 'a') as unknown as BattleView;
   const waitingResponder = rules.view(battle as unknown as Json, 'b') as unknown as BattleView;
   assert.equal(waitingObserver.sharedCards?.length, 3);
+  assert.equal(waitingObserver.sharedTargetId, 'a');
+  assert.equal(waitingResponder.sharedTargetId, 'a');
   assert.deepEqual(waitingObserver.waiting, { title: '等待玩家响应（对 a 使用的「♥4」五谷丰登（目标：a））', own: false, kind: 'hidden-response' });
   assert.deepEqual(waitingResponder.waiting, { title: '请决定是否使用无懈可击', detail: '是否使用无懈可击，响应 a 使用的「♥4」五谷丰登（目标：a）？', own: true, kind: 'hidden-response' });
   choose('b', counter.id);
@@ -292,20 +294,59 @@ test('harvest reveal is serialized, honors a countered target and discards the u
   const first = waitingChoice(battle)!.choice;
   assert.equal(first.kind, 'shared-card');
   assert.equal(first.playerId, 'b');
+  assert.equal((rules.view(battle as unknown as Json, 'a') as unknown as BattleView).sharedTargetId, 'b');
   assert.equal(first.options?.length, 3);
   choose('b', first.options![0].id);
   assert.ok(battle.zoneFlights?.some(flight => flight.from.kind === 'processing' && flight.to.kind === 'hand' && flight.to.playerId === 'b'));
+  const during = rules.view(battle as unknown as Json, 'c') as unknown as BattleView;
+  assert.equal(during.sharedCards?.length, 3);
+  assert.equal(during.sharedCards?.filter(card => card.selectedBy === 'b').length, 1);
+  assert.equal(during.sharedBatches?.length ?? 0, 0);
+  assert.ok(during.zoneFlights?.some(flight => flight.card?.id === during.sharedCards!.find(card => card.selectedBy === 'b')!.id && flight.from.kind === 'processing' && flight.to.kind === 'hand'));
   assert.ok(battle.log.includes('b 选择并获取了「♠2」杀。'));
   const second = waitingChoice(battle)!.choice;
   assert.equal(second.playerId, 'c');
+  assert.equal((rules.view(battle as unknown as Json, 'b') as unknown as BattleView).sharedTargetId, 'c');
   assert.equal(second.options?.length, 2);
   choose('c', second.options![0].id);
+  const finished = rules.view(battle as unknown as Json, 'a') as unknown as BattleView;
+  assert.deepEqual(finished.sharedBatches?.at(-1)?.selections.map(item => item.playerId), ['b', 'c']);
+  assert.equal(finished.sharedCards?.length, 0);
+  assert.equal(finished.sharedTargetId, undefined);
   assert.ok(battle.log.includes('c 选择并获取了「♠2」杀。'));
   assert.equal(battle.seats.find(seat => seat.id === 'a')!.hand.length, 0);
   assert.equal(battle.seats.find(seat => seat.id === 'b')!.hand.length, 1);
   assert.equal(battle.seats.find(seat => seat.id === 'c')!.hand.length, 1);
   assert.equal(battle.processing.length, 0);
   assert.equal(battle.discard.filter(card => card.definition === 'standard-sha').length, 1);
+});
+
+test('五谷选到无懈后可立即响应下一名角色的结算', () => {
+  const mode = { ...duel, openingHand: 0, firstTurnDraw: 0, firstPlayer: () => 'a',
+    pool: { ...standardPool, entries: [
+      { id: 'standard-wugu', defaultCount: 1 }, { id: 'standard-wuxie', defaultCount: 1 }, { id: 'standard-sha', defaultCount: 2 },
+    ] },
+    setup(players: Parameters<typeof duel.setup>[0], rules: typeof registry) {
+      return players.map(player => createSeat(player, rules.heroes.get('frontier-captain')!, player.id));
+    }, result: () => null,
+  };
+  const battle = createBattle(mode, registry, ['a', 'b', 'c'].map(id => ({ id, nickname: id })),
+    { cardCounts: { 'standard-wugu': 1, 'standard-wuxie': 1, 'standard-sha': 2 } }, 0);
+  const trick = moveCard(battle, battle.deck.find(card => card.definition === 'standard-wugu')!.id, { kind: 'hand', playerId: 'a' });
+  applyAction(battle, mode, registry, 'a', { type: 'play-card', turn: 1, cardId: trick.id, targetIds: ['a', 'b', 'c'] });
+  const choice = waitingChoice(battle)!.choice;
+  const view = rules.view(battle as unknown as Json, 'a') as unknown as BattleView;
+  const counter = view.sharedCards!.find(card => card.definitionId === 'standard-wuxie')!;
+  assert.equal(choice.kind, 'shared-card');
+  assert.ok(counter.optionId);
+  applyAction(battle, mode, registry, 'a', { type: 'choose', turn: 1, choiceId: choice.id, selection: 'card', cardId: counter.optionId! });
+  const response = waitingChoice(battle)!.choice;
+  const responseView = rules.view(battle as unknown as Json, 'a') as unknown as BattleView;
+  assert.equal(response.playerId, 'a');
+  assert.ok(response.cardIds.includes(counter.id));
+  assert.ok(responseView.seats.find(seat => seat.id === 'a')!.hand.some(card => card.id === counter.id && card.canUse));
+  applyAction(battle, mode, registry, 'a', { type: 'choose', turn: 1, choiceId: response.id, selection: 'card', cardId: counter.id });
+  assert.ok(battle.log.some(line => line.includes('无懈可击')));
 });
 
 test('borrowed sword forces a legal attack without using the holder’s turn quota, or transfers the weapon', () => {

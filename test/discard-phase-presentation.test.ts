@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBattle, applyAction } from '../plugins/three-kingdoms-duel/engine/game.ts';
 import { drain, waitingChoice } from '../plugins/three-kingdoms-duel/engine/schedule.ts';
-import { advanceTurnStart, pendingTurnStart } from '../plugins/three-kingdoms-duel/engine/turn-presentation.ts';
 import { advanceDiscardPresentation, pendingDiscardPresentation } from '../plugins/three-kingdoms-duel/engine/discard-presentation.ts';
 import { duel } from '../plugins/three-kingdoms-duel/modes/duel.ts';
 import { registry } from '../plugins/three-kingdoms-duel/registry.ts';
@@ -14,7 +13,6 @@ test('弃牌阶段先公开展示，依次等待入场、房间设定时长和�
   const mode: ModeDefinition = { ...duel, discard: { kind: 'hand-limit', limit: () => 0 } };
   const battle = createBattle(mode, registry, [{ id: 'a', nickname: '甲' }, { id: 'b', nickname: '乙' }],
     { cardCounts: { strike: 16 }, cardPresentationMs: 1200 }, 0, false, false, true);
-  advanceTurnStart(battle, pendingTurnStart(battle)!.key); drain(battle, mode, registry);
   const actor = battle.activeId;
   applyAction(battle, mode, registry, actor, { type: 'end-turn', turn: 1 });
   const choice = waitingChoice(battle)!.choice;

@@ -254,11 +254,15 @@ test('damage can reduce health below zero and one rescuer can use several peache
   target.hp = 1;
   action(battle, mode, rules, source.id, { type: 'play-card', cardId: attack.id, targetId: target.id });
   assert.equal(target.hp, -2);
+  assert.ok(battle.log.includes(`${target.nickname} 进入濒死状态，需要回复 3 点体力才能解除濒死。`));
   pick(battle, mode, rules);
-  for (const peach of peaches) {
+  for (const [index, peach] of peaches.entries()) {
     assert.equal(waitingChoice(battle)?.choice.playerId, source.id);
     pick(battle, mode, rules, peach.id);
+    assert.equal(battle.log.filter(line => line === `${target.nickname} 回复 1 点体力。`).length, index + 1);
+    if (index < 2) assert.ok(battle.log.includes(`${target.nickname} 仍处于濒死状态，需要回复 ${2 - index} 点体力才能解除濒死。`));
   }
+  assert.equal(battle.log.filter(line => line.includes('仍处于濒死状态')).length, 2);
   assert.equal(target.hp, 1);
   assert.equal(target.eliminated, false);
 });

@@ -70,6 +70,7 @@ test('贯石斧弃置手牌及装备后，奸雄只能获取原杀', () => {
   assert.ok(!payment.cardIds.includes(weapon.id));
   assert.throws(() => act('a', { type: 'choose', choiceId: payment.id, selection: 'cards', cardIds: [cost.id, weapon.id] }));
   choose('a', 'cards', { cardIds: [cost.id, armor.id] });
+  assert.equal(battle.log.filter(line => line.includes('发动「贯石斧」')).length, 1);
   assert.equal(battle.seats[1].hp, 3); assert.equal(waitingChoice(battle)?.choice.kind, 'trigger');
   choose('b', 'accept');
   assert.deepEqual(battle.seats[1].hand.map(card => card.id), [sha.id]);
@@ -85,6 +86,7 @@ test('贯石斧可以放弃，牌数不足时不提示发动', () => {
     act('a', { type: 'play-card', cardId: sha.id, targetId: 'b' });
     choose('b', 'card', { cardId: shan.id });
     if (canPay) { assert.equal(waitingChoice(battle)?.choice.kind, 'trigger'); choose('a', 'pass'); }
+    assert.ok(!battle.log.some(line => line.includes('发动「贯石斧」')));
     assert.equal(waitingChoice(battle), null);
     assert.equal(battle.seats[1].hp, 4);
   }
@@ -204,6 +206,7 @@ test('贯石斧选牌阶段可取消，取消后不弃牌也不造成伤害', ()
   act('a', { type: 'play-card', cardId: sha.id, targetId: 'b' });
   choose('b', 'card', { cardId: shan.id }); choose('a', 'accept');
   assert.equal(waitingChoice(battle)?.choice.kind, 'discard'); choose('a', 'pass');
+  assert.ok(!battle.log.some(line => line.includes('发动「贯石斧」')));
   assert.equal(battle.seats[1].hp, 4);
   assert.ok([one.id, two.id].every(id => battle.seats[0].hand.some(card => card.id === id)));
   assert.equal(battle.processing.length, 0);

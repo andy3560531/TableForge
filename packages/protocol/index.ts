@@ -26,6 +26,8 @@ export interface GameRules {
   /** 可选的服务端自动阶段：由房间调度，客户端不能伪造推进。 */
   nextAutomatic?(state: Json): { key: string; delayMs: number } | null;
   advanceAutomatic?(state: Json, key: string): { state: Json; finished?: boolean };
+  /** 自动阶段或机器人等待结束后，供游戏选择是否记录。 */
+  recordWait?(state: Json, delayMs: number, context: { kind: 'automatic' | 'bot'; key: string; playerId?: string }): Json;
 }
 export type GameClientProps = {
   view: Json;

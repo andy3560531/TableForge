@@ -24,8 +24,16 @@ test('the full game log and server timestamps remain available to players', () =
     assert.ok(view.logCatalog?.skills.includes('苦肉'));
     assert.match(view.log[0], /获得先手/);
     assert.equal(view.logTimes?.length, view.log.length);
-    assert.ok(view.logTimes?.every(time => /^\d{2}:\d{2}:\d{2}$/.test(time)));
+    assert.ok(view.logTimes?.every(time => /^\d{2}:\d{2}:\d{2}\.\d{3}$/.test(time)));
   }
+});
+
+test('普通模式的结算记录时间保持精确到秒', () => {
+  const options = rules.configureRoom!('duel', { debugMode: false });
+  const state = rules.create([{ id: 'a', nickname: 'a' }, { id: 'b', nickname: 'b' }], 'duel', options);
+  const visible = rules.view(state, 'a') as unknown as BattleView;
+  assert.ok(visible.logTimes?.length);
+  assert.ok(visible.logTimes?.every(time => /^\d{2}:\d{2}:\d{2}$/.test(time)));
 });
 
 test('judgment cards are visible to every player and disappear when removed', () => {

@@ -219,8 +219,6 @@ test('标准身份局可选诸葛亮并通过游戏插件接口完成观星', ()
     if (first) { lord = current; first = false; }
     state = rules.apply(state, current, { turn: 1, type: 'choose-hero', heroId }).state;
   }
-  const turnWait = rules.nextAutomatic!(state)!;
-  rules.advanceAutomatic!(state, turnWait.key);
   let privateView = rules.view(state, lord) as unknown as BattleView;
   assert.equal(privateView.choice?.kind, 'trigger');
   state = rules.apply(state, lord, { type: 'choose', turn: 1, choiceId: privateView.choice!.own!.id, selection: 'accept' }).state;

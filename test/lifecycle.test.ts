@@ -260,7 +260,7 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   for (let turn = 1; turn <= 7; turn++) {
     const actor = turn % 2 ? first : second;
     const target = turn % 2 ? second : first;
-    const state = (await actor.until(s => { const view = s.room?.view as View | null; return view?.turn === turn && !view.turnStartPending; })).room!.view as View;
+    const state = (await actor.until(s => (s.room?.view as View | null)?.turn === turn)).room!.view as View;
     const self = state.seats.find(seat => seat.id === actor.auth.id)!;
     const other = state.seats.find(seat => seat.id === target.auth.id)!;
     assert.equal(other.hand.length, 0);
@@ -303,7 +303,7 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   await command(recovered.socket, 'room:ready', true);
   await command(rival.socket, 'room:ready', true);
   await command(recovered.socket, 'match:start');
-  const oldDuel = await recovered.until(s => s.room?.phase === 'playing' && !(s.room.view as View | null)?.turnStartPending);
+  const oldDuel = await recovered.until(s => s.room?.phase === 'playing');
   const currentMatchId = oldDuel.room!.matchId;
   const duelAction = (client: typeof recovered, action: object) => reply(
     client.socket, 'match:action', { matchId: currentMatchId, action },
@@ -312,7 +312,7 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   if (opening.activeId === rival.auth.id) {
     assert.equal((await duelAction(rival, { type: 'end-turn', turn: opening.turn })).ok, true);
   }
-  const actingView = (await recovered.until(s => { const view = s.room?.view as View | null; return view?.activeId === recovered.auth.id && !view.turnStartPending; })).room!.view as View;
+  const actingView = (await recovered.until(s => (s.room?.view as View | null)?.activeId === recovered.auth.id)).room!.view as View;
   const attack = actingView.seats.find(seat => seat.id === recovered.auth.id)!.hand.find(card => card.category === 'attack')!;
   assert.equal((await duelAction(recovered, {
     type: 'play-card', turn: actingView.turn, cardId: attack.id, targetIds: [rival.auth.id],

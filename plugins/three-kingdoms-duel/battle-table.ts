@@ -170,6 +170,14 @@ function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: Ba
     identity.title = seat.identity;
     identity.append(badge);
   } else identity.textContent = seat.identity;
+  if (seat.id === battle.activeId && !battle.winnerId && !seat.eliminated) {
+    const turnIndicator = el('img', 'duel-turn-indicator');
+    turnIndicator.src = props.asset('turn_indicator.gif');
+    turnIndicator.alt = '当前回合';
+    turnIndicator.title = '当前回合';
+    turnIndicator.onerror = () => { turnIndicator.remove(); };
+    card.append(turnIndicator);
+  }
   const details = control('…', () => openHero(seat.id), false, 'duel-hero-detail-trigger');
   details.setAttribute('aria-label', '查看' + seat.hero + '的武将详情');
   details.title = '武将详情';
@@ -322,6 +330,14 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
   let lastTable: HTMLElement | null = null;
   let lastHandCards = new Map<string, HTMLElement>();
   let lastPanels = new Map<string, HTMLElement>();
+  let turnFlight: { playerId: string; from: DOMRect; started: boolean; image?: HTMLImageElement; animation?: Animation } | null = null;
+  function clearTurnFlight() {
+    const previous = turnFlight;
+    turnFlight = null;
+    previous?.animation?.cancel();
+    previous?.image?.remove();
+    lastTable?.querySelector<HTMLElement>('.duel-turn-indicator')?.style.removeProperty('visibility');
+  }
   let discardStageKey = '';
   let heldJudgmentDiscard: string | null = null;
   let lastJudgmentDiscardHeldId: string | null = null;
@@ -470,6 +486,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       lastTable = null;
       lastHandCards.clear();
       lastPanels.clear();
+      clearTurnFlight();
       activeFlights.clear();
       flightDestinations.clear();
       materialFlights.clear();
@@ -510,7 +527,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       const ownChoice = !finished && !paused ? choice?.own ?? null : null;
       const judgmentBusy = !!battle.judgmentPresentation && ['enter', 'reveal', 'depart'].includes(battle.judgmentPresentation.stage);
       const cardBusy = !!battle.cardPresentation;
-      const isMyTurn = !finished && !paused && !choice && !battle.heroSelection && !battle.turnStartPending && !judgmentBusy && !cardBusy && battle.phase === 'play' && active.id === self.id;
+      const isMyTurn = !finished && !paused && !choice && !battle.heroSelection && !judgmentBusy && !cardBusy && battle.phase === 'play' && active.id === self.id;
       const nextChoiceId = ownChoice?.id ?? null;
       const nextMatch = !!props.room.matchId && matchId !== props.room.matchId;
       if (nextMatch || nextChoiceId !== choiceId) debugCardFilter = 'all';
@@ -589,10 +606,18 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           }
         }
         if (!zoneOrigins.has(flight.seq) && origin?.isConnected) zoneOrigins.set(flight.seq, origin.getBoundingClientRect());
-        if (flight.card && !activeZones.has(flight.card.id)) activeZones.set(flight.card.id, new Set());
+        if (flight.card && !flight.sharedGroupId && !activeZones.has(flight.card.id)) activeZones.set(flight.card.id, new Set());
       }
       if (chosenZoneChoiceId && chosenZoneChoiceId !== nextChoiceId) { chosenZoneOrigin = null; chosenZoneChoiceId = null; }
       const nextTurn = !nextMatch && shown && turn !== battle.turn;
+      if (nextMatch) clearTurnFlight();
+      if (nextTurn) {
+        const previous = turnFlight?.image?.getBoundingClientRect() ?? lastTable?.querySelector<HTMLElement>('.duel-turn-indicator')?.getBoundingClientRect();
+        clearTurnFlight();
+        if (animateFlights && !paused && previous && battle.activeId && !battle.result) {
+          turnFlight = { playerId: battle.activeId, from: previous, started: false };
+        }
+      }
       const impact = battle.impact;
       const newImpact = !preparing && shown && !nextMatch && impact && animatedImpact !== battle.impactSeq ? impact : null;
       if (nextMatch || nextTurn || nextChoiceId !== choiceId || (!isMyTurn && !ownChoice)) {
@@ -619,6 +644,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       shown = true;
 
       const table = el('section', 'duel-table');
+      table.classList.toggle('duel-harvest-active', !!battle.sharedCards?.length);
       table.setAttribute('aria-label', '边烽牌桌');
       const heroOverlay = el('div', 'duel-hero-detail-overlay');
       heroOverlay.hidden = true;
@@ -904,9 +930,10 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         heroButtons.push(take, close); picker.append(actions); syncDebugSelection(); table.append(picker);
       }
       if (battle.sharedCards?.length) {
-        const picker = el('section', 'duel-shared-picker duel-zone-picker');
+        const picker = el('section', 'duel-shared-picker duel-zone-picker duel-harvest-picker');
         picker.dataset.zoneCount = '1';
-        deferPicker(picker);
+        const previousPicker = lastTable?.querySelector<HTMLElement>('.duel-harvest-picker');
+        if (!previousPicker?.isConnected || previousPicker.hidden) deferPicker(picker);
         picker.setAttribute('role', 'dialog');
         picker.setAttribute('aria-label', '五谷丰登待选牌');
         const chooser = battle.seats.find(seat => seat.id === battle.sharedChooserId);
@@ -918,6 +945,11 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           }, paused || pending, 'duel-card duel-table-card duel-shared-card') : el('div', 'duel-card duel-table-card duel-shared-card');
           renderCardFace(tile, card, props);
           tile.dataset.cardId = card.id;
+          if (card.selectedBy) {
+            tile.classList.add('duel-shared-selected');
+            const selected = battle.seats.find(seat => seat.id === card.selectedBy);
+            tile.append(el('span', 'duel-shared-owner', selected?.hero || selected?.nickname || '玩家'));
+          }
           if (tile instanceof HTMLButtonElement) heroButtons.push(tile);
           cards.append(tile);
         }
@@ -1276,7 +1308,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           !(spec.ids.length === 1 && spec.ids[0] === self.id && spec.min === 1);
         table.classList.toggle('choosing', !!canTarget);
         for (const [id, target] of targets) {
-          panels.get(id)!.classList.toggle('targeted', (!!canTarget && chosen.includes(id)) || (!hiddenResponse && !!ownChoice && ownChoice.targetId === id) || (!!waitingInfo && 'playerId' in waitingInfo && waitingInfo.playerId === id));
+          panels.get(id)!.classList.toggle('targeted', (!!canTarget && chosen.includes(id)) || (!hiddenResponse && !!ownChoice && ownChoice.targetId === id) || (!!waitingInfo && 'playerId' in waitingInfo && waitingInfo.playerId === id) || (!paused && !finished && battle.sharedTargetId === id));
           target.disabled = !canTarget || !spec?.ids.includes(id);
           target.setAttribute('aria-pressed', String(chosen.includes(id)));
           const order = skill?.orderedTargets ? chosen.indexOf(id) : -1;
@@ -1603,6 +1635,32 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       }
       lastTable = table;
       lastProps = props;
+      if (turnFlight?.playerId === battle.activeId) {
+        const indicator = table.querySelector<HTMLImageElement>('.duel-turn-indicator');
+        if (indicator) indicator.style.visibility = 'hidden';
+        const flight = turnFlight;
+        if (!flight.started) afterMount(table, () => {
+          if (turnFlight !== flight || flight.started || !table.isConnected || !playLayer.isConnected) return;
+          const target = table.querySelector<HTMLImageElement>('.duel-turn-indicator');
+          if (!target) { clearTurnFlight(); return; }
+          const to = target.getBoundingClientRect();
+          const image = target.cloneNode(true) as HTMLImageElement;
+          image.className = 'duel-turn-flight';
+          image.removeAttribute('style'); image.alt = ''; image.setAttribute('aria-hidden', 'true');
+          Object.assign(image.style, { position: 'fixed', left: '0', top: '0', width: `${flight.from.width}px`, height: `${flight.from.height}px`,
+            objectFit: 'contain', maxWidth: 'none', margin: '0', pointerEvents: 'none' });
+          playLayer.append(image);
+          flight.started = true; flight.image = image;
+          const point = (box: DOMRect) => `translate(${box.left}px, ${box.top}px)`;
+          const animation = image.animate([
+            { transform: point(flight.from), width: `${flight.from.width}px`, height: `${flight.from.height}px` },
+            { transform: point(to), width: `${to.width}px`, height: `${to.height}px` },
+          ],
+            { duration: 650, easing: 'cubic-bezier(.22,.75,.25,1)', fill: 'forwards' });
+          flight.animation = animation;
+          animation.onfinish = animation.oncancel = () => { if (turnFlight === flight) clearTurnFlight(); else image.remove(); };
+        });
+      }
       afterMount(table, () => judgmentDisplay.update(presentation, table, judgmentOrigin, props, animateFlights, preparing, battle.seats));
       lastHandCards = new Map(cardButtons);
       lastPanels = new Map(panels);

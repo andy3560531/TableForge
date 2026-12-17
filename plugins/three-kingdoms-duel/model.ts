@@ -38,7 +38,7 @@ export type ClashJournal = { seq: number; events: ClashEvent[]; contexts: Record
 export type CardFlight = { seq: number; playerId: string; card: PublicCard; materialGroup?: { index: number; count: number }; clashGroupId?: string };
 export type CardPresentation = { eventId: string; kind: 'use' | 'respond' | 'reveal' };
 export type DiscardFlight = { seq: number; card: Card; clashGroupId?: string };
-export type ZoneFlight = { seq: number; card: Card; from: CardZone; to: CardZone; clashGroupId?: string };
+export type ZoneFlight = { seq: number; card: Card; from: CardZone; to: CardZone; clashGroupId?: string; sharedGroupId?: string };
 export type Seat = Player & {
   heroId: string;
   identity: string;
@@ -361,6 +361,7 @@ export type EventFrame = {
   skillLogGroup?: string;
   audioGroups?: string[];
   sharedCardIds?: string[];
+  sharedSelections?: { card: Card; playerId: string }[];
   lossBatchId?: string;
   chainDamage?: Damage;
 };
@@ -464,8 +465,7 @@ export type Battle = {
   judgmentPresentation?: JudgmentPresentation | null;
   judgmentPresentationStack?: JudgmentPresentation[];
   cardPresentationEnabled?: boolean;
-  turnStartWaitEnabled?: boolean;
-  turnStartPending?: boolean;
+  discardPresentationEnabled?: boolean;
   discardPresentation?: { id: string; playerId: string; stage: 'enter' | 'hold' | 'depart'; cards: Card[] } | null;
   cardPresentationMs?: number;
   cardPresentation?: CardPresentation | null;
@@ -476,6 +476,8 @@ export type Battle = {
   discardFlightSeq?: number;
   zoneFlights?: ZoneFlight[];
   zoneFlightSeq?: number;
+  sharedBatches?: { seq: number; selections: { card: Card; playerId: string }[] }[];
+  sharedBatchSeq?: number;
   shaUseTurn?: number;
   shaUseCount?: number;
   history: HistoryEntry[];
@@ -492,7 +494,6 @@ export type ReadonlyEvent = ReadonlyData<RuleEvent>;
 
 export type BattleView = {
   discardPresentation?: { id: string; playerId: string; stage: 'enter' | 'hold' | 'depart'; cards: PublicCard[] } | null;
-  turnStartPending?: boolean;
   modeId?: string;
   heroSelection?: { playerId: string; options: { id: string; label: string; releaseYear?: number }[] } | null;
   activeId: string; turn: number; phase: Phase; canAttack: boolean; winnerId: string | null; result: Result | null;
@@ -514,13 +515,14 @@ export type BattleView = {
   clash?: { events: ClashEvent[]; active: ClashContext | null };
   cardFlights?: CardFlight[];
   discardFlights?: { seq: number; card: PublicCard; clashGroupId?: string }[];
-  zoneFlights?: { seq: number; from: CardZone; to: CardZone; card?: PublicCard; clashGroupId?: string }[];
+  zoneFlights?: { seq: number; from: CardZone; to: CardZone; card?: PublicCard; clashGroupId?: string; sharedGroupId?: string }[];
   discardTop?: NonNullable<BattleView['processingCards']>[number] | null;
   discardCards?: NonNullable<BattleView['processingCards']>;
   revealedCards?: { label: string; suit?: string; rank?: number }[];
   revealedHandCard?: { playerId: string; card: PublicCard } | null;
   processingCards?: (PublicCard & { playedBy?: string; groupUse?: boolean; clashGroupId?: string })[];
-  sharedCards?: { id: string; label: string; definitionId: string; description: string; category: CardDefinition['category']; suit?: string; rank?: number; optionId?: string }[];
+  sharedCards?: (PublicCard & { optionId?: string; selectedBy?: string })[];
+  sharedBatches?: { seq: number; selections: { card: PublicCard; playerId: string }[] }[];
   zoneCards?: { optionId: string; zone: 'hand' | 'equipment' | 'judgment'; card?: NonNullable<BattleView['processingCards']>[number] }[];
   debugCards?: { zone: 'deck' | 'discard'; card: NonNullable<BattleView['processingCards']>[number] }[];
   /** 仅查看者可见的牌堆排序候选牌。 */
@@ -528,6 +530,8 @@ export type BattleView = {
   /** 仅分配者可见的待分配牌。 */
   distributionCards?: PublicCard[];
   sharedChooserId?: string;
+  /** 五谷丰登当前结算目标，独立于可能不公开的响应者。 */
+  sharedTargetId?: string;
   seats: {
     id: string; nickname: string; hero: string; heroId?: string; heroReleaseYear?: number; identity: string;
     hp: number; maxHp: number; eliminated: boolean; linked?: boolean; handCount: number; treasureCount?: number; hand: {

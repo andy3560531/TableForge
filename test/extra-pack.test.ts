@@ -182,6 +182,8 @@ test('火攻由目标展示手牌，使用者可弃同花色手牌造成火伤�
   assert.ok(waitingChoice(s.battle)!.choice.cardIds.includes(cost.id)); s.restore(); s.answer('card', { cardId: cost.id });
   assert.equal(s.battle.seats[1].hp, 3); assert.equal(s.battle.history.findLast(entry => entry.type === 'hp-lost')!.nature, 'fire');
   assert.ok(s.battle.discard.some(card => card.id === cost.id)); assert.equal(s.battle.revealedHandCard, null);
+  assert.ok(s.battle.log.some(line => line.startsWith('a 弃置') && line.includes('杀')));
+  assert.ok(!s.battle.log.some(line => line.startsWith('弃置') && line.includes('杀')));
   assert.ok(s.battle.seats[1].hand.some(card => card.id === shown.id));
 });
 

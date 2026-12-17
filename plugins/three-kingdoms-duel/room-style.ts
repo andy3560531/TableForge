@@ -68,6 +68,9 @@ article.at-table { padding: 0; border: 0; border-radius: 0; background: transpar
 .duel-shared-cards { display: flex; justify-content: safe center; gap: 6px; max-width: 100%; overflow-x: auto; }
 .duel-zone-picker .duel-shared-cards.many { display: grid; grid-template-columns: repeat(var(--card-columns), max-content); overflow-x: auto; }
 .duel-shared-cards .duel-shared-card { width: 130px; zoom: .8; }
+.duel-shared-cards .duel-shared-selected { position: relative; filter: brightness(.8); cursor: default; pointer-events: none; transition: none; }
+.duel-zone-picker .duel-shared-cards .duel-shared-selected:hover { transform: none; outline: none; box-shadow: none; }
+.duel-shared-owner { position: absolute; z-index: 5; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 95%; padding: 4px 7px; border-radius: 4px; color: #fff0c5; background: #202b24e8; font: 700 1rem TableForgeUI, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 
 .duel-shared-cards button.duel-shared-card:hover, .duel-shared-cards button.duel-shared-card:focus-visible { outline: 3px solid #ffe095; outline-offset: -3px; }
 @media (max-width: 800px) { .duel-shared-cards .duel-shared-card { width: 96px; } }
@@ -197,6 +200,7 @@ button.quiet { background: #293b31; color: #ead9ae; border: 1px solid #597060; }
 .duel-revealed.many { display: grid; grid-template-columns: repeat(var(--card-columns), max-content); justify-content: safe center; }
 .duel-clash-slots { display: grid; grid-template-columns: repeat(2, var(--hand-card-width, 130px)); justify-content: center; gap: 4px; }
 .duel-clash-slot { position: relative; width: var(--hand-card-width, 130px); height: calc(var(--hand-card-height, 180px) + 26px); }
+.duel-harvest-active .duel-clash-slot[data-clash-slot="secondary"] { z-index: 10; pointer-events: none; }
 .duel-discard-slot { position: absolute; z-index: 6; top: 50%; left: 50%; transform: translate(-50%, -50%); width: calc(2 * var(--hand-card-width, 130px) + 4px); height: var(--hand-card-height, 180px); pointer-events: none; }
 .duel-discard-slot > .duel-card-actor { position: absolute; top: calc(var(--hand-card-height, 180px) * var(--discard-card-scale, 1) + 3px); left: 50%; transform: translateX(-50%); }
 .duel-center .duel-clash-card { position: absolute; top: 0; transform-origin: top center; }

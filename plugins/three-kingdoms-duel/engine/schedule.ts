@@ -10,7 +10,6 @@ import { applicableHook, collectHooks, sameSkill, seatOrder, skillsInPlay } from
 import { cardZoneOf, moveCard, moveCardWithLoss, seatOf, shuffle, usableHandCards } from './zones.ts';
 import { departJudgmentPresentation, endJudgmentPresentation, pendingJudgmentStage, revealJudgmentPresentation, startJudgmentPresentation } from './judgment-presentation.ts';
 import { pendingCardPresentation, startCardPresentation } from './card-presentation.ts';
-import { pendingTurnStart } from './turn-presentation.ts';
 import { pendingDiscardPresentation } from './discard-presentation.ts';
 import { endAllClashes, endClash, releaseClashResponse } from './clash-presentation.ts';
 import { judgmentRank, judgmentSuit } from '../cards/judgment-text.ts';
@@ -313,7 +312,7 @@ function settleChoice(battle: Battle, registry: Registry, frame: Extract<Frame, 
     ], eventId);
   } else if (resume.kind === 'discard') {
     const cards = selection.kind === 'cards' ? selection.cardIds : selected ? [selected] : [];
-    if (battle.turnStartWaitEnabled && cards.length) {
+    if (battle.discardPresentationEnabled && cards.length) {
       const hand = seatOf(battle, resume.targetId).hand;
       battle.discardPresentation = { id: choice.id, playerId: resume.targetId, stage: 'enter', cards: cards.map(id => ({ ...hand.find(card => card.id === id)! })) };
     }
@@ -322,10 +321,13 @@ function settleChoice(battle: Battle, registry: Registry, frame: Extract<Frame, 
       { type: 'discard-excess', targetId: resume.targetId },
     ], eventId);
   } else if (resume.kind === 'discard-for-damage') {
-    if (selection.kind === 'cards') enqueueEvents(battle, [
+    if (selection.kind === 'cards') {
+      logPlayers(battle, [{ playerId: choice.playerId }, ' 发动「贯石斧」，令此杀继续结算伤害。']);
+      enqueueEvents(battle, [
       ...selection.cardIds.map(cardId => ({ type: 'move' as const, cardId, to: { kind: 'discard' as const }, reason: 'discard' as const })),
       resume.damage,
-    ], eventId);
+      ], eventId);
+    }
   } else if (resume.kind === 'discard-or-damage') {
     if (selection.kind === 'cards') enqueueEvents(battle,
       selection.cardIds.map(cardId => ({ type: 'move' as const, cardId, to: { kind: 'discard' as const }, reason: 'discard' as const })), eventId);
@@ -548,6 +550,7 @@ function announceBattleResult(battle: Battle, result: Result, eventId: string) {
 }
 
 function advanceTurn(battle: Battle, mode: ModeDefinition) {
+  logPlayers(battle, [{ playerId: battle.activeId }, ' 的回合结束。']);
   const next = mode.nextPlayer
     ? mode.nextPlayer(battle)
     : seatOrder(battle).slice(1).find(seat => !seat.eliminated)?.id ??
@@ -568,7 +571,6 @@ function advanceTurn(battle: Battle, mode: ModeDefinition) {
   }
   logPlayers(battle, [{ playerId: player.id }, ' 开始回合。']);
   battle.frames.push({ kind: 'turn', nextPhase: -1 });
-  if (battle.turnStartWaitEnabled) battle.turnStartPending = true;
 }
 
 function stepEvent(battle: Battle, mode: ModeDefinition, registry: Registry, frame: EventFrame) {
@@ -637,6 +639,11 @@ function stepEvent(battle: Battle, mode: ModeDefinition, registry: Registry, fra
         else endJudgmentPresentation(battle);
       }
       if (event.type === 'use-card') {
+        if (frame.sharedSelections?.length) {
+          const batches = battle.sharedBatches ??= [];
+          batches.push({ seq: battle.sharedBatchSeq = (battle.sharedBatchSeq ?? 0) + 1, selections: frame.sharedSelections });
+          if (batches.length > 32) batches.splice(0, batches.length - 32);
+        }
         clearMaterials(battle, [...event.card.materialIds, ...(frame.sharedCardIds ?? [])], frame.id);
         endClash(battle, frame.id);
       }
@@ -722,7 +729,7 @@ function stepEvent(battle: Battle, mode: ModeDefinition, registry: Registry, fra
 
 export function drain(battle: Battle, mode: ModeDefinition, registry: Registry) {
   for (let work = 0; work < 10_000; work++) {
-    if (pendingCardPresentation(battle) || pendingJudgmentStage(battle) || pendingTurnStart(battle) || pendingDiscardPresentation(battle)) return;
+    if (pendingCardPresentation(battle) || pendingJudgmentStage(battle) || pendingDiscardPresentation(battle)) return;
     const frame = battle.frames.at(-1);
     if (battle.result) {
       if (battle.pendingResultAnnouncement && !battle.judgmentPresentation) {

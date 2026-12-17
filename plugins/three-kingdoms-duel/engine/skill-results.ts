@@ -10,6 +10,7 @@ type SkillResult =
   | { kind: 'attack-cancelled'; playerId: string };
 
 type LogPart = string | { playerId: string };
+const phaseLabels: Record<Phase, string> = { prepare: '准备', judge: '判定', draw: '摸牌', play: '出牌', discard: '弃牌', end: '结束' };
 
 /** A hook can also modify or cancel its current event without producing child effects. */
 export function recordSkillAdjustment(battle: Battle, frame: EventFrame, cause: SkillCause, change: NonNullable<HistoryEntry['skillAdjustment']>) {
@@ -27,7 +28,13 @@ export function recordSkillAdjustment(battle: Battle, frame: EventFrame, cause: 
   if (change.amountBefore !== undefined) {
     logPlayers(battle, [{ playerId: cause.ownerId }, ' 将 ', ...subject, `${label}由 ${change.amountBefore} 调整为 ${change.amountAfter}。`]);
   }
-  if (change.cancelled) logPlayers(battle, [{ playerId: cause.ownerId }, ' 取消了 ', ...subject, `${label}。`]);
+  if (change.cancelled) {
+    if (frame.event.type === 'phase') {
+      logPlayers(battle, [{ playerId: frame.event.playerId }, ` 跳过了${phaseLabels[frame.event.phase]}阶段。`]);
+    } else {
+      logPlayers(battle, [{ playerId: cause.ownerId }, ' 取消了 ', ...subject, `${label}。`]);
+    }
+  }
   if (change.armorIgnored && change.targetId) logPlayers(battle, [{ playerId: change.targetId }, ' 的防具对此次攻击无效。']);
 }
 
@@ -49,9 +56,8 @@ function writeSkillResult(battle: Battle, frame: EventFrame, result: SkillResult
     return;
   }
   if (result.kind === 'phase-skip-scheduled') {
-    const phases: Record<Phase, string> = { prepare: '准备', judge: '判定', draw: '摸牌', play: '出牌', discard: '弃牌', end: '结束' };
     record(battle, { type: result.kind, eventId: frame.id, parentId: frame.parentId, ids: [result.playerId], phase: result.phase });
-    logPlayers(battle, [{ playerId: result.playerId }, ` 将跳过${phases[result.phase]}阶段。`]);
+    logPlayers(battle, [{ playerId: result.playerId }, ` 将跳过${phaseLabels[result.phase]}阶段。`]);
     return;
   }
   if (result.kind === 'attack-cancelled') {

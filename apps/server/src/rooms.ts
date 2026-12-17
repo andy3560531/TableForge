@@ -293,7 +293,8 @@ export class Rooms {
         const steps = (this.automaticSteps.get(room.id) ?? 0) + 1;
         if (steps > 256) throw new Error('连续自动阶段超过上限');
         this.automaticSteps.set(room.id, steps);
-        const result = rules.advanceAutomatic!(structuredClone(room.match.state), next.key);
+        const state = rules.recordWait ? rules.recordWait(structuredClone(room.match.state), next.delayMs, { kind: 'automatic', key: next.key }) : structuredClone(room.match.state);
+        const result = rules.advanceAutomatic!(state, next.key);
         this.applyResult(room, result);
         this.publish();
         this.scheduleAutomatic(room);
@@ -350,6 +351,7 @@ export class Rooms {
           const view = room.plugin.rules.view(structuredClone(room.match.state), bot.id);
           const action = room.plugin.rules.botAction!(structuredClone(view), bot.id);
           if (action === null) continue;
+          if (room.plugin.rules.recordWait) room.match.state = room.plugin.rules.recordWait(structuredClone(room.match.state), selected?.delayMs ?? 100, { kind: 'bot', key: selected?.key ?? 'default', playerId: bot.id });
           const progress = room.plugin.rules.botProgressKey?.(structuredClone(room.match.state));
           if (progress !== undefined && this.botProgressKeys.get(room.id) !== progress) {
             this.botProgressKeys.set(room.id, progress);

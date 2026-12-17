@@ -50,6 +50,8 @@ test('克己可跳过弃牌阶段，也可放弃并正常弃牌', () => {
     for (let i = 0; i < 5; i++) s.give('a', 'standard-sha');
     s.act('a', { type: 'end-turn' });
     assert.equal(waitingChoice(s.battle)!.choice.kind, 'trigger'); s.answer(accept ? 'accept' : 'pass');
+    assert.equal(s.battle.log.filter(line => line.includes('跳过了弃牌阶段')).length, accept ? 1 : 0);
+    assert.ok(!s.battle.log.some(line => line.includes('取消了 本次效果')));
     if (accept) { assert.equal(s.battle.seats[0].hand.length, 5); assert.equal(s.battle.activeId, 'b'); }
     else {
       const choice = waitingChoice(s.battle)!.choice; assert.equal(choice.kind, 'discard'); assert.equal(choice.count, 1);

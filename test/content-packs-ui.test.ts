@@ -80,7 +80,7 @@ test('非房主可以看到牌包配置，但不能修改房间设置', () => {
     props.room.members.push({ id: 'b', nickname: '乙', ready: false, online: true, reconnectBy: null, bot: false });
     room.update(props);
     assert.match(root.querySelector('.room-pack-summary')!.textContent!, /示例手牌包.*示例武将包/);
-    assert.match(root.querySelector('.waiting-settings-list')!.textContent!, /回合与机器人等待.*1000 毫秒/);
+    assert.match(root.querySelector('.waiting-settings-list')!.textContent!, /机器人与弃牌展示等待.*1000 毫秒/);
     assert.equal(root.querySelector('details.room-options'), null);
   } finally { cleanup(); }
 });
@@ -92,8 +92,8 @@ test('房主可在房间设置调整展示等待时间，未保存时保留输�
     const form = () => root.querySelector<HTMLFormElement>('details.room-options form')!;
     const set = (value: string) => { input().value = value; input().dispatchEvent(new dom.window.Event('input')); };
     assert.equal(input().value, '1000');
-    assert.match(form().textContent!, /回合与机器人等待/);
-    assert.match(form().textContent!, /每个回合开始前/);
+    assert.match(form().textContent!, /机器人与弃牌展示等待/);
+    assert.match(form().textContent!, /弃牌阶段展示弃牌/);
     set('1200');
     props.room.members[0].ready = true;
     room.update(props);
