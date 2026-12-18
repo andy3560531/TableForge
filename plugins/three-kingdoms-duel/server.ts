@@ -101,6 +101,10 @@ const rules: GameRules = {
     const sharedIds = new Set(battle.frames.flatMap(frame => frame.kind === 'event' ? (frame.sharedCardIds ?? []) : []));
     const sharedTarget = battle.frames.findLast(frame => frame.kind === 'event' && !frame.cancelled &&
       frame.event.type === 'card-target' && frame.event.card.definitionId === 'standard-wugu');
+    const orderedCard = battle.frames.findLast(frame => frame.kind === 'event' && !frame.cancelled &&
+      frame.event.type === 'use-card' && !!frame.event.addedTargetIds?.length);
+    const orderedEvent = orderedCard?.kind === 'event' && orderedCard.event.type === 'use-card' ? orderedCard.event : undefined;
+    const orderedDefinition = orderedEvent && registry.cards.get(orderedEvent.card.definitionId);
     // 根据正在结算的逻辑牌识别群体和多目标用牌，实体牌可能是技能转换的材料。
     const groupUseIds = new Set(battle.frames.flatMap(frame => {
       if (frame.kind !== 'event' || frame.event.type !== 'use-card') return [];
@@ -211,6 +215,10 @@ const rules: GameRules = {
       sharedBatches: (battle.sharedBatches ?? []).map(batch => ({ seq: batch.seq, selections: batch.selections.map(item => ({ playerId: item.playerId, card: publicCard(item.card) })) })),
       ...(waiting?.kind === 'shared-card' ? { sharedChooserId: waiting.playerId } : {}),
       ...(sharedTarget?.kind === 'event' && sharedTarget.event.type === 'card-target' ? { sharedTargetId: sharedTarget.event.targetId } : {}),
+      ...(orderedEvent?.targetIds[0] && orderedEvent.addedTargetIds?.[0] && orderedDefinition &&
+        orderedDefinition.category !== 'response' && orderedDefinition.category !== 'equipment' && orderedDefinition.orderedTargets
+        ? { orderedCardTargets: { primaryId: orderedEvent.targetIds[0], secondaryId: orderedEvent.addedTargetIds[0],
+          labels: [...orderedDefinition.orderedTargets.labels] as [string, string] } } : {}),
       ...(ownChoice?.kind === 'arrange-deck' ? { arrangeDeckCards: ownChoice.cardIds.flatMap(id => { const card = battle.deck.find(item => item.id === id); return card ? [publicCard(card)] : []; }) } : {}),
       ...(ownChoice?.kind === 'distribute-private' && resume?.kind === 'distribute-private' ? { distributionCards: (battle.privatePiles?.[resume.pileId]?.cards ?? []).map(publicCard) } : {}),
       ...(ownChoice?.kind === 'debug-card' && battle.debugMode ? { debugCards: [...battle.deck.map(card => ({ zone: 'deck' as const, card: publicCard(card) })), ...battle.discard.map(card => ({ zone: 'discard' as const, card: publicCard(card) }))] } : {}),
@@ -263,6 +271,7 @@ const rules: GameRules = {
             source: entry ? describeEntry(entry, registry.cards).source : definition.source, category: definition.category,
             target: options?.relation ?? null,
             targets: options ? { ids: options.ids, min: options.min, max: options.max, ...(options.all ? { all: true } : {}) } : null,
+            ...(options?.orderedTargets ? { orderedTargets: options.orderedTargets } : {}),
             canUse: (options?.allowed ?? false) || ((definition.category === 'attack' || definition.category === 'tactic') && definition.recastable && canPlay && !stored) || (ownChoice?.cardIds.includes(card.id) ?? false),
           };
         }) : [],

@@ -371,11 +371,7 @@ test('borrowed sword forces a legal attack without using the holder’s turn quo
     moveCard(battle, weapon.id, { kind: 'equipment', playerId: 'b', slot: 'weapon' });
     const attack = hasAttack ? give('b', 'standard-sha') : null;
     const act = (id: string, action: object) => applyAction(battle, mode, registry, id, { turn: 1, ...action });
-    act('a', { type: 'play-card', cardId: trick.id, targetId: 'b' });
-    const chooseTarget = waitingChoice(battle)!.choice;
-    assert.equal(chooseTarget.kind, 'select-player');
-    const victim = chooseTarget.options!.find(option => option.label === 'c')!;
-    act('a', { type: 'choose', choiceId: chooseTarget.id, selection: 'card', cardId: victim.id });
+    act('a', { type: 'play-card', cardId: trick.id, targetIds: ['b', 'c'] });
     if (attack) {
       const chooseAttack = waitingChoice(battle)!.choice;
       assert.equal(chooseAttack.kind, 'forced-attack');
@@ -385,6 +381,7 @@ test('borrowed sword forces a legal attack without using the holder’s turn quo
       assert.equal(battle.seats.find(seat => seat.id === 'b')!.equipment.weapon?.id, weapon.id);
     } else {
       assert.ok(battle.seats.find(seat => seat.id === 'a')!.hand.some(card => card.id === weapon.id));
+      assert.ok(battle.log.some(line => line.includes('b 将武器') && line.includes('交给 a')));
     }
   }
 });
@@ -402,7 +399,7 @@ test('a countered borrowed sword leaves the weapon in place', () => {
   const weapon = give('b', 'standard-fangtian');
   const counter = give('b', 'standard-wuxie');
   moveCard(battle, weapon.id, { kind: 'equipment', playerId: 'b', slot: 'weapon' });
-  applyAction(battle, mode, registry, 'a', { type: 'play-card', turn: 1, cardId: trick.id, targetId: 'b' });
+  applyAction(battle, mode, registry, 'a', { type: 'play-card', turn: 1, cardId: trick.id, targetIds: ['b', 'a'] });
   const choice = waitingChoice(battle)!.choice;
   applyAction(battle, mode, registry, 'b', { type: 'choose', turn: 1, choiceId: choice.id, selection: 'card', cardId: counter.id });
   assert.equal(waitingChoice(battle), null);

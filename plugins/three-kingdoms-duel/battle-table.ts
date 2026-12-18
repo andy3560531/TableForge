@@ -183,6 +183,9 @@ function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: Ba
   details.setAttribute('aria-label', '查看' + seat.hero + '的武将详情');
   details.title = '武将详情';
   card.append(portrait, el('span', 'duel-seat-frame'), identity, el('strong', 'duel-hero', seat.hero), nickname, details);
+  const cardTargets = battle.orderedCardTargets;
+  const role = cardTargets && (seat.id === cardTargets.primaryId ? cardTargets.labels[0] : seat.id === cardTargets.secondaryId ? cardTargets.labels[1] : null);
+  if (role) card.append(el('span', 'duel-card-target-role', role));
   if (dying) { const label = el('span', 'duel-dying-label', '濒死'); label.setAttribute('role', 'status'); card.append(label); }
   if (seat.eliminated) card.append(el('span', 'duel-eliminated', '已退场'));
   if (!isSelf) {
@@ -1194,14 +1197,16 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       const selection = () => self.hand.find(card => card.id === selectedCard);
       const skillSelection = () => battle.skills.find(skill => skill.id === selectedSkill);
       const responseSelection = () => ownChoice?.conversions?.find(option => option.skillId === selectedResponseSkill);
+      const orderedSelection = () => skillSelection()?.orderedTargets ?? selection()?.orderedTargets;
       const targetSpec = () => {
         if (choice?.kind === 'select-card-target' && ownChoice) return { ids: ownChoice.cardTargets?.[[...selectedMaterials][0]] ?? [], min: 1, max: 1 };
         if (choice?.kind === 'select-players' && ownChoice) return { ids: ownChoice.playerIds ?? [], min: ownChoice.min ?? 1, max: ownChoice.max ?? 1 };
         const skill = skillSelection();
-        if (skill?.orderedTargets) {
+        const ordered = skill?.orderedTargets ?? selection()?.orderedTargets;
+        if (ordered) {
           const first = [...selectedTargets][0];
-          const ids = first ? [first, ...(skill.orderedTargets.pairs[first] ?? [])] : Object.keys(skill.orderedTargets.pairs);
-          return { ...skill.targets, ids };
+          const ids = first ? [first, ...(ordered.pairs[first] ?? [])] : Object.keys(ordered.pairs);
+          return { ...(skill?.targets ?? selection()!.targets!), ids };
         }
         return skill?.targets ?? selection()?.targets ?? null;
       };
@@ -1215,7 +1220,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         const spec = targetSpec();
         if (!spec?.ids.includes(id)) return;
         if (selectedTargets.has(id)) {
-          if (skillSelection()?.orderedTargets && [...selectedTargets][0] === id) selectedTargets.clear();
+          if (orderedSelection() && [...selectedTargets][0] === id) selectedTargets.clear();
           else selectedTargets.delete(id);
         } else {
           if (spec.max === 1) selectedTargets.clear();
@@ -1301,6 +1306,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         syncDebugSelection();
         const card = selection();
         const skill = skillSelection();
+        const ordered = skill?.orderedTargets ?? card?.orderedTargets;
         const conversion = responseSelection();
         const canAct = (isMyTurn || !!ownChoice) && !pending;
         const spec = targetSpec();
@@ -1315,9 +1321,10 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           panels.get(id)!.classList.toggle('targeted', (!!canTarget && chosen.includes(id)) || (!hiddenResponse && !!ownChoice && ownChoice.targetId === id) || (!!waitingInfo && 'playerId' in waitingInfo && waitingInfo.playerId === id) || (!paused && !finished && battle.sharedTargetId === id));
           target.disabled = !canTarget || !spec?.ids.includes(id);
           target.setAttribute('aria-pressed', String(chosen.includes(id)));
-          const order = skill?.orderedTargets ? chosen.indexOf(id) : -1;
-          if (order >= 0 && skill?.orderedTargets) target.dataset.targetLabel = skill.orderedTargets.labels[order];
+          const order = ordered ? chosen.indexOf(id) : -1;
+          if (order >= 0 && ordered) target.dataset.targetLabel = ordered.labels[order];
           else delete target.dataset.targetLabel;
+          if (id === self.id) target.textContent = order >= 0 && ordered ? ordered.labels[order] : '选择自己';
         }
         const trigger = choice?.kind === 'trigger';
         const selectingDiscard = discarding || choice?.kind === 'discard';
@@ -1361,7 +1368,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           conversion ? `请选择 ${conversion.materialCount} 张牌当${responseLabel}使用或打出（已选 ${selectedMaterials.size} 张）` :
           waitingInfo && !ownPlayWaiting ? (('detail' in waitingInfo && waitingInfo.detail) || waitingInfo.title) : ownChoice ? ownChoice.text : choice ? '等待玩家完成选择' : !isMyTurn ? '等待对手行动' :
           discarding ? '选择一张牌弃掉，或跳过弃牌' : skill && selectedMaterials.size < skill.materialCount ? '请选择技能材料' :
-          skill?.orderedTargets && !enoughTargets ? `请选择${skill.orderedTargets.labels[chosen.length]}的角色` :
+          ordered && !enoughTargets ? `请选择${ordered.labels[chosen.length]}的角色` :
           canTarget && !enoughTargets ? `请选择 ${spec.min}–${spec.max} 个目标` :
           card?.description ?? '选一张手牌，或结束出牌');
         renderResponseHint(hint, hintText);
@@ -1668,9 +1675,12 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       afterMount(table, () => judgmentDisplay.update(presentation, table, judgmentOrigin, props, animateFlights, preparing, battle.seats));
       lastHandCards = new Map(cardButtons);
       lastPanels = new Map(panels);
-      if (newTargetLines.length && !paused) requestAnimationFrame(() => {
-        if (generation === motionGeneration && lastTable?.isConnected) animateTargetLines(playLayer, lastPanels, newTargetLines);
-      });
+      if (!paused) for (const line of newTargetLines) {
+        const run = () => requestAnimationFrame(() => {
+          if (generation === motionGeneration && lastTable?.isConnected) animateTargetLines(playLayer, lastPanels, [line]);
+        });
+        if (line.delayMs) setTimeout(run, line.delayMs); else run();
+      }
       clashDisplay.mount(table, props, battle.seats, shownHand);
       if (animateDiscardStage && discardStage) afterMount(table, () => {
         if (!table.isConnected || !playLayer.isConnected) return;

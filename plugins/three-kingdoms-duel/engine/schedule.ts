@@ -34,9 +34,12 @@ function counterContext(battle: Battle, registry: Registry, frame: Extract<Frame
   const origin = parentEvent(battle, frame.eventId)?.event;
   let description = `对 ${target} 的锦囊效果`;
   if (origin?.type === 'card-target') {
-    const label = getCard(origin.card.definitionId, registry.cards).label;
+    const definition = getCard(origin.card.definitionId, registry.cards);
+    const label = definition.label;
     const card = findPublicCard(battle, origin.card.materialIds);
-    description = `${seatOf(battle, origin.sourceId).nickname} 使用的${card ? describeCard(card, registry, label) : `「${label}」`}（目标：${target}）`;
+    const extraLabel = definition.category !== 'equipment' && definition.category !== 'response' ? definition.orderedTargets?.labels[1] : undefined;
+    const added = origin.addedTargetId ? `，${extraLabel ?? '附加目标'}：${seatOf(battle, origin.addedTargetId).nickname}` : '';
+    description = `${seatOf(battle, origin.sourceId).nickname} 使用的${card ? describeCard(card, registry, label) : `「${label}」`}（目标：${target}${added}）`;
   } else if (origin?.type === 'judge' && origin.delayedCardId) {
     const entry = seatOf(battle, origin.targetId).judgments.find(item => item.card.id === origin.delayedCardId);
     if (entry) description = `${target} 判定区的${describeCard(entry.card, registry, entry.definitionId ? registry.cards.get(entry.definitionId)?.label : undefined)}`;
@@ -117,7 +120,7 @@ function finishAssist(battle: Battle, original: AssistContinuation, eventId: str
   if (original.kind === 'force-attack') {
     const actor = seatOf(battle, original.actorId);
     if (!actor.eliminated && !seatOf(battle, original.sourceId).eliminated && actor.equipment.weapon)
-      enqueueEvents(battle, [{ type: 'move', cardId: actor.equipment.weapon.id, to: { kind: 'hand', playerId: original.sourceId } }], eventId);
+      enqueueEvents(battle, [{ type: 'move', cardId: actor.equipment.weapon.id, to: { kind: 'hand', playerId: original.sourceId }, reason: 'borrowed-weapon' }], eventId);
     return;
   }
   continueResponse(battle, original, 0, eventId);
@@ -431,7 +434,7 @@ function settleChoice(battle: Battle, registry: Registry, frame: Extract<Frame, 
         card: { definitionId: card.definition, materialIds: [card.id], ...(card.nature ? { nature: card.nature } : {}) }, targetIds: [target.id] }], eventId);
       enqueueCardLosses(battle, losses, eventId);
     } else {
-      enqueueEvents(battle, [{ type: 'move', cardId: actor.equipment.weapon.id, to: { kind: 'hand', playerId: source.id } }], eventId);
+      enqueueEvents(battle, [{ type: 'move', cardId: actor.equipment.weapon.id, to: { kind: 'hand', playerId: source.id }, reason: 'borrowed-weapon' }], eventId);
     }
   } else if (selected) {
     const losses: CardLoss[] = [];

@@ -71,7 +71,16 @@ export const jiedao: CardDefinition = {
       targetOptions(state as import('../model.ts').Battle, registry,
         { playerId: actor.id, definitionId: sha.id, category: 'attack' }, sha.targets).ids.length > 0;
   },
-  play: (source, target) => [{ type: 'choose-forced-target', sourceId: source.id, targetId: target.id }],
+  orderedTargets: { labels: ['被借刀', '出杀目标'], options: (source, state, registry) => {
+    const sha = registry.cards.get('standard-sha');
+    if (!sha || sha.category !== 'attack') return {};
+    return Object.fromEntries(state.seats.filter(seat => seat.id !== source.id && !seat.eliminated && !!seat.equipment.weapon)
+      .map(seat => [seat.id, targetOptions(state as import('../model.ts').Battle, registry,
+        { playerId: seat.id, definitionId: sha.id, category: 'attack' }, sha.targets).ids]));
+  } },
+  play: (source, target, _card, context) => context.addedTargetId
+    ? [{ type: 'force-attack', sourceId: source.id, actorId: target.id, targetId: context.addedTargetId }]
+    : [{ type: 'choose-forced-target', sourceId: source.id, targetId: target.id }],
 };
 
 export const standardTactics = [wuzhong, wuxie, taoyuan, nanman, wanjian, guohe, shunshou, juedou, wugu, jiedao] as const;

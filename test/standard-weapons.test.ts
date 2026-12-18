@@ -133,9 +133,7 @@ test('借刀杀人中的青龙偃月刀可以追击，不消耗出牌次数', ()
     const choice = waitingChoice(battle)!.choice; assert.equal(choice.playerId, id);
     act(id, { type: 'choose', choiceId: choice.id, selection, ...extra });
   };
-  act('a', { type: 'play-card', cardId: trick.id, targetId: 'b' });
-  const target = waitingChoice(battle)!.choice.options!.find(option => option.label === 'c')!;
-  choose('a', 'card', { cardId: target.id });
+  act('a', { type: 'play-card', cardId: trick.id, targetIds: ['b', 'c'] });
   choose('b', 'card', { cardId: one.id });
   choose('c', 'card', { cardId: shan.id });
   assert.equal(waitingChoice(battle)?.choice.kind, 'trigger'); choose('b', 'accept');

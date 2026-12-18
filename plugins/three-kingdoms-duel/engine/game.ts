@@ -121,9 +121,14 @@ function playCard(battle: Battle, registry: Registry, actor: Seat, action: Actio
   const definition = getCard(card.definition, registry.cards);
   const options = cardOptions(battle, registry, actor, definition, card.id);
   if (!options?.allowed || definition.category === 'response') throw new Error('当前无法使用这张牌');
-  const targetIds = targets(battle, action, options);
+  const selected = targets(battle, action, options, !!options.orderedTargets);
+  if (options.orderedTargets && (selected.length !== 2 || !options.orderedTargets.pairs[selected[0]]?.includes(selected[1]))) {
+    throw new Error('目标顺序或目标组合无效');
+  }
+  const targetIds = options.orderedTargets ? [selected[0]] : selected;
   if (definition.category !== 'equipment') countUse(battle, definition.usage);
-  enqueuePlay(battle, { sourceId: actor.id, card: { definitionId: definition.id, materialIds: [card.id], ...(card.nature ? { nature: card.nature } : {}) }, targetIds });
+  enqueuePlay(battle, { sourceId: actor.id, card: { definitionId: definition.id, materialIds: [card.id], ...(card.nature ? { nature: card.nature } : {}) }, targetIds,
+    ...(options.orderedTargets ? { addedTargetIds: [selected[1]] } : {}) });
 }
 
 function playSkill(battle: Battle, registry: Registry, actor: Seat, action: ActionInput) {

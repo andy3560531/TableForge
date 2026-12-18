@@ -65,7 +65,8 @@ export function countUse(battle: Battle, rule?: UsageRule) {
   if (rule) battle.usage[rule.key] = (battle.usage[rule.key] ?? 0) + 1;
 }
 
-export function cardOptions(battle: Battle, registry: Registry, actor: Seat, definition: CardDefinition, cardId?: string, materialIds?: readonly string[]) {
+export function cardOptions(battle: Battle, registry: Registry, actor: Seat, definition: CardDefinition, cardId?: string, materialIds?: readonly string[]):
+  { ids: string[]; min: number; max: number; relation: TargetRule['relation']; all?: boolean; allowed: boolean; orderedTargets?: import('../model.ts').OrderedTargetOptions } | null {
   if (definition.category === 'response') return null;
   const query = { playerId: actor.id, definitionId: definition.id, category: definition.category, cardId, materialIds };
   let targets = targetOptions(battle, registry, query, definition.category === 'equipment'
@@ -76,6 +77,18 @@ export function cardOptions(battle: Battle, registry: Registry, actor: Seat, def
   }
   const allowed = definition.category === 'equipment' ||
     (usesLeft(battle, registry, query, definition.usage) && (definition.canUse?.(actor, battle) ?? true));
+  if (definition.category !== 'equipment' && definition.orderedTargets) {
+    const living = new Set(battle.seats.filter(seat => !seat.eliminated && seat.hp > 0).map(seat => seat.id));
+    const pairs = Object.fromEntries(Object.entries(definition.orderedTargets.options(actor, battle, registry, materialIds ?? (cardId ? [cardId] : [])))
+      .flatMap(([first, candidates]) => {
+        if (!targets.ids.includes(first)) return [];
+        const seconds = [...new Set(candidates)].filter(second => second !== first && living.has(second));
+        return seconds.length ? [[first, seconds]] : [];
+      }));
+    const ids = [...new Set(Object.entries(pairs).flatMap(([first, seconds]) => [first, ...seconds]))];
+    return { ...targets, ids, min: 2, max: 2, all: false, allowed: allowed && Object.keys(pairs).length > 0,
+      orderedTargets: { labels: [...definition.orderedTargets.labels] as [string, string], pairs } };
+  }
   return { ...targets, allowed: allowed && targets.min <= targets.max };
 }
 

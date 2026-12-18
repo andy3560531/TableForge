@@ -105,10 +105,7 @@ test('借刀杀人使用双牌视为杀，奸雄取得两张材料而非借刀�
   const two = give('b', 'standard-tao');
   battle.seats[2].heroId = 'standard-caocao';
   battle.seats[2].skills.push({ id: 'standard-jianxiong', source: { kind: 'hero', id: 'standard-caocao' } });
-  act('a', { type: 'play-card', cardId: trick.id, targetId: 'b' });
-  const selectTarget = waitingChoice(battle)!.choice;
-  assert.equal(selectTarget.kind, 'select-player');
-  act('a', { type: 'choose', choiceId: selectTarget.id, selection: 'card', cardId: selectTarget.options!.find(option => option.label === 'c')!.id });
+  act('a', { type: 'play-card', cardId: trick.id, targetIds: ['b', 'c'] });
   assert.equal(waitingChoice(battle)!.choice.kind, 'forced-attack');
   convert(battle, act, 'b', [one.id, two.id]);
   assert.equal(battle.seats[2].hp, 3);

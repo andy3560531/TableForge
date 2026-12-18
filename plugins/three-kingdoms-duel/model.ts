@@ -37,7 +37,7 @@ export type ClashContext = { main: ClashGroup; secondary?: ClashGroup; destinati
 export type ClashJournal = { seq: number; events: ClashEvent[]; contexts: Record<string, ClashContext>; order: string[]; cardGroups: Record<string, string>; eventContexts: Record<string, string> };
 export type CardFlight = { seq: number; playerId: string; card: PublicCard; materialGroup?: { index: number; count: number }; clashGroupId?: string };
 /** 已公开的用牌指向，独立于规则结算和实体牌飞行。 */
-export type TargetLine = { seq: number; sourceId: string; targetIds: string[] };
+export type TargetLine = { seq: number; sourceId: string; targetIds: string[]; delayMs?: number };
 export type CardPresentation = { eventId: string; kind: 'use' | 'respond' | 'reveal' };
 export type DiscardFlight = { seq: number; card: Card; clashGroupId?: string };
 export type ZoneFlight = { seq: number; card: Card; from: CardZone; to: CardZone; clashGroupId?: string; sharedGroupId?: string };
@@ -95,7 +95,10 @@ export type CardPoolRules = {
 export type TargetRule = { relation: 'self' | 'opponent' | 'any'; min: number; max: number; maxDistance?: number; all?: boolean };
 export type UsageRule = { key: string; limit: number };
 export type VirtualCard = { definitionId: string; materialIds: string[]; skillId?: string; nature?: DamageNature; damageBonus?: number };
-export type Play = { sourceId: string; card: VirtualCard; targetIds: string[]; ignoreUsage?: boolean; uncounterable?: boolean };
+export type Play = { sourceId: string; card: VirtualCard; targetIds: string[]; addedTargetIds?: string[]; ignoreUsage?: boolean; uncounterable?: boolean };
+
+/** 有顺序的两名角色：首名为牌的作用目标，次名是附加指向。 */
+export type OrderedTargetOptions = { labels: [string, string]; pairs: Record<string, string[]> };
 
 type CardInfo = { id: string; label: string; description: string; source: CardSource; displayType?: 'basic' | 'trick' };
 export type CardDefinition = CardInfo & (
@@ -107,8 +110,10 @@ export type CardDefinition = CardInfo & (
       canUse?(source: ReadonlySeat, state: ReadonlyBattle): boolean;
       filterTarget?(source: ReadonlySeat, target: ReadonlySeat, state: ReadonlyBattle, materialIds?: readonly string[]): boolean;
       canTarget?(source: ReadonlySeat, target: ReadonlySeat, state: ReadonlyBattle, registry: Registry): boolean;
+      orderedTargets?: { labels: readonly [string, string];
+        options(source: ReadonlySeat, state: ReadonlyBattle, registry: Registry, materials: readonly string[]): Record<string, string[]> };
       onUse?(source: ReadonlySeat, card: ReadonlyData<VirtualCard>, state: ReadonlyBattle, context: { eventId: string; targetIds: readonly string[] }): readonly Effect[];
-      play?(source: ReadonlySeat, target: ReadonlySeat, card: ReadonlyData<VirtualCard>, context: { useCardEventId: string | null }): readonly Effect[] }
+      play?(source: ReadonlySeat, target: ReadonlySeat, card: ReadonlyData<VirtualCard>, context: { useCardEventId: string | null; addedTargetId?: string }): readonly Effect[] }
   | { category: 'response'; window: ResponseWindow; amount: number; negateAttack?: boolean }
   | { category: 'equipment'; slot: keyof Equipment; skillIds?: readonly string[]; attackRange?: number }
 );
@@ -232,7 +237,7 @@ export type Effect =
   | { type: 'duel'; sourceId: string; targetId: string; originMaterialIds?: readonly string[]; originCard?: CardOrigin; responseRequirements?: Record<string, number> }
   | { type: 'use-virtual-card'; sourceId: string; targetIds: string[]; definitionId: string; uncounterable?: boolean }
   | { type: 'heal' | 'draw' | 'lose-hp'; targetId: string; amount: number; label?: string; originMaterialIds?: readonly string[] }
-  | { type: 'move'; cardId: string; to: CardZone; reason?: 'discard' | 'equipment-spent' | 'shared-gain' | 'zone-selection'; zoneAction?: { actorId: string; targetId: string } }
+  | { type: 'move'; cardId: string; to: CardZone; reason?: 'discard' | 'equipment-spent' | 'shared-gain' | 'zone-selection' | 'borrowed-weapon'; zoneAction?: { actorId: string; targetId: string } }
   | { type: 'discard-hand-or-draw'; sourceId: string; targetId: string }
   | { type: 'choose-zone-card'; sourceId: string; targetId: string; destination: 'discard' | 'hand'; zones?: readonly ('hand' | 'equipment' | 'judgment')[]; equipmentSlots?: readonly (keyof Equipment)[] }
   /** 私密查看并重新排列牌堆顶的牌。 */
@@ -262,7 +267,7 @@ export type RuleEvent = Effect
   /** 一次移动中同一角色失去的手牌和装备牌；每个实体牌只记录其原区域。 */
   | ({ type: 'cards-lost' } & CardLoss)
   | ({ type: 'use-card' } & Play)
-  | { type: 'card-target'; sourceId: string; targetId: string; card: VirtualCard; directHit?: boolean; uncounterable?: boolean }
+  | { type: 'card-target'; sourceId: string; targetId: string; card: VirtualCard; addedTargetId?: string; directHit?: boolean; uncounterable?: boolean }
   | { type: 'phase'; playerId: string; phase: Phase; skipped?: boolean }
   | { type: 'turn-start' | 'turn-end'; playerId: string }
   | { type: 'discard-excess'; targetId: string }
@@ -537,6 +542,8 @@ export type BattleView = {
   sharedChooserId?: string;
   /** 五谷丰登当前结算目标，独立于可能不公开的响应者。 */
   sharedTargetId?: string;
+  /** 正在结算的有序卡牌目标，供所有玩家查看。 */
+  orderedCardTargets?: { primaryId: string; secondaryId: string; labels: [string, string] };
   seats: {
     id: string; nickname: string; hero: string; heroId?: string; heroReleaseYear?: number; identity: string;
     hp: number; maxHp: number; eliminated: boolean; linked?: boolean; handCount: number; treasureCount?: number; hand: {
@@ -544,6 +551,7 @@ export type BattleView = {
       suit?: string; rank?: number; nature?: DamageNature; displayType?: 'basic' | 'trick'; canRecast?: boolean; stored?: boolean;
       category: CardDefinition['category']; target: TargetRule['relation'] | null; canUse: boolean;
       targets: { ids: string[]; min: number; max: number; all?: boolean } | null;
+      orderedTargets?: OrderedTargetOptions;
     }[];
     equipment: { weapon: string | null; armor: string | null; accessory1: string | null; accessory2: string | null; treasure?: string | null };
     judgmentCards?: NonNullable<BattleView['processingCards']>;

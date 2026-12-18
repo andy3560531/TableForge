@@ -55,7 +55,10 @@ function cardCandidate(view: BattleView, playerId: string, card: HandCard): Cand
   const definition = registry.cards.get(id);
   const choices = card.targets;
   if (!card.canUse || !choices || !definition || definition.category === 'response') return null;
-  const targets = chooseTargets(view, playerId, id, choices, card);
+  const rankedPairs = card.orderedTargets && Object.entries(card.orderedTargets.pairs).flatMap(([first, seconds]) =>
+    seconds.map(second => ({ ids: [first, second], value: targetValue(view, playerId, first, id, card) + targetValue(view, playerId, second, 'standard-sha') * .5 })))
+    .sort((a, b) => b.value - a.value);
+  const targets = card.orderedTargets ? rankedPairs?.[0] : chooseTargets(view, playerId, id, choices, card);
   if (!targets) return null;
   let score = 0;
   if (definition.category === 'equipment') {
