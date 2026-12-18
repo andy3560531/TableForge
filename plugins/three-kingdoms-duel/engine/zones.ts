@@ -41,6 +41,9 @@ export function cardZoneOf(battle: Battle, id: string): CardZone | null {
   for (const [pileId, pile] of Object.entries(battle.privatePiles ?? {})) {
     if (pile.cards.some(card => card.id === id)) return { kind: 'private', playerId: pile.ownerId, pileId };
   }
+  for (const pile of Object.values(battle.publicPiles ?? {})) {
+    if (pile.cards.some(card => card.id === id)) return { kind: 'public', playerId: pile.ownerId, pileId: pile.pileId };
+  }
   for (const seat of battle.seats) {
     if (seat.hand.some(card => card.id === id)) return { kind: 'hand', playerId: seat.id };
     for (const slot of Object.keys(seat.equipment) as (keyof Seat['equipment'])[]) {
@@ -54,6 +57,8 @@ export function cardZoneOf(battle: Battle, id: string): CardZone | null {
 
 export function equipmentPileId(equipmentId: string) { return 'equipment:' + equipmentId; }
 
+export function publicPileKey(playerId: string, pileId: string) { return `${playerId}:${pileId}`; }
+
 /** 附属牌只在装备仍归该角色时可作为手牌使用或打出，不改变实际手牌数。 */
 export function usableHandCards(battle: Battle, seat: Seat): Card[] {
   const equipped = new Set(Object.values(seat.equipment).flatMap(card => card ? [card.id] : []));
@@ -65,6 +70,7 @@ export function moveCard(battle: Battle, id: string, to: CardZone): Card {
   const owner = 'playerId' in to ? seatOf(battle, to.playerId) : null;
   if (to.kind === 'equipment' && owner!.equipment[to.slot]) throw new Error('装备槽已占用');
   if (to.kind === 'private' && battle.privatePiles?.[to.pileId]?.ownerId !== to.playerId) throw new Error('私密牌区不存在');
+  if (to.kind === 'public' && !battle.publicPiles?.[publicPileKey(to.playerId, to.pileId)]) throw new Error('公开牌区不存在');
   const from = cardZoneOf(battle, id);
   if (from?.kind === 'equipment') {
     delete battle.usage[`turn-mark:${from.playerId}:attached:${id}`];
@@ -82,6 +88,10 @@ export function moveCard(battle: Battle, id: string, to: CardZone): Card {
   const processingCard = to.kind === 'discard' ? battle.processing.find(card => card.id === id) : undefined;
   let card = takeFrom(battle.deck, id) ?? takeFrom(battle.discard, id) ?? takeFrom(battle.processing, id);
   if (!card) for (const pile of Object.values(battle.privatePiles ?? {})) {
+    card = takeFrom(pile.cards, id);
+    if (card) break;
+  }
+  if (!card) for (const pile of Object.values(battle.publicPiles ?? {})) {
     card = takeFrom(pile.cards, id);
     if (card) break;
   }
@@ -127,6 +137,7 @@ export function moveCard(battle: Battle, id: string, to: CardZone): Card {
       break;
     }
     case 'private': battle.privatePiles![to.pileId].cards.push(card); break;
+    case 'public': battle.publicPiles![publicPileKey(to.playerId, to.pileId)].cards.push(card); break;
     default: battle[to.kind].push(card);
   }
   return card;

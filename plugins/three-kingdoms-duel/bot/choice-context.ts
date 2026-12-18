@@ -18,6 +18,14 @@ export function choiceContext(battle: Battle, frame: Extract<Frame, { kind: 'cho
     if (duel?.kind === 'duel') { context.sourceId = duel.opponentId; context.remaining = duel.remaining ?? 1; }
   }
   if (resume.kind === 'force-target') context.optionPlayers = { ...resume.players };
+  if (resume.kind === 'bluff-question') {
+    const bluff = battle.frames.findLast(item => item.kind === 'bluff' && item.eventId === resume.bluffEventId);
+    if (bluff?.kind === 'bluff') {
+      context.sourceId = bluff.owner.ownerId;
+      context.targetId = bluff.targetIds[0];
+      context.declaredCard = { definitionId: bluff.definitionId, ...(bluff.nature ? { nature: bluff.nature } : {}), sourceId: bluff.owner.ownerId, targetIds: [...bluff.targetIds] };
+    }
+  }
   if ('hook' in resume) context.skillId = resume.hook.instance.id;
   if (resume.kind === 'ask-assist') context.skillId = resume.owner.instance.id;
   if (resume.kind === 'assist-judgment-offer') context.skillId = resume.skill.instance.id;
@@ -33,6 +41,12 @@ export function choiceContext(battle: Battle, frame: Extract<Frame, { kind: 'cho
   const parent = battle.frames.findLast(item => item.kind === 'event' && item.id === choice.eventId);
   if (parent?.kind === 'event') {
     const event = parent.event;
+    if (event.type === 'phase') context.phase = event.phase;
+    if (resume.kind === 'choose-effect' && event.type === 'choose-effect') {
+      context.skillId = parent.skillCause?.skillId;
+      const effect = event.options[0]?.effects.find(item => 'targetId' in item);
+      if (effect && 'targetId' in effect) context.targetId = effect.targetId;
+    }
     if (!context.targetId && 'targetId' in event && typeof event.targetId === 'string') context.targetId = event.targetId;
     if (!context.sourceId && 'sourceId' in event && typeof event.sourceId === 'string') context.sourceId = event.sourceId;
     if (!context.targetId && event.type === 'use-card') context.targetId = event.targetIds[0];

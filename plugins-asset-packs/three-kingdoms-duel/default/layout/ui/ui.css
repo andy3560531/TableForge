@@ -185,3 +185,28 @@
 .duel-distribution-picker .duel-arrange-entry > .duel-card { cursor: default; }
 .duel-distribution-select { width: 100%; padding: 5px; color: #f8e7bd; background: #49392b; border: 1px solid #aa8658; border-radius: 4px; font: .8rem TableForgeUI, sans-serif; }
 @media (prefers-reduced-motion: reduce) { .duel-arrange-picker { --arrange-swap-duration: 0ms; } }
+/* 蛊惑：扣牌入场、声明和翻面。 */
+.duel-bluff-picker { max-height: min(78dvh, 620px); overflow: auto; }
+.duel-bluff-options { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; }
+.duel-bluff-options .duel-table-card { cursor: pointer; zoom: .72; transition: transform .15s, filter .15s; }
+.duel-bluff-options .duel-table-card:hover, .duel-bluff-options .duel-table-card:focus-visible { transform: translateY(-5px); filter: brightness(1.12); }
+.duel-bluff-presentation { position: absolute; z-index: 20; top: 50%; left: 50%; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 3px; pointer-events: none; }
+.duel-bluff-flip { position: relative; width: var(--hand-card-width, 130px); height: var(--hand-card-height, 180px); perspective: 800px; }
+.duel-bluff-back, .duel-bluff-front { position: absolute; inset: 0; width: 100%; height: 100%; backface-visibility: hidden; transform-style: preserve-3d; }
+.duel-bluff-back { border-radius: 7px; background-position: center; background-size: 100% 100%; }
+.duel-bluff-front { transform: rotateY(0); }
+.duel-bluff-flip.is-revealed:not(.is-animating) .duel-bluff-back { visibility: hidden; }
+.duel-bluff-flip.is-animating .duel-bluff-back { animation: duel-bluff-back .6s ease-in-out both; }
+.duel-bluff-flip.is-animating .duel-bluff-front { animation: duel-bluff-front .6s ease-in-out both; }
+.duel-bluff-label { padding: 2px 8px; border-radius: 4px; color: #fff0bd; background: #1f1710dc; font-size: .82rem; white-space: nowrap; text-shadow: 0 1px 2px #000; }
+@keyframes duel-bluff-back { from { transform: rotateY(0); } to { transform: rotateY(180deg); } }
+@keyframes duel-bluff-front { from { transform: rotateY(-180deg); } to { transform: rotateY(0); } }
+@media (prefers-reduced-motion: reduce) { .duel-bluff-flip.is-animating .duel-bluff-back { animation: none; visibility: hidden; } .duel-bluff-flip.is-animating .duel-bluff-front { animation: none; } }
+.duel-bluff-decision { display: grid; place-items: center; gap: 5px; width: 90px; min-height: 116px; border: 2px solid #bf985c; border-radius: 8px; color: #ffe9b7; background: linear-gradient(145deg, #493a25, #211a15); cursor: pointer; }
+.duel-bluff-challenge-picker { z-index: 22; top: 5%; width: min(90%, 420px); }
+.duel-bluff-decision strong { font: bold 2.4rem KaiTi, serif; color: #d9edcb; }
+.duel-bluff-decision.challenge strong { color: #ffd0a2; }
+.duel-bluff-decision:hover, .duel-bluff-decision:focus-visible { outline: 2px solid #ffdfa0; transform: translateY(-3px); }
+.duel-bluff-vote { position: absolute; z-index: 6; top: 22%; left: 50%; transform: translateX(-50%); padding: 3px 7px; border-radius: 4px; color: #d9f1c4; background: #1e3729e8; font-weight: bold; white-space: nowrap; pointer-events: none; }
+.duel-bluff-vote.challenge { color: #ffe4bd; background: #8d3321ef; }
+@media (max-width: 800px) { .duel-bluff-challenge-picker { top: 5%; transform: translateX(-50%); } }

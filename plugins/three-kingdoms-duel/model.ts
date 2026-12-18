@@ -27,7 +27,7 @@ export type JudgmentPresentationView = Omit<JudgmentPresentation, 'delayed' | 'r
 
 export type ClashSlot = 'main' | 'secondary';
 /** 同一张逻辑牌对应的一组公开实体牌；无实体牌时只用于视觉展示。 */
-export type ClashGroup = { id: string; contextId: string; slot: ClashSlot; playerId: string; cards: PublicCard[]; materialIds: string[]; multiTarget: boolean; responseKind?: string };
+export type ClashGroup = { id: string; contextId: string; slot: ClashSlot; playerId: string; cards: PublicCard[]; materialIds: string[]; multiTarget: boolean; responseKind?: string; alreadyPlaced?: boolean };
 export type ClashEvent =
   | { seq: number; kind: 'enter'; group: ClashGroup }
   | { seq: number; kind: 'move'; contextId: string; groupId: string; cardId: string; to: CardZone }
@@ -47,7 +47,10 @@ export type Seat = Player & {
   hp: number;
   maxHp: number;
   eliminated: boolean;
+  /** 体力不大于零但已由某个技能阻止本次濒死。 */
+  nonPositiveSurvivalSkill?: string;
   linked?: boolean;
+  faceDown?: boolean;
   hand: Card[];
   equipment: Equipment;
   judgments: JudgmentCard[];
@@ -63,6 +66,7 @@ export type Impact = { turn: number; sourceId: string | null; targetId: string; 
 export type CardZone =
   | { kind: 'deck' | 'discard' | 'processing' }
   | { kind: 'private'; playerId: string; pileId: string }
+  | { kind: 'public'; playerId: string; pileId: string }
   | { kind: 'hand'; playerId: string }
   | { kind: 'equipment'; playerId: string; slot: keyof Equipment }
   | { kind: 'judgment'; playerId: string; ruleId: string; definitionId?: string };
@@ -94,8 +98,8 @@ export type CardPoolRules = {
 
 export type TargetRule = { relation: 'self' | 'opponent' | 'any'; min: number; max: number; maxDistance?: number; all?: boolean };
 export type UsageRule = { key: string; limit: number };
-export type VirtualCard = { definitionId: string; materialIds: string[]; skillId?: string; nature?: DamageNature; damageBonus?: number };
-export type Play = { sourceId: string; card: VirtualCard; targetIds: string[]; addedTargetIds?: string[]; ignoreUsage?: boolean; uncounterable?: boolean };
+export type VirtualCard = { definitionId: string; materialIds: string[]; effectiveSuits?: (string | null)[]; skillId?: string; nature?: DamageNature; damageBonus?: number };
+export type Play = { sourceId: string; card: VirtualCard; targetIds: string[]; addedTargetIds?: string[]; ignoreUsage?: boolean; uncounterable?: boolean; presentationAlreadyPlaced?: boolean };
 
 /** 有顺序的两名角色：首名为牌的作用目标，次名是附加指向。 */
 export type OrderedTargetOptions = { labels: [string, string]; pairs: Record<string, string[]> };
@@ -138,15 +142,18 @@ export type Hook = {
   silent?: boolean;
   /** 可选择一张手牌发动；放弃不会触发技能。 */
   selectHandCard?: { prompt: string };
+  selectCard?: { prompt: string; confirmLabel?: string; options(event: ReadonlyEvent, owner: SkillRef, state: ReadonlyBattle, registry: Registry): string[] };
   /** 先选角色，确认后才发动技能；放弃则保留原事件。 */
   selectPlayers?: { prompt: string; min: number; max: number;
-    canSelect(target: ReadonlySeat, owner: SkillRef, state: ReadonlyBattle): boolean };
+    canSelect(target: ReadonlySeat, owner: SkillRef, state: ReadonlyBattle, registry: Registry): boolean };
   /** 按所选牌计算可选目标；用于需要同时支付牌与指定角色的触发技。 */
   selectCardTarget?: { prompt: string;
     options(event: ReadonlyEvent, owner: SkillRef, state: ReadonlyBattle, registry: Registry): Record<string, string[]> };
+  /** 在发动技能时直接选择一项，放弃不会触发技能。 */
+  selectOption?: { prompt: string; options(event: ReadonlyEvent, owner: SkillRef, state: ReadonlyBattle, registry: Registry): { id: string; label: string }[] };
   audioGroup?: string;
   when?(event: ReadonlyEvent, owner: SkillRef, state: ReadonlyBattle, registry: Registry): boolean;
-  run(event: ReadonlyEvent, owner: SkillRef, state: ReadonlyBattle, selectedCardId?: string, selectedPlayerIds?: readonly string[]): SkillOutcome;
+  run(event: ReadonlyEvent, owner: SkillRef, state: ReadonlyBattle, selectedCardId?: string, selectedPlayerIds?: readonly string[], selectedOption?: string): SkillOutcome;
 };
 
 export type Query = {
@@ -173,6 +180,15 @@ export type SkillDefinition = {
   types?: readonly ('锁定技' | '限定技' | '主公技' | '觉醒技' | '转换技')[];
   audioVariants?: number;
   stackable?: boolean;
+  mark?: boolean;
+  /** 声明一张牌并接受其他角色质疑，具体处罚由内容定义提供。 */
+  bluff?: { challengePenaltySkillId: string };
+  /** 技能屏蔽器不删除原技能，条件消失后自然恢复。 */
+  blocksSkill?(candidate: SkillInstance, owner: SkillRef, state: ReadonlyBattle): boolean;
+  /** 判断公开技能牌区是否可以阻止本次濒死或结束救援。 */
+  preventsDying?(owner: SkillRef, state: ReadonlyBattle): boolean;
+  /** 允许其他玩家在自己的出牌阶段使用该角色授予的主动技能。 */
+  activeGrantedTo?(owner: SkillRef, actor: ReadonlySeat, state: ReadonlyBattle, registry: Registry): boolean;
   /** 在一个或多个响应窗口，将实体牌视为另一张牌。 */
   responseAsCard?: ResponseAsCard | readonly ResponseAsCard[];
   /** 响应其他角色请求时，可用一次判定提供指定的响应牌。 */
@@ -184,6 +200,7 @@ export type SkillDefinition = {
     cardAllowed?(definitionId: string): boolean;
   };
   modifiers?: {
+    suit?(value: string | undefined, card: Readonly<Card>, playerId: string, owner: SkillRef, state: ReadonlyBattle): string | undefined;
     distance?(value: number, query: Readonly<Query>, owner: SkillRef, state: ReadonlyBattle): number;
     targets?(value: Readonly<TargetRule>, query: Readonly<Query>, owner: SkillRef, state: ReadonlyBattle): TargetRule;
     forbidTarget?(query: Readonly<Query>, owner: SkillRef, state: ReadonlyBattle): boolean;
@@ -209,20 +226,26 @@ export type SkillDefinition = {
 
 /** 逻辑牌及其使用者独立于实体材料与实际伤害来源。 */
 export type CardOrigin = { definitionId: string; playerId: string; useEventId?: string; nature?: DamageNature };
-export type Damage = { type: 'damage'; sourceId?: string; targetId: string; amount: number; label: string; nature?: DamageNature; originMaterialIds?: readonly string[]; originCard?: CardOrigin; ignoreArmor?: boolean; chained?: boolean };
+export type Damage = { type: 'damage'; sourceId?: string; targetId: string; amount: number; label: string; nature?: DamageNature; originMaterialIds?: readonly string[]; originCard?: CardOrigin; originSuits?: readonly (string | null)[]; sourceDistanceAtDamage?: number; ignoreArmor?: boolean; chained?: boolean };
 export type Effect =
   | Damage
   | (Omit<Damage, 'type'> & { type: 'attack'; directHit?: boolean; responseRequired?: number })
   | { type: 'attack-response'; targetId: string; damage: Damage; remaining: number; attackEventId?: string; supplied?: boolean; ignoreArmor?: boolean }
   | { type: 'adjust-response-requirement'; targetId: string; delta: number }
   | { type: 'set-direct-hit'; targetId: string }
+  | { type: 'increase-card-target-damage'; targetId: string; amount: number }
   | { type: 'redirect-card-target'; sourceId: string; targetId: string }
-  | { type: 'replace-judgment'; sourceId: string; cardId: string }
+  | { type: 'replace-judgment'; sourceId: string; cardId: string; gainOriginal?: boolean }
   | { type: 'cancel-attack'; targetId: string; reason?: 'dodge' }
   | { type: 'slash-dodged'; sourceId: string; targetId: string; damage: Damage }
   | { type: 'phase-draw'; targetId: string; amount: number }
-  | { type: 'set-turn-mark'; targetId: string; mark: string }
+  | { type: 'set-turn-mark'; targetId: string; mark: string; amount?: number }
+  | { type: 'set-limited-skill'; targetId: string; skillId: string }
+  | { type: 'choose-effect'; targetId: string; prompt: string; options: { id: string; label: string; effects: readonly Effect[] }[]; canPass?: boolean }
+  | { type: 'after-damage-draw-lost-hp'; targetId: string; max: number }
+  | { type: 'gain-if-in-pile'; targetId: string; cardId: string }
   | { type: 'toggle-link'; targetId: string }
+  | { type: 'turn-over'; targetId: string }
   | { type: 'chain-damage'; targetId: string; damage: Damage }
   | { type: 'recast'; playerId: string; cardId: string }
   | { type: 'reveal-hand'; sourceId: string; targetId: string; originMaterialIds?: readonly string[]; originCard?: CardOrigin }
@@ -235,8 +258,12 @@ export type Effect =
   | { type: 'choose-damage-cost'; sourceId: string; targetId: string; damage: Damage; excludeCardIds: string[] }
   | (Omit<Damage, 'type'> & { type: 'respond-or-damage'; window: 'sha' | 'attack' })
   | { type: 'duel'; sourceId: string; targetId: string; originMaterialIds?: readonly string[]; originCard?: CardOrigin; responseRequirements?: Record<string, number> }
-  | { type: 'use-virtual-card'; sourceId: string; targetIds: string[]; definitionId: string; uncounterable?: boolean }
+  | { type: 'use-virtual-card'; sourceId: string; targetIds: string[]; definitionId: string; uncounterable?: boolean; ignoreDistance?: boolean; ignoreUsage?: boolean }
   | { type: 'heal' | 'draw' | 'lose-hp'; targetId: string; amount: number; label?: string; originMaterialIds?: readonly string[] }
+  | { type: 'add-public-pile'; targetId: string; pileId: string; label: string; skillId: string; count: number }
+  | { type: 'remove-public-pile'; targetId: string; pileId: string; count: number; minRemaining: number }
+  | { type: 'prevent-dying' | 'stabilize-rescue'; targetId: string; skillId: string }
+  | { type: 'sync-public-piles' | 'report-dying'; targetId: string }
   | { type: 'move'; cardId: string; to: CardZone; reason?: 'discard' | 'equipment-spent' | 'shared-gain' | 'zone-selection' | 'borrowed-weapon'; zoneAction?: { actorId: string; targetId: string } }
   | { type: 'discard-hand-or-draw'; sourceId: string; targetId: string }
   | { type: 'choose-zone-card'; sourceId: string; targetId: string; destination: 'discard' | 'hand'; zones?: readonly ('hand' | 'equipment' | 'judgment')[]; equipmentSlots?: readonly (keyof Equipment)[] }
@@ -260,10 +287,11 @@ export type AssistUseContinuation = { kind: 'use-card-assist'; sourceId: string;
   | { kind: 'force-attack'; sourceId: string; actorId: string; targetId: string }
   | { kind: 'followup-attack'; actorId: string; targetId: string };
 export type AssistContinuation = Extract<OrdinaryResponseContinuation, { kind: 'attack' | 'respond-or-damage' | 'duel' }> | AssistUseContinuation;
-export type ResponseContinuation = OrdinaryResponseContinuation | { kind: 'assist-result'; original: AssistContinuation; definitionId: string; materialIds: string[]; skillId?: string; assistEventId: string }
-  | { kind: 'judgment-replacement'; judgedEventId: string };
+export type ResponseContinuation = OrdinaryResponseContinuation | { kind: 'assist-result'; original: AssistContinuation; definitionId: string; materialIds: string[]; skillId?: string; nature?: DamageNature; assistEventId: string }
+  | { kind: 'judgment-replacement'; judgedEventId: string; gainOriginal?: boolean };
 
 export type RuleEvent = Effect
+  | { type: 'health-lost' | 'health-gained'; targetId: string; amount: number; previousHp: number; sourceId?: string }
   /** 一次移动中同一角色失去的手牌和装备牌；每个实体牌只记录其原区域。 */
   | ({ type: 'cards-lost' } & CardLoss)
   | ({ type: 'use-card' } & Play)
@@ -275,8 +303,8 @@ export type RuleEvent = Effect
   | { type: 'judged'; targetId: string; ruleId: string; card: Card; delayedCardId?: string; delayedDefinitionId?: string; context?: { targetId: string }; assistFor?: { eventId: string; helperId: string } }
   /** 改判完成后，先处理判定牌，再根据结果执行造成判定的效果。 */
   | { type: 'judgment-finished' | 'apply-judgment-result'; targetId: string; ruleId: string; card: Card; delayedCardId?: string; delayedDefinitionId?: string; context?: { targetId: string }; assistFor?: { eventId: string; helperId: string } }
-  | { type: 'use-skill'; owner: SkillRef; targetIds: string[]; materialIds: string[]; asCard?: string }
-  | { type: 'respond'; playerId: string; targetId: string; cardId?: string; materialIds?: string[]; skillId?: string; definitionId: string; amount: number; negatesAttack?: boolean; assisted?: boolean; continuation: ResponseContinuation };
+  | { type: 'use-skill'; owner: SkillRef; targetIds: string[]; materialIds: string[]; effectiveSuits?: (string | null)[]; asCard?: string }
+  | { type: 'respond'; playerId: string; targetId: string; cardId?: string; materialIds?: string[]; skillId?: string; definitionId: string; nature?: DamageNature; amount: number; negatesAttack?: boolean; assisted?: boolean; presentationAlreadyPlaced?: boolean; continuation: ResponseContinuation };
 
 export type JudgmentRule = {
   id: string;
@@ -319,7 +347,11 @@ export type ModeDefinition = {
 
 export type ResponseConversionOption = {
   skillId: string; label: string; definitionId: string; materialCount: number; materialIds: string[];
+  nature?: DamageNature; bluff?: boolean;
 };
+
+export type DeclaredCardOption = { definitionId: string; nature?: DamageNature; label: string;
+  materials: Record<string, { targets: { ids: string[]; min: number; max: number; all?: boolean }; orderedTargets?: OrderedTargetOptions }> };
 
 /** 当前选择者已经知道的结算上下文，供机器人判断，不包含其他人的暗置牌和身份。 */
 export type ChoiceContext = {
@@ -327,6 +359,8 @@ export type ChoiceContext = {
   sourceId?: string;
   targetId?: string;
   skillId?: string;
+  phase?: Phase;
+  declaredCard?: { definitionId: string; nature?: DamageNature; sourceId: string; targetIds: string[] };
   remaining?: number;
   optionPlayers?: Record<string, string>;
   counter?: { definitionId: string; negated: boolean };
@@ -349,6 +383,7 @@ export type Choice = {
   options?: { id: string; label: string }[];
   canPass: boolean;
   passLabel?: string;
+  confirmLabel?: string;
   attack?: Damage;
   /** Public wording is independent of the private choice and may hide the actor. */
   wait?: { action: string; showPlayer?: boolean; ownTitle?: string; hiddenResponse?: boolean };
@@ -373,7 +408,9 @@ export type EventFrame = {
   chainDamage?: Damage;
 };
 export type CardLoss = { targetId: string; handCardIds: string[]; equipmentCardIds: string[]; equipmentCards?: Card[] };
-export type RescueFrame = { kind: 'rescue'; eventId: string; targetId: string; responders: string[]; sourceId?: string };
+export type RescueFrame = { kind: 'rescue'; eventId: string; targetId: string; responders: string[]; sourceId?: string; stabilized?: boolean };
+export type BluffRetryResume = OrdinaryResponseContinuation | { kind: 'force-attack'; sourceId: string; actorId: string; targetId: string }
+  | { kind: 'followup-attack'; actorId: string; targetId: string } | { kind: 'assist-response'; original: AssistContinuation };
 export type Frame =
   | EventFrame
   | { kind: 'card-loss-batch'; id: string; parentId: string | null; losses: CardLoss[] }
@@ -384,6 +421,9 @@ export type Frame =
   | { kind: 'assist-judgment'; eventId: string; helperId: string; skill: SkillRef; success: boolean }
   | { kind: 'counter'; eventId: string; targetId: string; order: string[]; cursor: number; passes: number; negated: boolean; lastResponseId: string | null }
   | { kind: 'duel'; eventId: string; currentId: string; opponentId: string; remaining?: number; responseRequirements?: Record<string, number>; originMaterialIds?: readonly string[]; originCard?: CardOrigin }
+  | { kind: 'bluff'; eventId: string; parentId: string | null; owner: SkillRef; materialId: string; pileId: string;
+      definitionId: string; nature?: DamageNature; targetIds: string[]; responders: string[]; challengerId?: string;
+      stage: 'question' | 'reveal' | 'finish'; success: RuleEvent; retry?: { choice: Choice; resume: BluffRetryResume; window: ResponseWindow } }
   | RescueFrame
   | { kind: 'choice'; choice: Choice; selection: Selection | null; resume: OrdinaryResponseContinuation
       | { kind: 'ask-assist'; owner: SkillRef; playerIds: string[]; original: AssistContinuation }
@@ -395,6 +435,7 @@ export type Frame =
       | { kind: 'fire-attack-cost'; damage: Damage }
       | { kind: 'transfer-equipment'; sourceId: string; equipmentId: string }
       | { kind: 'zone-card'; sourceId: string; targetId?: string; destination: 'discard' | 'hand'; cards: Record<string, string> }
+      | { kind: 'public-pile-card'; targetId: string; pileId: string; cards: Record<string, string>; remaining: number; minRemaining: number }
       | { kind: 'debug-card'; playerId: string }
       | { kind: 'arrange-deck' }
       | { kind: 'distribute-private'; pileId: string; ownerId: string }
@@ -406,6 +447,9 @@ export type Frame =
       | { kind: 'discard-for-damage'; damage: Damage }
       | { kind: 'discard-or-damage'; damage: Damage }
       | { kind: 'hook-card'; hook: HookRef }
+      | { kind: 'hook-option'; hook: HookRef }
+      | { kind: 'choose-effect'; options: { id: string; label: string; effects: readonly Effect[] }[] }
+      | { kind: 'bluff-question'; bluffEventId: string }
       | { kind: 'hook-card-target'; hook: HookRef }
       | { kind: 'hook-players'; hook: HookRef }
       | { kind: 'trigger'; hook: HookRef } }
@@ -429,6 +473,8 @@ export type HistoryEntry = {
 export type Battle = {
   modeId: string;
   cardPackIds?: string[];
+  /** 对局启用的实体牌名及属性，用于声明牌选择。 */
+  cardIdentities?: { definitionId: string; nature?: DamageNature }[];
   heroPoolIds?: string[];
   debugMode?: boolean;
   seats: Seat[];
@@ -438,11 +484,15 @@ export type Battle = {
   /** 处理区实体牌当前对应的出牌或打出角色，离开处理区时清除。 */
   processingCardPlayers?: Record<string, string>;
   privatePiles?: Record<string, { ownerId: string; cards: Card[]; equipmentId?: string }>;
+  /** 全体玩家可见、归属于技能的实体牌区。 */
+  publicPiles?: Record<string, { ownerId: string; pileId: string; label: string; skillId: string; cards: Card[] }>;
   revealedHandCard?: { playerId: string; card: Card } | null;
   activeId: string;
   turn: number;
   phase: Phase;
   usage: Record<string, number>;
+  /** 限定技状态跨回合保留。 */
+  limitedSkills?: Record<string, boolean>;
   skipPhases: { playerId: string; phase: Phase }[];
   responseWindows: ResponseWindow[];
   impact: Impact | null;
@@ -476,6 +526,7 @@ export type Battle = {
   discardPresentation?: { id: string; playerId: string; stage: 'enter' | 'hold' | 'depart'; cards: Card[] } | null;
   cardPresentationMs?: number;
   cardPresentation?: CardPresentation | null;
+  bluffPresentation?: { eventId: string; playerId: string; definitionId: string; nature?: DamageNature; targetIds: string[]; stage: 'hidden' | 'reveal'; decisions: { playerId: string; challenged: boolean }[]; revealed?: Card } | null;
   clash?: ClashJournal;
   cardFlights?: CardFlight[];
   cardFlightSeq?: number;
@@ -510,7 +561,7 @@ export type BattleView = {
   pendingAttack: { sourceId: string | null; targetId: string; label: string; damage: number } | null;
   choice: {
     kind: Choice['kind'] | 'waiting';
-    own: (Pick<Choice, 'id' | 'text' | 'cardIds' | 'playerIds' | 'cardTargets' | 'canPass' | 'options' | 'count' | 'min' | 'max' | 'conversions' | 'passLabel'> & { targetId?: string; context?: ChoiceContext }) | null;
+    own: (Pick<Choice, 'id' | 'text' | 'cardIds' | 'playerIds' | 'cardTargets' | 'canPass' | 'options' | 'count' | 'min' | 'max' | 'conversions' | 'passLabel' | 'confirmLabel'> & { targetId?: string; context?: ChoiceContext }) | null;
   } | null;
   waiting?: { title: string; detail?: string; own: boolean; playerId?: string; kind?: 'play' | 'hidden-response' } | null;
   deckCount: number; discardCount: number; log: string[]; logTimes?: string[]; logEpochs?: (number | null)[]; logIdentities?: Record<string, string>; logPlayers?: { start: number; length: number; playerId: string }[][]; logGroups?: string[]; logCatalog?: { cards: string[]; skills: string[] };
@@ -521,6 +572,7 @@ export type BattleView = {
   recoveryEffects?: { seq: number; targetId: string; label: string; amount: number }[];
   judgmentPresentation?: JudgmentPresentationView | null;
   cardPresentation?: CardPresentation | null;
+  bluffPresentation?: { eventId: string; playerId: string; definitionId: string; label: string; nature?: DamageNature; targetIds: string[]; stage: 'hidden' | 'reveal'; decisions: { playerId: string; challenged: boolean }[]; revealed?: PublicCard } | null;
   clash?: { events: ClashEvent[]; active: ClashContext | null };
   cardFlights?: CardFlight[];
   targetLines?: TargetLine[];
@@ -533,7 +585,7 @@ export type BattleView = {
   processingCards?: (PublicCard & { playedBy?: string; groupUse?: boolean; clashGroupId?: string })[];
   sharedCards?: (PublicCard & { optionId?: string; selectedBy?: string })[];
   sharedBatches?: { seq: number; selections: { card: PublicCard; playerId: string }[] }[];
-  zoneCards?: { optionId: string; zone: 'hand' | 'equipment' | 'judgment'; card?: NonNullable<BattleView['processingCards']>[number] }[];
+  zoneCards?: { optionId: string; zone: 'hand' | 'equipment' | 'judgment' | 'public'; card?: NonNullable<BattleView['processingCards']>[number] }[];
   debugCards?: { zone: 'deck' | 'discard'; card: NonNullable<BattleView['processingCards']>[number] }[];
   /** 仅查看者可见的牌堆排序候选牌。 */
   arrangeDeckCards?: PublicCard[];
@@ -546,7 +598,7 @@ export type BattleView = {
   orderedCardTargets?: { primaryId: string; secondaryId: string; labels: [string, string] };
   seats: {
     id: string; nickname: string; hero: string; heroId?: string; heroReleaseYear?: number; heroPending?: boolean; identity: string;
-    hp: number; maxHp: number; eliminated: boolean; linked?: boolean; handCount: number; treasureCount?: number; hand: {
+    hp: number; maxHp: number; eliminated: boolean; dying?: boolean; linked?: boolean; faceDown?: boolean; handCount: number; treasureCount?: number; marks?: { id: string; label: string; description?: string }[]; publicPiles?: { id: string; label: string; cards: PublicCard[] }[]; hand: {
       id: string; label: string; definitionId?: string; description: string; source: CardSource;
       suit?: string; rank?: number; nature?: DamageNature; displayType?: 'basic' | 'trick'; canRecast?: boolean; stored?: boolean;
       category: CardDefinition['category']; target: TargetRule['relation'] | null; canUse: boolean;
@@ -557,7 +609,7 @@ export type BattleView = {
     judgmentCards?: NonNullable<BattleView['processingCards']>;
     equipmentCards?: Record<'weapon' | 'armor' | 'accessory1' | 'accessory2', (NonNullable<BattleView['processingCards']>[number] & { attackRange?: number }) | null> & { treasure?: (PublicCard & { attackRange?: number }) | null };
   }[];
-  skills: { id: string; label: string; materialCount: number; materialMax?: number; materialIds: string[]; targets: { ids: string[]; min: number; max: number }; orderedTargets?: { labels: [string, string]; pairs: Record<string, string[]> } }[];
+  skills: { id: string; label: string; materialCount: number; materialMax?: number; materialIds: string[]; targets: { ids: string[]; min: number; max: number; all?: boolean }; orderedTargets?: { labels: [string, string]; pairs: Record<string, string[]> }; declarations?: DeclaredCardOption[] }[];
 };
 
 export type ActionInput = Record<string, Json>;

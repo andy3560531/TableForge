@@ -13,6 +13,7 @@ function judgeGood(ruleId: string, card: { suit?: string; rank?: number }): bool
     case 'standard-bagua': case 'standard-tieji': return card.suit === 'heart' || card.suit === 'diamond';
     case 'standard-luoshen': return card.suit === 'spade' || card.suit === 'club';
     case 'standard-ganglie': return card.suit !== 'heart';
+    case 'wind-leiji': return card.suit === 'heart' || card.suit === 'diamond';
     default: return null;
   }
 }
@@ -24,7 +25,15 @@ function bestResponse(view: BattleView, playerId: string, choice: OwnChoice, for
   for (const conversion of choice.conversions ?? []) {
     // 借刀等用杀响应会重新计算距离，避免把自己的武器当材料而使目标失去合法性。
     const ids = forcedAttack ? conversion.materialIds.filter(id => view.seats.find(seat => seat.id === playerId)?.hand.some(card => card.id === id)) : conversion.materialIds;
-    const materials = cheapest(view, playerId, ids).slice(0, conversion.materialCount);
+    const materials = [...ids].sort((a, b) => {
+      const cost = (id: string) => {
+        const card = ownCard(view, playerId, id);
+        const falseDeclaration = conversion.bluff && (card?.definitionId !== conversion.definitionId ||
+          (conversion.definitionId === 'standard-sha' && (card?.nature ?? 'normal') !== (conversion.nature ?? 'normal')));
+        return cardValue(card, view, playerId) + (falseDeclaration ? 2 : 0);
+      };
+      return cost(a) - cost(b);
+    }).slice(0, conversion.materialCount);
     if (materials.length !== conversion.materialCount) continue;
     candidates.push({ cost: materials.reduce((sum, id) => sum + cardValue(ownCard(view, playerId, id), view, playerId), 0),
       selection: { selection: 'conversion', skillId: conversion.skillId, materialIds: materials } });
@@ -54,10 +63,10 @@ function triggerUseful(view: BattleView, playerId: string, choice: OwnChoice): b
   if (context?.kind === 'assist-judgment-offer') return !!context.targetId && attitude(view, playerId, context.targetId) > 0.3;
   const skill = context?.skillId ?? '';
   if (['standard-jianxiong', 'standard-jizhi', 'standard-guanxing', 'standard-yingzi', 'standard-tiandu', 'standard-yiji',
-    'standard-luoshen', 'standard-biyue', 'standard-lianying', 'standard-xiaoji', 'standard-keji', 'standard-bagua'].includes(skill)) return true;
+    'standard-luoshen', 'standard-biyue', 'standard-lianying', 'standard-xiaoji', 'standard-keji', 'standard-bagua', 'wind-jushou', 'wind-buqu'].includes(skill)) return true;
   if (skill === 'standard-luoyi') return view.seats.find(seat => seat.id === playerId)!.hand.some(card => card.category === 'attack' || card.definitionId === 'standard-juedou');
   if (skill === 'standard-fankui' || skill === 'standard-ganglie') return !!context?.sourceId && attitude(view, playerId, context.sourceId) < -0.2;
-  if (['standard-tieji', 'standard-cixiong', 'standard-qilin', 'standard-qinglong', 'standard-guanshi', 'extra-zhuque'].includes(skill)) {
+  if (['standard-tieji', 'standard-cixiong', 'standard-qilin', 'standard-qinglong', 'standard-guanshi', 'extra-zhuque', 'wind-liegong'].includes(skill)) {
     return !!context?.targetId && attitude(view, playerId, context.targetId) < -0.2;
   }
   if (skill === 'standard-hanbing') {
@@ -94,18 +103,39 @@ export function chooseChoice(view: BattleView, playerId: string, choice: OwnChoi
   if (kind === 'distribute-private') return { ...base, selection: 'distribution', assignments: choice.cardIds.map(cardId => ({ cardId, playerId })) };
   if (kind === 'select-players') {
     if (context?.kind === 'transfer-equipment') return pass();
+    if (context?.skillId === 'wind-shensu') {
+      const me = view.seats.find(seat => seat.id === playerId)!;
+      const dangerousJudgment = me.judgmentCards?.some(card => ['standard-lebu', 'extra-bingliang', 'standard-shandian'].includes(card.definitionId));
+      if (context.phase === 'judge' && me.handCount <= 2 && !dangerousJudgment) return pass();
+      if (context.phase === 'discard' && me.handCount <= Math.max(0, me.hp) && !me.faceDown) return pass();
+    }
     const ids = [...(choice.playerIds ?? [])].sort((a, b) => attitude(view, playerId, a) - attitude(view, playerId, b))
       .filter(id => attitude(view, playerId, id) < -0.25).slice(0, choice.max ?? 1);
     if (ids.length < (choice.min ?? 1)) return choice.canPass ? pass() : { ...base, selection: 'players', playerIds: (choice.playerIds ?? []).slice(0, choice.min ?? 1) };
     return { ...base, selection: 'players', playerIds: ids };
   }
   if (kind === 'select-card-target') {
+    if (context?.skillId === 'wind-shensu') {
+      const me = view.seats.find(seat => seat.id === playerId)!;
+      if (me.handCount >= 4 && me.hand.some(card => card.category !== 'equipment')) return pass();
+    }
     const pairs = Object.entries(choice.cardTargets ?? {}).flatMap(([cardId, ids]) => ids.map(id => ({ cardId, id,
       score: -attitude(view, playerId, id) * 3 - cardValue(ownCard(view, playerId, cardId), view, playerId) * 0.25 })));
     pairs.sort((a, b) => b.score - a.score);
     return pairs[0] && pairs[0].score > 0.3 ? { ...base, selection: 'card-target', cardId: pairs[0].cardId, playerId: pairs[0].id } : pass();
   }
   if (kind === 'discard') {
+    if (context?.kind === 'hook-card' && context.judgment) {
+      const judgment = context.judgment;
+      const current = judgeGood(judgment.ruleId, judgment.card);
+      const desired = attitude(view, playerId, judgment.targetId) > 0.25;
+      if (current === null || current === desired) return pass();
+      const candidate = cheapest(view, playerId, choice.cardIds).find(id => {
+        const card = ownCard(view, playerId, id);
+        return !!card && judgeGood(judgment.ruleId, card) === desired && cardValue(card, view, playerId) < 5.5;
+      });
+      return candidate ? { ...base, selection: 'cards', cardIds: [candidate] } : pass();
+    }
     const ids = cheapest(view, playerId, choice.cardIds).slice(0, choice.count ?? 1);
     if (ids.length < (choice.count ?? 1)) return pass();
     const cost = ids.reduce((sum, id) => sum + cardValue(ownCard(view, playerId, id), view, playerId), 0);
@@ -122,6 +152,11 @@ export function chooseChoice(view: BattleView, playerId: string, choice: OwnChoi
   }
   if (kind === 'zone-card') {
     const cards = [...(view.zoneCards ?? [])];
+    if (context?.kind === 'public-pile-card') {
+      const ranks = cards.map(item => item.card?.rank);
+      const duplicate = cards.find(item => ranks.filter(rank => rank === item.card?.rank).length > 1);
+      return selectCard(duplicate?.optionId ?? cards[0]?.optionId ?? choice.cardIds[0]);
+    }
     const friendly = relation > 0.25;
     cards.sort((a, b) => {
       const value = (item: typeof a) => item.zone === 'judgment' ? (friendly ? 10 : -5)
@@ -132,6 +167,17 @@ export function chooseChoice(view: BattleView, playerId: string, choice: OwnChoi
   }
   if (kind === 'select-player') {
     const options = choice.options ?? [];
+    if (context?.kind === 'bluff-question' && context.declaredCard) {
+      const me = view.seats.find(seat => seat.id === playerId);
+      const hostile = attitude(view, playerId, context.declaredCard.sourceId) < -0.25;
+      const threatening = context.declaredCard.targetIds.some(id => attitude(view, playerId, id) > 0.25) ||
+        ['standard-wuzhong', 'standard-tao', 'standard-wuxie'].includes(context.declaredCard.definitionId);
+      return selectCard(hostile && threatening && (me?.hp ?? 0) > 1 ? 'challenge' : 'trust');
+    }
+    if (context?.skillId === 'wind-tianxiang' && target) {
+      const wanted = attitude(view, playerId, target) > 0 ? 'tianxiang-damage' : 'tianxiang-lose-hp';
+      return selectCard(options.find(option => option.id === wanted)?.id ?? options[0]?.id ?? choice.cardIds[0]);
+    }
     const ids = context?.optionPlayers;
     const best = ids ? [...options].sort((a, b) => attitude(view, playerId, ids[a.id]) - attitude(view, playerId, ids[b.id]))[0] : options[0];
     return selectCard(best?.id ?? choice.cardIds[0]);

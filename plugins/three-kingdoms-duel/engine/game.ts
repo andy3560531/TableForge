@@ -7,12 +7,14 @@ import type {
   ActionInput, Battle, CardLoss, CardPoolOptions, ModeDefinition, Play, Registry, Seat, Selection,
 } from '../model.ts';
 import { ask, enqueueCardLosses, enqueueEvents, playWindow, record } from './frames.ts';
-import { availableSkills, cardOptions, countUse } from './queries.ts';
+import { availableSkills, bluffPlayOptions, cardOptions, countUse } from './queries.ts';
+import { beginBluff } from './bluff.ts';
 import { answer, drain, parentEvent, waitingChoice } from './schedule.ts';
 import { seatOrder } from './skills.ts';
 import { draw, moveCardWithLoss, randomIndex, seatOf, shuffle, usableHandCards } from './zones.ts';
 import { pendingCardPresentation } from './card-presentation.ts';
 import { CARD_PRESENTATION_MS } from '../presentation-settings.ts';
+import { effectiveCard } from './card-properties.ts';
 import { pendingDiscardPresentation } from './discard-presentation.ts';
 
 export function createBattle(
@@ -45,7 +47,9 @@ export function createBattle(
       : definition.category !== 'equipment' && definition.response ? [definition.response.window] : [];
   }));
   const battle: Battle = {
-    modeId: mode.id, ...(options.cardPackIds ? { cardPackIds: [...options.cardPackIds] } : {}), ...(heroPoolIds ? { heroPoolIds } : {}), ...(options.debugMode ? { debugMode: true } : {}), ...(presentJudgments ? { judgmentPresentationEnabled: true } : {}), ...(presentCards ? { cardPresentationEnabled: true } : {}), cardPresentationMs: options.cardPresentationMs ?? CARD_PRESENTATION_MS, seats, deck, discard: [], processing: [],
+    modeId: mode.id, ...(options.cardPackIds ? { cardPackIds: [...options.cardPackIds] } : {}),
+    cardIdentities: [...new Map(deck.map(card => [`${card.definition}:${card.nature ?? 'normal'}`, { definitionId: card.definition, ...(card.nature && card.nature !== 'normal' ? { nature: card.nature } : {}) }])).values()],
+    ...(heroPoolIds ? { heroPoolIds } : {}), ...(options.debugMode ? { debugMode: true } : {}), ...(presentJudgments ? { judgmentPresentationEnabled: true } : {}), ...(presentCards ? { cardPresentationEnabled: true } : {}), cardPresentationMs: options.cardPresentationMs ?? CARD_PRESENTATION_MS, seats, deck, discard: [], processing: [],
     ...(presentDiscard ? { discardPresentationEnabled: true } : {}), activeId: '', turn: 1, phase: mode.phases[0], usage: {}, skipPhases: [],
     responseWindows: [...responseWindows], impact: null, impactSeq: null, result: null, log: [],
     history: [], frames: [{ kind: 'turn', nextPhase: -1 }], nextId: 1, rngState: seed >>> 0,
@@ -127,11 +131,31 @@ function playCard(battle: Battle, registry: Registry, actor: Seat, action: Actio
   }
   const targetIds = options.orderedTargets ? [selected[0]] : selected;
   if (definition.category !== 'equipment') countUse(battle, definition.usage);
-  enqueuePlay(battle, { sourceId: actor.id, card: { definitionId: definition.id, materialIds: [card.id], ...(card.nature ? { nature: card.nature } : {}) }, targetIds,
+  enqueuePlay(battle, { sourceId: actor.id, card: { definitionId: definition.id, materialIds: [card.id], effectiveSuits: [effectiveCard(battle, registry, card, actor.id).suit ?? null], ...(card.nature ? { nature: card.nature } : {}) }, targetIds,
     ...(options.orderedTargets ? { addedTargetIds: [selected[1]] } : {}) });
 }
 
 function playSkill(battle: Battle, registry: Registry, actor: Seat, action: ActionInput) {
+  if (typeof action.skillId === 'string' && registry.skills.get(action.skillId)?.bluff) {
+    const skill = bluffPlayOptions(battle, registry, actor).find(item => item.owner.instance.id === action.skillId);
+    const materialIds = ids(action.materialIds ?? [], '声明技能材料无效');
+    const material = materialIds.length === 1 ? usableHandCards(battle, actor).find(card => card.id === materialIds[0]) : undefined;
+    const nature = action.declaredNature === 'fire' || action.declaredNature === 'thunder' ? action.declaredNature : undefined;
+    if (action.declaredNature !== undefined && action.declaredNature !== 'fire' && action.declaredNature !== 'thunder') throw new Error('声明属性无效');
+    const declaration = skill?.declarations.find(item => item.definitionId === action.declaredCardId && item.nature === nature);
+    const options = material && declaration?.materials[material.id];
+    if (!skill || !material || !declaration || !options) throw new Error('声明的牌或材料不可用');
+    const selected = targets(battle, action, options.targets, !!options.orderedTargets);
+    if (options.orderedTargets && (selected.length !== 2 || !options.orderedTargets.pairs[selected[0]]?.includes(selected[1]))) throw new Error('目标顺序或目标组合无效');
+    const targetIds = options.orderedTargets ? [selected[0]] : selected;
+    beginBluff(battle, registry, { owner: skill.owner, materialId: material.id, definitionId: declaration.definitionId,
+      ...(nature ? { nature } : {}), targetIds: selected, parentId: parentEvent(battle)?.id ?? null,
+      success: { type: 'use-card', sourceId: actor.id, targetIds,
+        ...(options.orderedTargets ? { addedTargetIds: [selected[1]] } : {}), presentationAlreadyPlaced: true,
+        card: { definitionId: declaration.definitionId, materialIds: [material.id], skillId: skill.owner.instance.id,
+          effectiveSuits: [effectiveCard(battle, registry, material, actor.id).suit ?? null], ...(nature ? { nature } : {}) } } });
+    return;
+  }
   const options = availableSkills(battle, registry, actor).find(skill => skill.owner.instance.id === action.skillId);
   if (!options) throw new Error('当前无法发动该技能');
   const { active, owner } = options;
@@ -145,6 +169,10 @@ function playSkill(battle: Battle, registry: Registry, actor: Seat, action: Acti
   if (selectedOptions.orderedTargets && (targetIds.length !== 2 || !selectedOptions.orderedTargets.pairs[targetIds[0]]?.includes(targetIds[1]))) throw new Error('目标顺序或目标组合无效');
   countUse(battle, options.usage);
   const asCard = 'asCard' in active ? active.asCard : null;
+  const effectiveSuits = materialIds.map(id => {
+    const card = [...actor.hand, ...Object.values(actor.equipment).filter(item => item !== null), ...usableHandCards(battle, actor)].find(item => item.id === id);
+    return card ? effectiveCard(battle, registry, card, actor.id).suit ?? null : null;
+  });
   if (asCard) {
     const definition = getCard(asCard, registry.cards);
     if (definition.category === 'tactic' || definition.category === 'attack') countUse(battle, definition.usage);
@@ -153,7 +181,7 @@ function playSkill(battle: Battle, registry: Registry, actor: Seat, action: Acti
   if (!active.materials?.retain) for (const id of materialIds) moveCardWithLoss(battle, id, { kind: 'processing' }, losses);
   const parentId = parentEvent(battle)?.id;
   enqueueEvents(battle, [{
-    type: 'use-skill', owner, targetIds, materialIds, ...(asCard ? { asCard } : {}),
+    type: 'use-skill', owner, targetIds, materialIds, ...(asCard ? { asCard, effectiveSuits } : {}),
   }], parentId);
   enqueueCardLosses(battle, losses, parentId);
 }

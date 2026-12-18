@@ -14,7 +14,7 @@ const allCards = (battle: ReturnType<typeof createBattle>) => [...battle.deck, .
 
 test('模式拥有独立默认配置，可以组合标准和示例牌包', () => {
   assert.deepEqual(cardPacks.map(pack => pack.id), ['standard', 'extra', 'example']);
-  assert.deepEqual(heroPacks.map(pack => pack.id), ['standard', 'example']);
+  assert.deepEqual(heroPacks.map(pack => pack.id), ['standard', 'wind', 'example']);
   const duelDefault = defaultPackOptions(duel);
   assert.deepEqual(duelDefault.cardPackIds, ['example', 'extra']);
   assert.deepEqual(duelDefault.heroPackIds, ['example']);

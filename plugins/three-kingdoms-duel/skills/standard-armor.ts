@@ -27,6 +27,8 @@ export const renwangSkill: SkillDefinition = {
   hooks: [{ on: 'attack', timing: 'before', scope: 'target',
     when(event, _owner, battle) {
       if (event.type !== 'attack' || event.label !== '杀' || !event.originMaterialIds?.length) return false;
+      if (event.originSuits?.length === event.originMaterialIds.length)
+        return event.originSuits.every(suit => suit === 'spade' || suit === 'club');
       const materials = event.originMaterialIds.map(id => battle.processing.find(card => card.id === id));
       return materials.every(card => card && (card.suit === 'spade' || card.suit === 'club'));
     },

@@ -77,7 +77,7 @@ function writeSkillResult(battle: Battle, frame: EventFrame, result: SkillResult
   const { card, from, to } = result;
   const sourceOwner = 'playerId' in from ? from.playerId : undefined;
   const destinationOwner = 'playerId' in to ? to.playerId : undefined;
-  const publicZone = (zone: CardZone) => zone.kind === 'discard' || zone.kind === 'processing' || zone.kind === 'equipment' || zone.kind === 'judgment';
+  const publicZone = (zone: CardZone) => zone.kind === 'discard' || zone.kind === 'processing' || zone.kind === 'equipment' || zone.kind === 'judgment' || zone.kind === 'public';
   const cardPublic = to.kind !== 'deck' && (publicZone(from) || publicZone(to));
   const viewers = [...new Set([...((from.kind === 'hand' || from.kind === 'private') ? [from.playerId] : []), ...(to.kind === 'hand' ? [to.playerId] : [])])];
   // The full history is server-side only; cardViewers records the visibility at this moment.

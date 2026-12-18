@@ -49,7 +49,7 @@ test('one human can fill an identity room with active bots and reach their next 
   }
   const user = await command<Session>('auth', { kind: 'register', nickname: '房主' });
   await command('room:create', { name: '机器人测试', gameId: 'three-kingdoms-duel', modeId: 'identity' });
-  await command('room:configure', { name: '机器人测试', modeId: 'identity', gameOptions: { cardPackIds: ['standard', 'example'], heroPackIds: ['example'], debugMode: false } });
+  await command('room:configure', { name: '机器人测试', modeId: 'identity', gameOptions: { cardPackIds: ['standard', 'example'], heroPackIds: ['example'], debugMode: false, cardPresentationMs: 0 } });
   await command('room:fill-bots');
   const room = await until(state => state.room?.members.length === 4);
   assert.equal(room.room!.members.filter(member => member.bot).length, 3);

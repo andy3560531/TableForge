@@ -5,6 +5,7 @@ import { standardPool } from './cards/standard-pool.ts';
 import { extraPool } from './cards/extra-pool.ts';
 import { examplePool } from './cards/example-pool.ts';
 import { standardHeroes } from './heroes/standard.ts';
+import { windHeroes } from './heroes/wind.ts';
 import { frontierCaptain } from './heroes/frontier-captain.ts';
 import { CARD_PRESENTATION_MS, MAX_CARD_PRESENTATION_MS, validCardPresentationMs } from './presentation-settings.ts';
 
@@ -16,6 +17,7 @@ export const cardPacks = [
 ] as const;
 export const heroPacks = [
   { id: 'standard', label: '标准武将包', heroIds: standardHeroes.map(hero => hero.id) },
+  { id: 'wind', label: '神话再临·风（建设中）', heroIds: windHeroes.map(hero => hero.id) },
   { id: 'example', label: '示例武将包', heroIds: [frontierCaptain.id] },
 ] as const;
 

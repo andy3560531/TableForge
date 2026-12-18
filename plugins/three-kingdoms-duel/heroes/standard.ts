@@ -244,7 +244,7 @@ export const tuxi: SkillDefinition = {
   description: '摸牌阶段，你可以改为获得至多两名其他角色的各一张手牌。',
   hooks: [{ on: 'phase-draw', timing: 'before', scope: 'target', priority: 100,
     selectPlayers: { prompt: '请选择一至两名有手牌的其他角色，或不发动突袭', min: 1, max: 2,
-      canSelect: (target, owner) => target.id !== owner.ownerId && !target.eliminated && target.hp > 0 && target.hand.length > 0 },
+      canSelect: (target, owner) => target.id !== owner.ownerId && !target.eliminated && target.hand.length > 0 },
     run: (_event, owner, _battle, _cardId, players) => ({ cancel: true,
       effects: (players ?? []).map(targetId => ({ type: 'choose-zone-card' as const, sourceId: owner.ownerId,
         targetId, destination: 'hand' as const, zones: ['hand'] as const })) }),
@@ -417,7 +417,7 @@ export const lijian: SkillDefinition = {
         const battle = state as Battle;
         const duel = registry.cards.get('standard-juedou');
         if (!duel || duel.category !== 'tactic') return {};
-        const males = battle.seats.filter(seat => seat.id !== owner.ownerId && !seat.eliminated && seat.hp > 0 && registry.heroes.get(seat.heroId)?.gender === 'male');
+        const males = battle.seats.filter(seat => seat.id !== owner.ownerId && !seat.eliminated && registry.heroes.get(seat.heroId)?.gender === 'male');
         return Object.fromEntries(males.map(first => [first.id, males.filter(second => {
           if (first.id === second.id) return false;
           const options = cardOptions(battle, registry, second, duel, undefined, materials);

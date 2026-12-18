@@ -176,11 +176,15 @@ export function createClashDisplay(layer: HTMLElement, renderFace: (node: HTMLEl
             animate([previous], 'leave', undefined, () => { finishGroup(previous); if (context.secondary === previous) delete context.secondary; busy = false; });
             return;
           }
-          queue.shift(); context.secondary = visual(event.group); busy = true;
+          queue.shift(); context.secondary = visual(event.group);
+          if (event.group.alreadyPlaced) { sync(); finishEntry(event.group); continue; }
+          busy = true;
           animate([context.secondary], 'enter', next.origins, () => { busy = false; finishEntry(event.group); });
         } else {
           queue.shift(); const context: VisualContext = { main: visual(event.group) };
-          contexts.set(event.group.contextId, context); order.push(event.group.contextId); busy = true;
+          contexts.set(event.group.contextId, context); order.push(event.group.contextId);
+          if (event.group.alreadyPlaced) { sync(); finishEntry(event.group); continue; }
+          busy = true;
           animate([context.main], 'enter', next.origins, () => { busy = false; finishEntry(event.group); });
         }
       } else if (event.kind === 'move') {

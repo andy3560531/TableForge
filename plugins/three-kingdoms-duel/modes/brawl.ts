@@ -23,7 +23,9 @@ export const brawl: ModeDefinition = {
     const alive = battle.seats.filter(seat => !seat.eliminated);
     if (alive.length > 1) return null;
     // 濒死者仍有机会获救，不能在救援尚未结算时宣布胜利。
-    if (alive.length === 1 && alive[0].hp <= 0) return null;
+    if (alive.length === 1 && alive[0].hp <= 0 && !alive[0].nonPositiveSurvivalSkill) return null;
+    if (alive.length === 1 && battle.frames.some(frame => (frame.kind === 'rescue' && frame.targetId === alive[0].id && !frame.stabilized) ||
+      (frame.kind === 'event' && frame.event.type === 'dying' && frame.event.targetId === alive[0].id && !frame.cancelled))) return null;
     return { winnerIds: alive.map(seat => seat.id), reason: 'elimination' };
   },
 };

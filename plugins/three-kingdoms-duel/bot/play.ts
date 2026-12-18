@@ -84,6 +84,24 @@ function cardCandidate(view: BattleView, playerId: string, card: HandCard): Cand
 
 function skillCandidate(view: BattleView, playerId: string, skill: BattleView['skills'][number]): Candidate | null {
   const me = view.seats.find(seat => seat.id === playerId)!;
+  if (skill.declarations) {
+    const candidates: Candidate[] = [];
+    for (const declaration of skill.declarations) for (const [materialId, options] of Object.entries(declaration.materials)) {
+      const material = ownCard(view, playerId, materialId);
+      const truthful = material?.definitionId === declaration.definitionId &&
+        (declaration.definitionId !== 'standard-sha' || (material.nature ?? 'normal') === (declaration.nature ?? 'normal'));
+      const ordered = options.orderedTargets && Object.entries(options.orderedTargets.pairs).flatMap(([first, seconds]) =>
+        seconds.map(second => ({ ids: [first, second], value: targetValue(view, playerId, first, declaration.definitionId) + targetValue(view, playerId, second, 'standard-sha') * .5 })))
+        .sort((a, b) => b.value - a.value);
+      const targets = options.orderedTargets ? ordered?.[0] : chooseTargets(view, playerId, declaration.definitionId, options.targets);
+      if (!targets) continue;
+      const effect = declaration.definitionId === 'standard-wuzhong' ? 4 : targets.value;
+      const score = effect + (truthful ? 1.2 : -1.8) - cardValue(material, view, playerId) * .2;
+      if (score > 1) candidates.push({ score, action: { type: 'use-skill', turn: view.turn, skillId: skill.id, declaredCardId: declaration.definitionId,
+        ...(declaration.nature ? { declaredNature: declaration.nature } : {}), materialIds: [materialId], targetIds: targets.ids } });
+    }
+    return candidates.sort((a, b) => b.score - a.score)[0] ?? null;
+  }
   // 不以正在装备的武器作转换材料，避免失去武器后目标距离发生变化。
   const eligible = skill.materialIds.filter(id => me.hand.some(card => card.id === id));
   const materials = cheapest(view, playerId, eligible).slice(0, skill.materialCount);
@@ -101,6 +119,10 @@ function skillCandidate(view: BattleView, playerId: string, skill: BattleView['s
     score = chosen.value + 0.8 - cost * 0.3;
   } else if (skill.id === 'standard-kurou') {
     score = me.hp >= 3 && me.handCount <= me.hp + 1 ? 3.8 : 0;
+  } else if (skill.id === 'wind-qimou') {
+    const attacks = me.hand.filter(card => card.definitionId === 'standard-sha');
+    const enemy = view.seats.some(seat => seat.id !== playerId && !seat.eliminated && attitude(view, playerId, seat.id) < -0.25);
+    score = enemy && me.hp >= 3 && attacks.length >= 1 && attacks.every(card => !card.canUse) ? 3.5 : 0;
   } else if (skill.id === 'standard-zhiheng') {
     const expendable = cheapest(view, playerId, eligible).filter(id => cardValue(ownCard(view, playerId, id), view, playerId) < 3.2);
     materials.splice(0, materials.length, ...expendable);
@@ -112,6 +134,10 @@ function skillCandidate(view: BattleView, playerId: string, skill: BattleView['s
     const relation = chosen ? attitude(view, playerId, chosen) : 0;
     targetIds = chosen ? [chosen] : [];
     score = relation * 3.2 + (skill.id === 'standard-jieyin' && me.hp < me.maxHp ? 2.5 : 0) - cost * 0.25;
+  } else if (skill.id === 'wind-huangtian') {
+    const target = skill.targets.ids.find(id => attitude(view, playerId, id) > 0.5);
+    if (!target) return null;
+    targetIds = [target]; score = 1.5;
   } else if (skill.id === 'standard-rende') {
     const chosen = [...skill.targets.ids].sort((a, b) => attitude(view, playerId, b) - attitude(view, playerId, a))[0];
     if (!chosen || attitude(view, playerId, chosen) < 0.5) return null;

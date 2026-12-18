@@ -11,7 +11,7 @@ export function describeCard(card: Card, registry: Registry, label = getCard(car
 
 export function findPublicCard(battle: Battle, ids: readonly string[] | undefined) {
   if (!ids?.length) return undefined;
-  return [...battle.processing, ...battle.discard, ...battle.seats.flatMap(seat => [
+  return [...battle.processing, ...battle.discard, ...Object.values(battle.publicPiles ?? {}).flatMap(pile => pile.cards), ...battle.seats.flatMap(seat => [
     ...seat.judgments.map(entry => entry.card), ...Object.values(seat.equipment).filter((card): card is Card => !!card),
   ])].find(card => ids.includes(card.id));
 }

@@ -40,6 +40,7 @@ export function enterClash(battle: Battle, frame: EventFrame, definition: CardDe
   const group: ClashGroup = { id: frame.id, contextId, slot: event.type === 'use-card' ? 'main' : 'secondary',
     playerId: event.type === 'use-card' ? event.sourceId : event.playerId, cards: cards.map(card => ({ ...card })),
     materialIds: [...materialIds], multiTarget: !!multiTarget,
+    ...(event.presentationAlreadyPlaced ? { alreadyPlaced: true } : {}),
     ...(event.type === 'respond' ? { responseKind: event.continuation.kind } : {}) };
   if (group.slot === 'main') {
     state.contexts[contextId] = { main: group, destinations: {} };

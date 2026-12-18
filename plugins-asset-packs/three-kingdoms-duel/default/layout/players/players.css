@@ -14,6 +14,8 @@
 .duel-seat.awaiting-hero .duel-portrait { object-fit: contain; object-position: center; }
 .duel-seat.acting { border-color: #f5ce7d; box-shadow: inset 0 0 0 1px #bf965d, 0 0 12px #e1b55e6b; }
 .duel-seat.eliminated .duel-portrait { filter: grayscale(1); opacity: .55; }
+.duel-seat.face-down .duel-portrait { filter: grayscale(1) brightness(.5); }
+.duel-face-down-label { position: absolute; left: 50%; top: 50%; z-index: 3; transform: translate(-50%, -50%); color: #fff1cd; font: bold 1.1rem TableForgeUI, sans-serif; pointer-events: none; text-shadow: 0 1px 4px #000; }
 .duel-eliminated { position: absolute; right: 5px; top: 35px; background: #26221ddf; color: #e6d8c4; padding: 3px 5px; border-radius: 3px; font-size: .72rem; }
 .duel-seat.targeted { border-color: #fff5ba; box-shadow: inset 0 0 0 4px #ffe58a, 0 0 0 3px #d94d24, 0 0 22px 8px #ffb12cdb; }
 .duel-target-overlay[data-target-label]::after { content: attr(data-target-label); position: absolute; left: 50%; top: 48%; transform: translate(-50%, -50%); padding: 4px 6px; border-radius: 4px; background: #302018df; color: #ffecba; font: bold .8rem TableForgeUI, sans-serif; white-space: nowrap; }
@@ -64,3 +66,8 @@
 .duel-hero-selection button.duel-hero-option { flex: 0 0 var(--seat-width); padding: 0; text-align: left; cursor: pointer; }
 .duel-hero-selection .duel-hero-option .duel-hero, .duel-hero-selection .duel-hero-option .duel-health { z-index: 1; }
 .duel-hero-selection button.duel-hero-option:hover:not(:disabled), .duel-hero-selection button.duel-hero-option:focus-visible { border-color: #ffe299; box-shadow: 0 0 0 2px #d9ae61, 0 0 16px #ffc97399; }
+.duel-seat-skill-marks { position: absolute; z-index: 4; top: 38px; right: 4px; display: grid; gap: 3px; pointer-events: auto; }
+.duel-seat-skill-mark { border: 1px solid #d6a65a; border-radius: 4px; padding: 2px 4px; background: #57231ddf; color: #ffe2a2; font-size: .7rem; text-shadow: 0 1px 3px #000; }
+.duel-seat-public-piles { position: absolute; z-index: 6; right: 4px; bottom: 32px; display: grid; gap: 3px; }
+.duel-seat-public-pile { min-width: 32px; border: 1px solid #d6a65a; border-radius: 4px; padding: 2px 4px; background: #57231de8; color: #ffe2a2; font-size: .7rem; cursor: pointer; text-shadow: 0 1px 3px #000; }
+.duel-seat-public-pile:hover, .duel-seat-public-pile:focus-visible { background: #953c29; box-shadow: 0 0 6px #ffd27d; }
