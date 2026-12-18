@@ -115,6 +115,8 @@ function renderCardFace(tile: HTMLElement, card: DisplayCard, props: GameRoomPro
 
 function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: BattleView, openHero: (id: string) => void, showWaiting = false) {
   const card = el('div', 'duel-seat');
+  const pendingHero = seat.heroPending === true;
+  if (pendingHero) card.classList.add('awaiting-hero');
   card.dataset.seat = isSelf ? 'self' : 'rival';
   card.dataset.playerId = seat.id;
   card.dataset.camp = seat.identity === '赤营' ? 'ember' : 'ink';
@@ -124,17 +126,17 @@ function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: Ba
     const chain = el('img', 'duel-chain-indicator'); chain.src = props.asset('tiesuo_mark.png'); chain.alt = '连环状态';
     card.append(chain);
   }
-  const dying = !seat.eliminated && seat.hp <= 0;
+  const dying = !pendingHero && !seat.eliminated && seat.hp <= 0;
   if (dying) card.classList.add('dying');
-  if (seat.id === battle.activeId && !battle.winnerId) card.classList.add('acting');
+  if (seat.id === battle.activeId && !battle.winnerId && !battle.heroSelection) card.classList.add('acting');
   const portrait = el('img', 'duel-portrait');
-  const portraitName = seat.heroId === 'frontier-captain' || (!seat.heroId && seat.hero === '烽台校尉')
+  const portraitName = pendingHero ? 'hero_back.png' : seat.heroId === 'frontier-captain' || (!seat.heroId && seat.hero === '烽台校尉')
     ? portraitFile : seat.heroId?.startsWith('standard-') ? `three-kingdoms-duel.hero.${seat.heroId}.portrait.jpg` : null;
   if (portraitName) {
     portrait.onerror = () => { portrait.hidden = true; };
     portrait.src = props.asset(portraitName);
   } else portrait.hidden = true;
-  portrait.alt = '';
+  portrait.alt = pendingHero ? '尚未选择武将' : '';
   portrait.decoding = 'async';
   const health = el('div', 'duel-health');
   health.setAttribute('role', 'img');
@@ -171,7 +173,7 @@ function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: Ba
     identity.title = seat.identity;
     identity.append(badge);
   } else identity.textContent = seat.identity;
-  if (seat.id === battle.activeId && !battle.winnerId && !seat.eliminated) {
+  if (seat.id === battle.activeId && !battle.winnerId && !seat.eliminated && !battle.heroSelection) {
     const turnIndicator = el('img', 'duel-turn-indicator');
     turnIndicator.src = props.asset('turn_indicator.gif');
     turnIndicator.alt = '当前回合';
@@ -179,16 +181,20 @@ function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: Ba
     turnIndicator.onerror = () => { turnIndicator.remove(); };
     card.append(turnIndicator);
   }
-  const details = control('…', () => openHero(seat.id), false, 'duel-hero-detail-trigger');
-  details.setAttribute('aria-label', '查看' + seat.hero + '的武将详情');
-  details.title = '武将详情';
-  card.append(portrait, el('span', 'duel-seat-frame'), identity, el('strong', 'duel-hero', seat.hero), nickname, details);
+  card.append(portrait);
+  if (!pendingHero) {
+    const details = control('…', () => openHero(seat.id), false, 'duel-hero-detail-trigger');
+    details.setAttribute('aria-label', '查看' + seat.hero + '的武将详情');
+    details.title = '武将详情';
+    card.append(el('span', 'duel-seat-frame'), el('strong', 'duel-hero', seat.hero), details);
+  }
+  card.append(identity, nickname);
   const cardTargets = battle.orderedCardTargets;
   const role = cardTargets && (seat.id === cardTargets.primaryId ? cardTargets.labels[0] : seat.id === cardTargets.secondaryId ? cardTargets.labels[1] : null);
   if (role) card.append(el('span', 'duel-card-target-role', role));
   if (dying) { const label = el('span', 'duel-dying-label', '濒死'); label.setAttribute('role', 'status'); card.append(label); }
   if (seat.eliminated) card.append(el('span', 'duel-eliminated', '已退场'));
-  if (!isSelf) {
+  if (!isSelf && !pendingHero) {
     const count = el('span', 'duel-hand-count', String(seat.handCount));
     count.setAttribute('role', 'img');
     count.setAttribute('aria-label', `对手手牌 ${seat.handCount} 张`);
@@ -196,7 +202,7 @@ function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: Ba
     const judgments = judgmentCards(seat, props, false, battle.judgmentPresentation);
     if (judgments) card.append(judgments);
   }
-  card.append(health);
+  if (!pendingHero) card.append(health);
   return card;
 }
 

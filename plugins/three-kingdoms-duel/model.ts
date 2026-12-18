@@ -545,7 +545,7 @@ export type BattleView = {
   /** 正在结算的有序卡牌目标，供所有玩家查看。 */
   orderedCardTargets?: { primaryId: string; secondaryId: string; labels: [string, string] };
   seats: {
-    id: string; nickname: string; hero: string; heroId?: string; heroReleaseYear?: number; identity: string;
+    id: string; nickname: string; hero: string; heroId?: string; heroReleaseYear?: number; heroPending?: boolean; identity: string;
     hp: number; maxHp: number; eliminated: boolean; linked?: boolean; handCount: number; treasureCount?: number; hand: {
       id: string; label: string; definitionId?: string; description: string; source: CardSource;
       suit?: string; rank?: number; nature?: DamageNature; displayType?: 'basic' | 'trick'; canRecast?: boolean; stored?: boolean;

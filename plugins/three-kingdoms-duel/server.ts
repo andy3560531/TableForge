@@ -253,8 +253,10 @@ const rules: GameRules = {
       : judgmentPending ? { title: '正在展示判定', own: false }
         : cardPending ? { title: '正在展示卡牌', own: false } : waitingView(waiting, playerId, battle.seats, playPlayerId),
       seats: battle.seats.map(seat => ({
-        id: seat.id, nickname: seat.nickname, hero: registry.heroes.get(seat.heroId)!.label, heroId: seat.heroId,
-        ...(registry.heroes.get(seat.heroId)!.releaseYear !== undefined ? { heroReleaseYear: registry.heroes.get(seat.heroId)!.releaseYear } : {}),
+        id: seat.id, nickname: seat.nickname,
+        ...(battle.heroSelection?.pendingIds.includes(seat.id) ? { hero: '待选武将', heroPending: true }
+          : { hero: registry.heroes.get(seat.heroId)!.label, heroId: seat.heroId,
+            ...(registry.heroes.get(seat.heroId)!.releaseYear !== undefined ? { heroReleaseYear: registry.heroes.get(seat.heroId)!.releaseYear } : {}) }),
         identity: (mode.identityVisible?.(seat, playerId, battle) ?? true) ? seat.identity : '未知',
         hp: seat.hp, maxHp: seat.maxHp, eliminated: seat.eliminated, linked: seat.linked === true, handCount: seat.hand.length - (battle.discardPresentation?.playerId === seat.id ? battle.discardPresentation.cards.length : 0),
         ...(seat.equipment.treasure ? { treasureCount: Math.max(0, usableHandCards(battle, seat).length - seat.hand.length) } : {}),
