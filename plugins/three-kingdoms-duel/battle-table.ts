@@ -162,6 +162,13 @@ function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: Ba
     const icon = el('img', 'duel-waiting-icon'); icon.src = props.asset('waiting.gif'); icon.alt = '等待中'; nickname.append(icon);
   }
   nickname.title = seat.nickname;
+  const member = props.room.members?.find(player => player.id === seat.id);
+  if (member && !member.online) {
+    const status = el('span', 'duel-connection-status', member.botTakeover ? '托管' : '断线');
+    status.title = member.botTakeover ? '玩家已断线，机器人正在托管' : '玩家已断线，等待重连';
+    status.setAttribute('aria-label', status.title);
+    card.append(status);
+  }
   const identityAssets: Record<string, string> = { '主公': 'identity_zhu.jpg', '忠臣': 'identity_zhong.jpg', '内奸': 'identity_nei.jpg', '反贼': 'identity_fan.jpg', '未知': 'identity_hidden.png' };
   const identity = el('span', 'duel-camp');
   const image = identityAssets[seat.identity];
@@ -358,7 +365,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
   let skillImageOpen = false;
   let logScroll = 0;
   let logCount = 0;
-  let logShowHero = false;
+  let logShowHero = true;
   let logRect: { x: number; y: number; width: number; height: number } | null = null;
   let matchId: string | null = null;
   let turn = 0;
@@ -821,7 +828,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         : winners.length ? winners.map(seat => seat.nickname).join('、') + ' 获胜' : '本局平局')
         : paused ? '对局暂停，等待玩家重连'
         : battle.heroSelection ? (battle.heroSelection.playerId === self.id ? '请选择武将' : '等待玩家选择武将')
-        : judgmentBusy ? '正在展示判定' : cardBusy ? '正在展示卡牌' : ownChoice ? ownChoice.text : choice ? '等待玩家完成选择' : isMyTurn ? '你的回合' : active.nickname + ' 的回合';
+        : judgmentBusy ? '正在展示判定' : cardBusy ? '正在展示卡牌' : ownChoice ? ownChoice.text : choice ? '等待玩家完成选择' : isMyTurn ? '你的回合' : (active.heroPending ? active.nickname : active.hero || active.nickname) + ' 的回合';
       const info = el('div', 'duel-top-info');
       const title = el('strong', 'duel-room-name', props.room.name);
       const mode = props.game.modes.find(mode => mode.id === props.room.modeId);
@@ -1010,7 +1017,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         picker.setAttribute('role', 'dialog');
         picker.setAttribute('aria-label', '五谷丰登待选牌');
         const chooser = battle.seats.find(seat => seat.id === battle.sharedChooserId);
-        picker.append(el('strong', '', ownChoice && choice?.kind === 'shared-card' ? ownChoice.text : chooser ? `等待 ${chooser.nickname} 选择牌` : '五谷丰登'));
+        picker.append(el('strong', '', ownChoice && choice?.kind === 'shared-card' ? ownChoice.text : chooser ? `等待 ${chooser.hero || chooser.nickname} 选择牌` : '五谷丰登'));
         const cards = el('div', 'duel-revealed duel-zone-cards duel-shared-cards');
         for (const card of battle.sharedCards) {
           const tile = card.optionId && ownChoice ? control('', () => {
@@ -1042,7 +1049,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
             toggleTarget(seat.id);
             syncControls();
           }, true, 'duel-target duel-target-overlay');
-          target.setAttribute('aria-label', '选择目标：' + seat.nickname);
+          target.setAttribute('aria-label', '选择目标：' + (seat.hero || seat.nickname));
           panel.append(target);
           panels.set(seat.id, panel);
           targets.set(seat.id, target);
@@ -1190,7 +1197,8 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       const south = el('div', 'duel-south');
       const own = seatPanel(self, true, props, battle, showHero, showWaitingFor(self), pilePopup);
       panels.set(self.id, own);
-      const ownTarget = control('选择自己', () => { toggleTarget(self.id); syncControls(); }, true, 'duel-target');
+      const ownTarget = control('', () => { toggleTarget(self.id); syncControls(); }, true, 'duel-target duel-target-overlay');
+      ownTarget.setAttribute('aria-label', '选择目标：' + (self.hero || self.nickname));
       targets.set(self.id, ownTarget);
       own.append(ownTarget);
       const equipment = equipmentPanel(self, 'duel-own-equipment', props);
@@ -1309,10 +1317,15 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         }
         return skill?.targets ?? selection()?.targets ?? null;
       };
+      function autoTargetSelf(spec: ReturnType<typeof targetSpec>) {
+        if (ownChoice || !spec || ('all' in spec && spec.all) || spec.ids.length !== 1 || spec.ids[0] !== self.id || spec.min !== 1) return false;
+        const relation = skillSelection()?.targets.relation ?? selection()?.target;
+        return relation === 'self' || relation == null;
+      }
       function currentTargets() {
         const spec = targetSpec();
         if (spec && 'all' in spec && spec.all === true) return [...spec.ids];
-        return spec?.ids.length === 1 && spec.ids[0] === self.id && spec.min === 1
+        return autoTargetSelf(spec)
           ? [self.id] : [...selectedTargets].filter(id => spec?.ids.includes(id));
       }
       function toggleTarget(id: string) {
@@ -1438,16 +1451,16 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         const selectingCardTarget = !!ownChoice && choice?.kind === 'select-card-target';
         const canTarget = !discarding && !pending && !!spec && (selectingPlayers || selectingCardTarget || (isMyTurn && !!(skill || card?.canUse))) &&
           !('all' in spec && spec.all === true) &&
-          !(spec.ids.length === 1 && spec.ids[0] === self.id && spec.min === 1);
+          !autoTargetSelf(spec);
+        const autoSelf = isMyTurn && !discarding && !pending && autoTargetSelf(spec);
         table.classList.toggle('choosing', !!canTarget);
         for (const [id, target] of targets) {
-          panels.get(id)!.classList.toggle('targeted', (!!canTarget && chosen.includes(id)) || (!hiddenResponse && !!ownChoice && ownChoice.targetId === id) || (!!waitingInfo && 'playerId' in waitingInfo && waitingInfo.playerId === id) || (!paused && !finished && battle.sharedTargetId === id));
+          panels.get(id)!.classList.toggle('targeted', ((!!canTarget || autoSelf) && chosen.includes(id)) || (!hiddenResponse && !!ownChoice && ownChoice.targetId === id) || (!canTarget && !!waitingInfo && 'playerId' in waitingInfo && waitingInfo.playerId === id) || (!paused && !finished && battle.sharedTargetId === id));
           target.disabled = !canTarget || !spec?.ids.includes(id);
           target.setAttribute('aria-pressed', String(chosen.includes(id)));
           const order = ordered ? chosen.indexOf(id) : -1;
           if (order >= 0 && ordered) target.dataset.targetLabel = ordered.labels[order];
           else delete target.dataset.targetLabel;
-          if (id === self.id) target.textContent = order >= 0 && ordered ? ordered.labels[order] : '选择自己';
         }
         const trigger = choice?.kind === 'trigger';
         const selectingDiscard = discarding || choice?.kind === 'discard';
@@ -1496,7 +1509,8 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           card?.description ?? '选一张手牌，或结束出牌');
         renderResponseHint(hint, hintText);
         if (waitingInfo && !waitingInfo.own && 'playerId' in waitingInfo && waitingInfo.playerId && hintText === waitingInfo.title) {
-          const name = battle.seats.find(seat => seat.id === waitingInfo.playerId)?.nickname;
+          const waitingSeat = battle.seats.find(seat => seat.id === waitingInfo.playerId);
+          const name = waitingSeat && (waitingSeat.heroPending ? waitingSeat.nickname : waitingSeat.hero || waitingSeat.nickname);
           const prefix = name ? `等待 ${name}` : '';
           if (prefix && hintText.startsWith(prefix)) {
             renderResponseHint(hint, prefix);
@@ -1743,6 +1757,14 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       if (logOpen) afterMount(content, () => { content.scrollTop = newLogEntries ? content.scrollHeight : logScroll; logScroll = content.scrollTop; });
       const logButton = control('结算记录', () => { logOpen = !logOpen; logDialog.hidden = !logOpen; if (logOpen) { content.scrollTop = content.scrollHeight; logScroll = content.scrollTop; } }, false, 'duel-log-button');
       banner.append(logButton, menu);
+      table.oncontextmenu = event => {
+        // 只确认已经选好的牌，保留弹窗和输入控件的右键菜单。
+        const target = event.target as Element | null;
+        if (event.button !== 2 || confirm.disabled || !(selectedCard || selectedMaterials.size || selectedDiscards.size) ||
+            heroDetailId || skillDetail || skillImageOpen || target?.closest('[role="dialog"], input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+        event.preventDefault();
+        confirm.click();
+      };
       table.onkeydown = event => {
         if (event.key === 'Escape' && heroDetailId) { const story = heroOverlay.querySelector<HTMLElement>('.duel-hero-story-overlay'); if (story) story.remove(); else showHero(null); event.stopPropagation(); return; }
         if (event.key === 'Escape' && skillImageOpen) { closeImage(); event.stopPropagation(); return; }

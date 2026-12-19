@@ -189,7 +189,7 @@ export function bluffPlayOptions(battle: Battle, registry: Registry, actor: Seat
       for (const card of usableHandCards(battle, actor)) {
         const allowed = cardOptions(battle, registry, actor, definition, undefined, [card.id]);
         if (!allowed?.allowed) continue;
-        materials[card.id] = { targets: { ids: allowed.ids, min: allowed.min, max: allowed.max, ...(allowed.all ? { all: true } : {}) },
+        materials[card.id] = { targets: { ids: allowed.ids, min: allowed.min, max: allowed.max, relation: allowed.relation, ...(allowed.all ? { all: true } : {}) },
           ...(allowed.orderedTargets ? { orderedTargets: allowed.orderedTargets } : {}) };
       }
       return Object.keys(materials).length ? [{ ...identity, label: cardDisplayLabel(definition.id, definition.label, identity.nature), materials }] : [];

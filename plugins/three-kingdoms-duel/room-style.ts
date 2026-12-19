@@ -51,6 +51,7 @@ article.at-table { padding: 0; border: 0; border-radius: 0; background: transpar
 .duel-room-name { color: #f3d39a; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .duel-round-number { color: #c8bfaa; font-size: .84rem; }
 .duel-turn-status { color: #f0d294; font-size: .92rem; }
+.duel-connection-status { position: absolute; top: -20px; right: 0; z-index: 4; padding: 1px 4px; border-radius: 3px; color: #ffe2a2; background: #57231de8; font: 700 .7rem/1.3 TableForgeUI, sans-serif; white-space: nowrap; pointer-events: none; }
 .duel-topbar.entered .duel-turn-status { animation: rally .35s ease-out; }
 .duel-topbar.conclusion .duel-turn-status { animation: rally .55s .4s both; }
 .duel-toolbar { position: relative; z-index: 3; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-inline: 4px; }

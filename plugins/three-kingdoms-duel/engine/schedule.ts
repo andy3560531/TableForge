@@ -7,7 +7,7 @@ import { ask, clearMaterials, continueAttackResponse, describeCard, enqueueCardL
 import { countUse, responseCards, responseConversions, targetOptions } from './queries.ts';
 import { recordSkillAdjustment } from './skill-results.ts';
 import { applicableHook, collectHooks, sameSkill, seatOrder, skillsInPlay } from './skills.ts';
-import { cardZoneOf, moveCard, moveCardWithLoss, seatOf, shuffle, usableHandCards } from './zones.ts';
+import { cardZoneOf, heroName, moveCard, moveCardWithLoss, seatOf, shuffle, usableHandCards } from './zones.ts';
 import { departJudgmentPresentation, endJudgmentPresentation, pendingJudgmentStage, revealJudgmentPresentation, startJudgmentPresentation } from './judgment-presentation.ts';
 import { pendingCardPresentation, startCardPresentation } from './card-presentation.ts';
 import { pendingDiscardPresentation } from './discard-presentation.ts';
@@ -33,7 +33,7 @@ function queueHooks(battle: Battle, registry: Registry, frame: EventFrame, timin
 }
 
 function counterContext(battle: Battle, registry: Registry, frame: Extract<Frame, { kind: 'counter' }>) {
-  const target = seatOf(battle, frame.targetId).nickname;
+  const target = heroName(battle, registry, frame.targetId);
   const origin = parentEvent(battle, frame.eventId)?.event;
   let description = `对 ${target} 的锦囊效果`;
   if (origin?.type === 'card-target') {
@@ -41,8 +41,8 @@ function counterContext(battle: Battle, registry: Registry, frame: Extract<Frame
     const label = definition.label;
     const card = findPublicCard(battle, origin.card.materialIds);
     const extraLabel = definition.category !== 'equipment' && definition.category !== 'response' ? definition.orderedTargets?.labels[1] : undefined;
-    const added = origin.addedTargetId ? `，${extraLabel ?? '附加目标'}：${seatOf(battle, origin.addedTargetId).nickname}` : '';
-    description = `${seatOf(battle, origin.sourceId).nickname} 使用的${card ? describeCard(card, registry, label) : `「${label}」`}（目标：${target}${added}）`;
+    const added = origin.addedTargetId ? `，${extraLabel ?? '附加目标'}：${heroName(battle, registry, origin.addedTargetId)}` : '';
+    description = `${heroName(battle, registry, origin.sourceId)} 使用的${card ? describeCard(card, registry, label) : `「${label}」`}（目标：${target}${added}）`;
   } else if (origin?.type === 'judge' && origin.delayedCardId) {
     const entry = seatOf(battle, origin.targetId).judgments.find(item => item.card.id === origin.delayedCardId);
     if (entry) description = `${target} 判定区的${describeCard(entry.card, registry, entry.definitionId ? registry.cards.get(entry.definitionId)?.label : undefined)}`;
@@ -51,7 +51,7 @@ function counterContext(battle: Battle, registry: Registry, frame: Extract<Frame
   if (previous && previous.ids?.[0]) {
     const card = findPublicCard(battle, previous.cardIds);
     const name = card ? describeCard(card, registry) : '「无懈可击」';
-    return `${seatOf(battle, previous.ids[0]).nickname} 打出的${name}（针对${description}）`;
+    return `${heroName(battle, registry, previous.ids[0])} 打出的${name}（针对${description}）`;
   }
   return description;
 }
@@ -938,7 +938,7 @@ export function drain(battle: Battle, mode: ModeDefinition, registry: Registry) 
           if (seat.eliminated || seat.skills.some(skill => skill.id === rule.challengePenaltySkillId)) break;
           const declared = cardDisplayLabel(frame.definitionId, getCard(frame.definitionId, registry.cards).label, frame.nature);
           ask(battle, { eventId: frame.eventId, playerId: responder, kind: 'select-player',
-            text: `${actor.nickname} 声明${frame.success.type === 'use-card' ? '使用' : '打出'}「${declared}」，是否质疑？`,
+            text: `${heroName(battle, registry, actor.id)} 声明${frame.success.type === 'use-card' ? '使用' : '打出'}「${declared}」，是否质疑？`,
             cardIds: ['trust', 'challenge'], options: [{ id: 'trust', label: '不质疑' }, { id: 'challenge', label: '质疑' }], canPass: false,
             wait: { action: '决定是否质疑', showPlayer: true, ownTitle: '请选择是否质疑' } },
           { kind: 'bluff-question', bluffEventId: frame.eventId });
@@ -1124,8 +1124,8 @@ export function drain(battle: Battle, mode: ModeDefinition, registry: Registry) 
           const conversions = responseConversions(battle, registry, actor, 'rescue', target.id).map(({ owner: _owner, ...option }) => option);
           ask(battle, {
             eventId: frame.eventId, playerId: actor.id, kind: 'rescue',
-            text: `救援 ${target.nickname}，或放弃响应`, cardIds: responseCards(registry, actor, 'rescue', battle, target.id), conversions, canPass: true,
-            wait: { action: `决定是否救援 ${target.nickname}`, showPlayer: true, ownTitle: `请决定是否救援 ${target.nickname}` },
+            text: `救援 ${heroName(battle, registry, target.id)}，或放弃响应`, cardIds: responseCards(registry, actor, 'rescue', battle, target.id), conversions, canPass: true,
+            wait: { action: `决定是否救援 ${heroName(battle, registry, target.id)}`, showPlayer: true, ownTitle: `请决定是否救援 ${heroName(battle, registry, target.id)}` },
           }, { kind: 'rescue', targetId: target.id });
         }
         break;

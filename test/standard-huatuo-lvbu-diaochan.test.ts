@@ -56,6 +56,81 @@ test('青囊只可弃置手牌治疗已受伤角色，每出牌阶段限一次',
   assert.throws(() => s.act('a', { type: 'use-skill', skillId: 'standard-qingnang', materialIds: [cost.id], targetId: 'b' }));
 });
 
+test('青囊可点击整张本方武将牌选择自己，并显示和取消选中状态', async () => {
+  for (const otherHurt of [false, true]) {
+    const s = setup(['standard-huatuo']);
+    s.battle.seats[0].hp = 2;
+    if (otherHurt) s.battle.seats[1].hp = 2;
+    const cost = s.give('a', 'standard-sha');
+    const peach = s.give('a', 'standard-tao');
+    const view = s.view('a');
+    const dom = new JSDOM('<main></main><div id="layer"></div>', { url: 'http://localhost/' }), win = dom.window;
+    const old = { document: globalThis.document, window: globalThis.window, HTMLButtonElement: globalThis.HTMLButtonElement,
+      requestAnimationFrame: globalThis.requestAnimationFrame, matchMedia: globalThis.matchMedia, getComputedStyle: globalThis.getComputedStyle };
+    globalThis.document = win.document; globalThis.window = win as unknown as Window & typeof globalThis; globalThis.HTMLButtonElement = win.HTMLButtonElement;
+    globalThis.requestAnimationFrame = (() => 0) as typeof requestAnimationFrame;
+    globalThis.matchMedia = (() => ({ matches: true })) as unknown as typeof matchMedia;
+    globalThis.getComputedStyle = win.getComputedStyle.bind(win) as typeof getComputedStyle;
+    const actions: Json[] = [];
+    const props = { player: { id: 'a', nickname: 'a' }, connected: true, message: '', asset: () => '/asset.png',
+      room: { phase: 'playing', matchId: 'one', modeId: 'duel', name: '测试', hostId: 'a' }, game: { modes: [{ id: 'duel', label: '测试' }] },
+      controls: { play: async (action: Json) => { actions.push(action); return true; } } } as unknown as GameRoomProps;
+    try {
+      const renderer = createBattleTable({ get: () => ({ bgm: 50, effects: 50 }), set: () => {} }, win.document.querySelector<HTMLElement>('#layer')!);
+      const table = renderer.render(props, view); win.document.querySelector('main')!.append(table);
+      const button = (text: string) => [...table.querySelectorAll<HTMLButtonElement>('.duel-toolbar button')].find(node => node.textContent === text)!;
+      button('青囊').click();
+      table.querySelector<HTMLButtonElement>(`.duel-hand [data-card-id="${cost.id}"]`)!.click();
+      const own = table.querySelector<HTMLElement>('.duel-seat[data-player-id="a"]')!;
+      const self = own.querySelector<HTMLButtonElement>('.duel-target-overlay')!;
+      assert.equal(self.disabled, false);
+      assert.equal(self.textContent, '');
+      assert.equal(button('确认发动').disabled, true);
+      assert.ok(!own.classList.contains('targeted'));
+      self.click();
+      assert.equal(self.getAttribute('aria-pressed'), 'true');
+      assert.ok(own.classList.contains('targeted'));
+      assert.equal(button('确认发动').disabled, false);
+      self.click();
+      assert.equal(self.getAttribute('aria-pressed'), 'false');
+      assert.ok(!own.classList.contains('targeted'));
+      assert.equal(button('确认发动').disabled, true);
+      if (otherHurt) {
+        const other = table.querySelector<HTMLElement>('.duel-seat[data-player-id="b"]')!;
+        other.querySelector<HTMLButtonElement>('.duel-target-overlay')!.click();
+        assert.ok(other.classList.contains('targeted'));
+        self.click();
+        assert.ok(!other.classList.contains('targeted'));
+      } else self.click();
+      assert.ok(own.classList.contains('targeted'));
+      button('确认发动').click(); await Promise.resolve();
+      assert.deepEqual(actions[0], { type: 'use-skill', turn: 1, skillId: 'standard-qingnang', materialIds: [cost.id], targetIds: ['a'] });
+      table.querySelector<HTMLButtonElement>(`.duel-hand [data-card-id="${peach.id}"]`)!.click();
+      assert.ok(own.classList.contains('targeted'));
+      assert.equal(button('确认出牌').disabled, false);
+      button('确认出牌').click(); await Promise.resolve();
+      assert.deepEqual(actions[1], { type: 'play-card', turn: 1, cardId: peach.id, targetIds: ['a'] });
+      if (!otherHurt) {
+        const choiceView = structuredClone(view);
+        choiceView.choice = { kind: 'select-players', own: { id: 'choose-self', text: '选择目标', cardIds: [], playerIds: ['a'], min: 1, max: 1, canPass: false } };
+        choiceView.waiting = { title: '请选择目标', own: true };
+        const choiceTable = renderer.render(props, choiceView);
+        const choiceOwn = choiceTable.querySelector<HTMLElement>('.duel-seat[data-player-id="a"]')!;
+        const choiceTarget = choiceOwn.querySelector<HTMLButtonElement>('.duel-target-overlay')!;
+        const choiceConfirm = [...choiceTable.querySelectorAll<HTMLButtonElement>('.duel-toolbar button')].find(node => node.textContent === '确认目标')!;
+        assert.equal(choiceConfirm.disabled, true);
+        assert.equal(choiceTarget.disabled, false);
+        choiceTarget.click();
+        assert.ok(choiceOwn.classList.contains('targeted'));
+        assert.equal(choiceConfirm.disabled, false);
+        choiceConfirm.click(); await Promise.resolve();
+        assert.deepEqual(actions[2], { type: 'choose', turn: 1, choiceId: 'choose-self', selection: 'players', playerIds: ['a'] });
+      }
+      renderer.reset();
+    } finally { Object.assign(globalThis, old); win.close(); }
+  }
+});
+
 test('急救在回合外可连续将红色手牌和装备当桃救援', () => {
   const s = setup(['frontier-captain', 'frontier-captain', 'standard-huatuo']);
   const hand = s.give('c', 'standard-sha', 'heart'); const weapon = s.give('c', 'standard-qinggang', 'diamond');

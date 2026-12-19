@@ -26,7 +26,7 @@ function setup() {
       modes: [{ id: 'duel', label: '一对一', minPlayers: 2, maxPlayers: 2 }, { id: 'identity', label: '身份局', minPlayers: 4, maxPlayers: 8 }] },
     player: { id: 'a', nickname: '甲' }, connected: true, message: '', asset: name => '/' + name,
     controls: { configure: value => settings.push(value), ready() {}, start() {}, finish() {}, leave() {},
-      async play() { return true; }, addBot() {}, removeBot() {}, fillBots() {} },
+      async play() { return true; }, addBot() {}, removeBot() {}, removePlayer() {}, fillBots() {} },
   };
   const room = mountRoom(dom.window.document.querySelector('main')!);
   room.update(props);
@@ -138,6 +138,25 @@ test('等待房间展示实际席位与配置，并保留准备和机器人操�
     assert.equal(root.querySelectorAll('.waiting-seat-open').length, 1);
     [...root.querySelectorAll<HTMLButtonElement>('.lobby-room-actions button')].find(node => node.textContent?.includes('添加机器人'))!.click();
     assert.deepEqual(calls, ['ready:true', 'remove:bot', 'add']);
+  } finally { cleanup(); }
+});
+
+test('房主可以移除已准备和未准备的人类玩家，非房主不可移除', () => {
+  const { root, room, props, cleanup } = setup();
+  try {
+    const removed: string[] = [];
+    props.controls.removePlayer = id => removed.push(id);
+    props.room.members.push({ id: 'b', nickname: '乙', ready: true, online: true, reconnectBy: null, bot: false });
+    props.room.count = 2;
+    room.update(props);
+    root.querySelector<HTMLButtonElement>('.waiting-remove')!.click();
+    props.room.members[1].ready = false;
+    room.update(props);
+    root.querySelector<HTMLButtonElement>('.waiting-remove')!.click();
+    assert.deepEqual(removed, ['b', 'b']);
+    props.player = { id: 'b', nickname: '乙' };
+    room.update(props);
+    assert.equal(root.querySelector('.waiting-remove'), null);
   } finally { cleanup(); }
 });
 

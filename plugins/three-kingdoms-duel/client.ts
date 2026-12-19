@@ -103,7 +103,7 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
     });
     view.className = 'waiting-seat-view'; view.setAttribute('aria-label', `查看${seat.nickname}的资料`); view.append(avatar, info, state);
     row.append(view);
-    if (host && seat.bot) { const remove = button('移除', () => controls.removeBot(seat.id), !connected); remove.className = 'waiting-remove'; row.append(remove); }
+    if (host && seat.id !== room.hostId) { const remove = button('移除', () => seat.bot ? controls.removeBot(seat.id) : controls.removePlayer(seat.id), !connected); remove.className = 'waiting-remove'; row.append(remove); }
     players.append(row);
   }
   for (let index = room.members.length; index < room.capacity; index++) {

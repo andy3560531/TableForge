@@ -26,3 +26,10 @@ test('waiting descriptions default to private and may explicitly reveal a public
   assert.deepEqual(waitingView(undefined, 'a', seats, 'a'), { title: '你的出牌阶段', own: true, playerId: 'a', kind: 'play' });
   assert.deepEqual(waitingView({ ...base, wait: { action: '其他玩家响应' } }, 'b', seats, 'a'), { title: '等待其他玩家响应', own: false });
 });
+
+test('waiting prompts use the provided hero name without exposing hidden responders', () => {
+  const heroName = (seat: typeof seats[number]) => seat.id === 'a' ? '张飞' : '黄盖';
+  assert.equal(waitingView(undefined, 'b', seats, 'a', heroName)?.title, '等待 张飞 出牌');
+  const choice = { ...base, wait: { action: '选择目标', showPlayer: true } };
+  assert.equal(waitingView(choice, 'b', seats, undefined, heroName)?.title, '等待 张飞 选择目标');
+});

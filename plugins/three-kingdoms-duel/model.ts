@@ -351,7 +351,7 @@ export type ResponseConversionOption = {
 };
 
 export type DeclaredCardOption = { definitionId: string; nature?: DamageNature; label: string;
-  materials: Record<string, { targets: { ids: string[]; min: number; max: number; all?: boolean }; orderedTargets?: OrderedTargetOptions }> };
+  materials: Record<string, { targets: { ids: string[]; min: number; max: number; all?: boolean; relation?: TargetRule['relation'] }; orderedTargets?: OrderedTargetOptions }> };
 
 /** 当前选择者已经知道的结算上下文，供机器人判断，不包含其他人的暗置牌和身份。 */
 export type ChoiceContext = {
@@ -609,7 +609,7 @@ export type BattleView = {
     judgmentCards?: NonNullable<BattleView['processingCards']>;
     equipmentCards?: Record<'weapon' | 'armor' | 'accessory1' | 'accessory2', (NonNullable<BattleView['processingCards']>[number] & { attackRange?: number }) | null> & { treasure?: (PublicCard & { attackRange?: number }) | null };
   }[];
-  skills: { id: string; label: string; materialCount: number; materialMax?: number; materialIds: string[]; targets: { ids: string[]; min: number; max: number; all?: boolean }; orderedTargets?: { labels: [string, string]; pairs: Record<string, string[]> }; declarations?: DeclaredCardOption[] }[];
+  skills: { id: string; label: string; materialCount: number; materialMax?: number; materialIds: string[]; targets: { ids: string[]; min: number; max: number; all?: boolean; relation?: TargetRule['relation'] }; orderedTargets?: { labels: [string, string]; pairs: Record<string, string[]> }; declarations?: DeclaredCardOption[] }[];
 };
 
 export type ActionInput = Record<string, Json>;

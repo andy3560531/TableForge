@@ -24,7 +24,8 @@ export async function createFixtureGame(directory: string) {
       if (action !== 'greet') throw new Error('invalid action');
       return { state: { count: state.count + 1, greeted: [...state.greeted, playerId] } };
     },
-    view(state, playerId) { return { count: state.count, greeted: state.greeted.includes(playerId) }; }
+    view(state, playerId) { return { count: state.count, greeted: state.greeted.includes(playerId) }; },
+    botAction(view) { return view.greeted ? null : 'greet'; }
   };`);
   for (const [name, data] of files) {
     const path = join(directory, name);

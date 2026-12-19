@@ -272,7 +272,7 @@ const rules: GameRules = {
         ...(battle.seats.some(seat => seat.id === battle.heroSelection!.pendingIds[0]) ? { playerId: battle.heroSelection.pendingIds[0] } : {}),
       } : pendingDiscardPresentation(battle) ? { title: '正在展示弃牌', own: false }
       : judgmentPending ? { title: '正在展示判定', own: false }
-        : cardPending ? { title: '正在展示卡牌', own: false } : waitingView(waiting, playerId, battle.seats, playPlayerId),
+        : cardPending ? { title: '正在展示卡牌', own: false } : waitingView(waiting, playerId, battle.seats, playPlayerId, seat => registry.heroes.get(seat.heroId)?.label ?? seat.nickname),
       seats: battle.seats.map(seat => ({
         id: seat.id, nickname: seat.nickname,
         ...(battle.heroSelection?.pendingIds.includes(seat.id) ? { hero: '待选武将', heroPending: true }
@@ -318,7 +318,7 @@ const rules: GameRules = {
       })),
       skills: canPlay ? [...availableSkills(battle, registry, seatOf(battle, playerId)).map(({ owner, materialCount, materialMax, materialIds, targets, orderedTargets }) => ({
         id: owner.instance.id, label: registry.skills.get(owner.instance.id)!.label,
-        materialCount, ...(materialMax !== materialCount ? { materialMax } : {}), materialIds, targets: { ids: targets.ids, min: targets.min, max: targets.max }, ...(orderedTargets ? { orderedTargets } : {}),
+        materialCount, ...(materialMax !== materialCount ? { materialMax } : {}), materialIds, targets: { ids: targets.ids, min: targets.min, max: targets.max, relation: targets.relation }, ...(orderedTargets ? { orderedTargets } : {}),
       })), ...bluffPlayOptions(battle, registry, seatOf(battle, playerId)).map(({ owner, declarations }) => ({
         id: owner.instance.id, label: registry.skills.get(owner.instance.id)!.label, materialCount: 1,
         materialIds: usableHandCards(battle, seatOf(battle, playerId)).map(card => card.id), targets: { ids: [], min: 1, max: 1 }, declarations,

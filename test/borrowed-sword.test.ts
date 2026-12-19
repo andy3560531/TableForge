@@ -57,7 +57,7 @@ test('无懈询问前两个目标已经公开，断线序列化后仍保留并�
   const s = setup(); const counter = s.give('c', 'standard-wuxie'); s.give('b', 'standard-sha');
   s.act('a', { type: 'play-card', cardId: s.trick.id, targetIds: ['b', 'c'] });
   const choice = waitingChoice(s.battle)!.choice;
-  assert.equal(choice.playerId, 'c'); assert.match(choice.text, /出杀目标：c/);
+  assert.equal(choice.playerId, 'c'); assert.match(choice.text, /出杀目标：烽台校尉/);
   for (const id of ['a', 'b', 'c', 'd']) assert.deepEqual(s.view(id).orderedCardTargets,
     { primaryId: 'b', secondaryId: 'c', labels: ['被借刀', '出杀目标'] });
   assert.ok(s.battle.log.some(line => line.includes('目标为 b') && line.includes('出杀目标为 c')));
@@ -83,7 +83,7 @@ test('被借刀者可以主动放弃出杀并交出武器', () => {
   s.act('a', { type: 'play-card', cardId: s.trick.id, targetIds: ['b', 'c'] });
   const choice = waitingChoice(s.battle)!.choice;
   assert.equal(choice.kind, 'forced-attack'); assert.equal(choice.playerId, 'b');
-  assert.match(choice.text, /对 c 使用杀，或交出武器/);
+  assert.match(choice.text, /对 烽台校尉 使用杀，或交出武器/);
   s.act('b', { type: 'choose', choiceId: choice.id, selection: 'pass' });
   assert.ok(s.battle.seats[0].hand.some(card => card.id === s.weapon.id));
   assert.equal(s.battle.seats[2].hp, 4);
@@ -122,14 +122,24 @@ test('借刀界面按顺序点击并标注角色，支持选择自己为出杀�
     table.querySelector<HTMLButtonElement>(`.duel-hand [data-card-id="${s.trick.id}"]`)!.click();
     const first = table.querySelector<HTMLButtonElement>('.duel-seat[data-player-id="b"] .duel-target')!;
     const second = table.querySelector<HTMLButtonElement>('.duel-seat[data-player-id="c"] .duel-target')!;
-    const self = table.querySelector<HTMLButtonElement>('.duel-seat[data-player-id="a"] .duel-target')!;
+    const own = table.querySelector<HTMLElement>('.duel-seat[data-player-id="a"]')!;
+    const self = own.querySelector<HTMLButtonElement>('.duel-target-overlay')!;
+    assert.equal(self.textContent, '');
     assert.equal(first.disabled, false); assert.equal(second.disabled, true); assert.equal(self.disabled, true);
     first.click(); assert.equal(first.dataset.targetLabel, '被借刀'); assert.equal(second.disabled, false); assert.equal(self.disabled, false);
     second.click(); assert.equal(second.dataset.targetLabel, '出杀目标');
     first.click(); assert.equal(second.getAttribute('aria-pressed'), 'false');
-    first.click(); self.click(); assert.equal(self.textContent, '出杀目标');
+    first.click(); self.click();
+    assert.equal(self.dataset.targetLabel, '出杀目标');
+    assert.equal(self.getAttribute('aria-pressed'), 'true');
+    assert.ok(own.classList.contains('targeted'));
+    self.click(); assert.equal(self.getAttribute('aria-pressed'), 'false');
+    assert.ok(!own.classList.contains('targeted'));
+    self.click();
     const confirm = [...table.querySelectorAll<HTMLButtonElement>('.duel-toolbar button')].find(button => button.textContent === '确认出牌')!;
-    assert.equal(confirm.disabled, false); confirm.click(); await Promise.resolve();
+    assert.equal(confirm.disabled, false);
+    assert.equal(table.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })), false);
+    await Promise.resolve();
     assert.deepEqual(actions[0], { type: 'play-card', turn: 1, cardId: s.trick.id, targetIds: ['b', 'a'] });
     renderer.reset();
   } finally { Object.assign(globalThis, old); win.close(); }
@@ -154,7 +164,7 @@ test('无懈询问期间牌桌持续标注被借刀者和出杀目标', () => {
     const table = renderer.render(props, view); win.document.querySelector('main')!.append(table);
     assert.equal(table.querySelector('.duel-seat[data-player-id="b"] .duel-card-target-role')?.textContent, '被借刀');
     assert.equal(table.querySelector('.duel-seat[data-player-id="c"] .duel-card-target-role')?.textContent, '出杀目标');
-    assert.ok(table.querySelector('.duel-hint')?.textContent?.includes('出杀目标：c'));
+    assert.ok(table.querySelector('.duel-hint')?.textContent?.includes('出杀目标：烽台校尉'));
     renderer.reset();
   } finally { Object.assign(globalThis, old); win.close(); }
 });

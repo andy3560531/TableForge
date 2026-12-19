@@ -112,7 +112,7 @@ test('standard dodge cancels an attack even when damage was increased', () => {
   const choice = waitingChoice(battle)!.choice;
   const attacker = rules.view(battle as unknown as Json, 'a') as unknown as BattleView;
   const defender = rules.view(battle as unknown as Json, 'b') as unknown as BattleView;
-  assert.deepEqual(attacker.waiting, { title: '等待 b 响应「杀」', own: false, playerId: 'b' });
+  assert.deepEqual(attacker.waiting, { title: '等待 烽台校尉 响应「杀」', own: false, playerId: 'b' });
   assert.deepEqual(defender.waiting, { title: '请响应「杀」', detail: '请响应攻击，或放弃响应', own: true, playerId: 'b' });
   applyAction(battle, mode, registry, 'b', { type: 'choose', turn: 1, choiceId: choice.id, selection: 'card', cardId: shan.id });
   assert.deepEqual((rules.view(battle as unknown as Json, 'a') as unknown as BattleView).waiting,
@@ -239,8 +239,8 @@ test('counter prompt exposes the public trick context without revealing the resp
   applyAction(battle, mode, registry, 'a', { type: 'play-card', turn: 1, cardId: trick.id, targetId: 'c' });
   const responder = rules.view(battle as unknown as Json, 'b') as unknown as BattleView;
   const observer = rules.view(battle as unknown as Json, 'c') as unknown as BattleView;
-  assert.equal(responder.waiting?.detail, '是否使用无懈可击，响应 出牌者 使用的「♥3」过河拆桥（目标：目标）？');
-  assert.equal(observer.waiting?.title, '等待玩家响应（对 出牌者 使用的「♥3」过河拆桥（目标：目标））');
+  assert.equal(responder.waiting?.detail, `是否使用无懈可击，响应 ${registry.heroes.get(battle.seats[0].heroId)!.label} 使用的「♥3」过河拆桥（目标：${registry.heroes.get(battle.seats[2].heroId)!.label}）？`);
+  assert.equal(observer.waiting?.title, `等待玩家响应（对 ${registry.heroes.get(battle.seats[0].heroId)!.label} 使用的「♥3」过河拆桥（目标：${registry.heroes.get(battle.seats[2].heroId)!.label}））`);
   assert.equal(observer.waiting?.kind, 'hidden-response');
   assert.equal(responder.waiting?.kind, 'hidden-response');
   assert.ok(!JSON.stringify(observer.waiting).includes('响应者'));
@@ -290,8 +290,8 @@ test('harvest reveal is serialized, honors a countered target and discards the u
   assert.equal(waitingObserver.sharedCards?.length, 3);
   assert.equal(waitingObserver.sharedTargetId, 'a');
   assert.equal(waitingResponder.sharedTargetId, 'a');
-  assert.deepEqual(waitingObserver.waiting, { title: '等待玩家响应（对 a 使用的「♥4」五谷丰登（目标：a））', own: false, kind: 'hidden-response' });
-  assert.deepEqual(waitingResponder.waiting, { title: '请决定是否使用无懈可击', detail: '是否使用无懈可击，响应 a 使用的「♥4」五谷丰登（目标：a）？', own: true, kind: 'hidden-response' });
+  assert.deepEqual(waitingObserver.waiting, { title: '等待玩家响应（对 烽台校尉 使用的「♥4」五谷丰登（目标：烽台校尉））', own: false, kind: 'hidden-response' });
+  assert.deepEqual(waitingResponder.waiting, { title: '请决定是否使用无懈可击', detail: '是否使用无懈可击，响应 烽台校尉 使用的「♥4」五谷丰登（目标：烽台校尉）？', own: true, kind: 'hidden-response' });
   choose('b', counter.id);
   assert.ok(battle.log.includes('b 打出「♣Q」无懈可击，解除 a 的「♥4」五谷丰登效果。'));
   battle = JSON.parse(JSON.stringify(battle));

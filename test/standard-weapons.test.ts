@@ -170,10 +170,16 @@ test('客户端可以为贯石斧同时选择手牌和装备', async () => {
     const equipped = table.querySelector<HTMLElement>(`.duel-own-equipment [data-card-id="${armor.id}"]`)!;
     const weapon = table.querySelector<HTMLElement>('.duel-own-equipment [data-equipment-slot="weapon"]')!;
     assert.equal(equipped.getAttribute('role'), 'button'); assert.notEqual(weapon.getAttribute('role'), 'button');
-    hand.click(); equipped.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    const rightClick = (target: Element) => target.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
+    hand.click();
+    assert.equal(rightClick(hand), true); assert.equal(actions.length, 0); // 尚未选够两张
+    equipped.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     assert.equal(hand.getAttribute('aria-pressed'), 'true'); assert.equal(equipped.getAttribute('aria-pressed'), 'true');
     const confirm = [...table.querySelectorAll<HTMLButtonElement>('.duel-toolbar button')].find(button => button.textContent === '确认弃牌')!;
-    assert.equal(confirm.disabled, false); confirm.click(); await Promise.resolve();
+    assert.equal(confirm.disabled, false);
+    const dialog = table.querySelector<HTMLElement>('.duel-log-dialog')!;
+    assert.equal(rightClick(dialog), true); assert.equal(actions.length, 0);
+    assert.equal(rightClick(hand), false); await Promise.resolve();
     assert.deepEqual(actions[0], { type: 'choose', turn: 1, choiceId: view.choice!.own!.id, selection: 'cards', cardIds: [cost.id, armor.id] });
   } finally {
     globalThis.document = previous.document; globalThis.window = previous.window; globalThis.HTMLButtonElement = previous.HTMLButtonElement;

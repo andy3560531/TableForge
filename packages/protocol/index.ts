@@ -44,7 +44,7 @@ export type RoomSummary = {
 };
 export type RoomView = RoomSummary & {
   hostId: string;
-  members: (Player & { ready: boolean; online: boolean; reconnectBy: number | null; bot: boolean })[];
+  members: (Player & { ready: boolean; online: boolean; reconnectBy: number | null; bot: boolean; botTakeover?: boolean })[];
   matchId: string | null;
   view: Json;
   lastResult?: Json;
@@ -77,6 +77,7 @@ export type GameRoomProps = {
     play(action: Json): Promise<boolean>;
     addBot(): void;
     removeBot(id: string): void;
+    removePlayer(id: string): void;
     fillBots(): void;
   };
 };

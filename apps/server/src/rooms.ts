@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Json, Mode, Player, RoomSummary, Snapshot } from '@tableforge/protocol';
 import type { Plugin } from './plugins.ts';
 
-type Member = Player & { ready: boolean; reconnectBy: number | null; bot: boolean };
+type Member = Player & { ready: boolean; reconnectBy: number | null; bot: boolean; botTakeover: boolean };
 type Room = {
   id: string; name: string; plugin: Plugin; mode: Mode; password: string; hostId: string;
   gameOptions: Json | undefined;
@@ -43,7 +43,7 @@ export class Rooms {
     };
   }
   private paused(room: Room): boolean {
-    return [...room.members.values()].some(member => member.reconnectBy !== null);
+    return [...room.members.values()].some(member => member.reconnectBy !== null && (!room.match || !member.botTakeover));
   }
   snapshot(me: Player): Snapshot {
     const room = this.memberships.get(me.id);
@@ -79,7 +79,7 @@ export class Rooms {
     return mode;
   }
   private add(room: Room, player: Player) {
-    room.members.set(player.id, { ...player, ready: false, reconnectBy: null, bot: false });
+    room.members.set(player.id, { ...player, ready: false, reconnectBy: null, bot: false, botTakeover: false });
     this.memberships.set(player.id, room);
   }
   addBot(id: string) {
@@ -91,7 +91,7 @@ export class Rooms {
     const used = new Set([...room.members.values()].map(member => member.nickname));
     let n = 1;
     while (used.has(`机器人 ${n}`)) n++;
-    room.members.set(botId, { id: botId, nickname: `机器人 ${n}`, ready: true, reconnectBy: null, bot: true });
+    room.members.set(botId, { id: botId, nickname: `机器人 ${n}`, ready: true, reconnectBy: null, bot: true, botTakeover: false });
     this.resetReady(room);
   }
   removeBot(id: string, botId: string) {
@@ -100,6 +100,15 @@ export class Rooms {
     if (!room.members.get(botId)?.bot) throw new Error('机器人不存在');
     room.members.delete(botId);
     this.resetReady(room);
+  }
+  removePlayer(id: string, playerId: string) {
+    const room = this.requireHost(id);
+    if (room.match) throw new Error('对局进行中');
+    if (playerId === room.hostId) throw new Error('不能移除房主');
+    const player = room.members.get(playerId);
+    if (!player || player.bot) throw new Error('玩家不存在');
+    this.leave(playerId);
+    this.notices.set(playerId, '你已被房主移出房间。');
   }
   fillBots(id: string) {
     const room = this.requireHost(id);
@@ -162,7 +171,9 @@ export class Rooms {
   }
   action(id: string, matchId: string, action: Json) {
     const room = this.requireRoom(id);
-    if (room.members.get(id)?.bot) throw new Error('机器人不能由玩家控制');
+    const member = room.members.get(id)!;
+    if (member.bot) throw new Error('机器人不能由玩家控制');
+    if (member.reconnectBy !== null) throw new Error('玩家尚未恢复连接');
     this.applyAction(room, id, matchId, action);
     this.botSteps.set(room.id, 0);
     this.scheduleAutomatic(room);
@@ -194,6 +205,7 @@ export class Rooms {
     this.automaticSteps.delete(room.id);
     this.cancelBot(room);
     room.match = null;
+    for (const member of room.members.values()) member.botTakeover = false;
     this.resetReady(room);
   }
   finishByHost(id: string) {
@@ -221,7 +233,7 @@ export class Rooms {
       if (room.plugin.info.id === gameId) this.close(room, message);
     }
   }
-  leave(id: string, expired = false) {
+  leave(id: string) {
     const room = this.requireRoom(id);
     if (id === room.hostId) {
       this.close(room, '房主离开，房间已解散。');
@@ -234,32 +246,36 @@ export class Rooms {
     if (room.match) {
       this.finish(room);
       for (const memberId of room.members.keys()) {
-        this.notices.set(memberId, expired ? '有玩家重连超时，对局已结束。' : '有玩家退出，对局已结束。');
+        this.notices.set(memberId, '有玩家退出，对局已结束。');
       }
     } else {
       this.resetReady(room);
     }
   }
   disconnect(id: string) {
-    const member = this.memberships.get(id)?.members.get(id);
-    if (!member || member.reconnectBy !== null) return;
-    member.reconnectBy = Date.now() + this.graceMs;
     const room = this.memberships.get(id);
-    if (room) { this.cancelAutomatic(room); this.cancelBotTimer(room); }
+    const member = room?.members.get(id);
+    if (!room || !member || member.reconnectBy !== null) return;
+    member.reconnectBy = Date.now() + this.graceMs;
+    this.cancelAutomatic(room);
+    this.cancelBotTimer(room);
     this.timers.set(id, setTimeout(() => {
-      this.leave(id, true);
+      this.timers.delete(id);
+      if (this.memberships.get(id) !== room || member.reconnectBy === null) return;
+      if (room.match && room.plugin.rules.botAction) {
+        member.botTakeover = true;
+        this.scheduleAutomatic(room);
+        this.scheduleBot(room);
+      }
       this.publish();
     }, this.graceMs).unref());
   }
   reconnect(id: string) {
     const member = this.memberships.get(id)?.members.get(id);
     if (!member || member.reconnectBy === null) return;
-    if (Date.now() >= member.reconnectBy) {
-      this.leave(id, true);
-      return;
-    }
     this.cancelTimer(id);
     member.reconnectBy = null;
+    member.botTakeover = false;
     this.scheduleAutomatic(this.memberships.get(id)!);
     this.scheduleBot(this.memberships.get(id)!);
   }
@@ -321,11 +337,12 @@ export class Rooms {
   }
   private scheduleBot(room: Room) {
     if (!room.match || this.paused(room) || !room.plugin.rules.botAction) { this.cancelBotTimer(room); return; }
+    if (![...room.members.values()].some(member => member.bot || member.botTakeover)) { this.cancelBotTimer(room); return; }
     const timing = room.plugin.rules.botTiming;
     let selected: { id: string; key: string; delayMs: number } | null = null;
     if (timing) {
       for (const bot of room.members.values()) {
-        if (!bot.bot) continue;
+        if (!bot.bot && !bot.botTakeover) continue;
         const next = timing(structuredClone(room.match.state), bot.id);
         if (!next) continue;
         if (typeof next.key !== 'string' || !next.key || next.key.length > 200 || !Number.isFinite(next.delayMs) || next.delayMs < 0 || next.delayMs > 60_000) throw new Error('机器人计时参数无效');
@@ -347,7 +364,7 @@ export class Rooms {
           if (!current || current.key !== selected.key) { this.scheduleBot(room); return; }
         }
         for (const bot of room.members.values()) {
-          if (!bot.bot || (selected && bot.id !== selected.id)) continue;
+          if ((!bot.bot && !bot.botTakeover) || (selected && bot.id !== selected.id)) continue;
           const view = room.plugin.rules.view(structuredClone(room.match.state), bot.id);
           const action = room.plugin.rules.botAction!(structuredClone(view), bot.id);
           if (action === null) continue;

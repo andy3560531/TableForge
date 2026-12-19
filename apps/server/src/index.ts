@@ -144,7 +144,7 @@ function publish() {
     }
   }
 }
-const graceSeconds = Number(process.env.RECONNECT_SECONDS ?? 60);
+const graceSeconds = Number(process.env.RECONNECT_SECONDS ?? 30);
 if (!Number.isInteger(graceSeconds) || graceSeconds < 1 || graceSeconds > 3600) {
   throw new Error('RECONNECT_SECONDS 必须为 1–3600 之间的整数');
 }
@@ -279,6 +279,7 @@ io.on('connection', socket => {
   });
   register(socket, 'room:add-bot', () => rooms.addBot(identity().id));
   register(socket, 'room:fill-bots', () => rooms.fillBots(identity().id));
+  register(socket, 'room:remove-player', value => rooms.removePlayer(identity().id, str(value, '玩家 ID', 36)));
   register(socket, 'room:remove-bot', value => rooms.removeBot(identity().id, str(value, '机器人 ID', 36)));
   register(socket, 'room:leave', () => rooms.leave(identity().id));
   register(socket, 'match:start', () => rooms.start(identity().id));

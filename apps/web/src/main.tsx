@@ -247,6 +247,7 @@ function App() {
         leave: () => { void send('room:leave'); },
         addBot: () => { void send('room:add-bot'); },
         removeBot: id => { void send('room:remove-bot', id); },
+        removePlayer: id => { void send('room:remove-player', id); },
         fillBots: () => { void send('room:fill-bots'); },
         play: action => send('match:action', { matchId: room.matchId, action }),
       }}/></main>;
@@ -280,8 +281,8 @@ function App() {
         {room.phase === 'paused' && <p className="notice">对局暂停，等待断线玩家重连。</p>}
         <ul className="players">{room.members.map(item => <li key={item.id}>
           <span>{item.nickname}{item.id === room.hostId ? '（房主）' : ''}{item.bot ? '（机器人）' : ''}</span>
-          <span>{!item.online ? '等待重连' : waiting ? item.ready ? '已准备' : '待准备' : '在线'}</span>
-          {host && waiting && item.bot && <button type="button" onClick={() => void send('room:remove-bot', item.id)}>移除</button>}
+          <span>{item.botTakeover ? '机器人托管中' : !item.online ? '等待重连' : waiting ? item.ready ? '已准备' : '待准备' : '在线'}</span>
+          {host && waiting && item.id !== room.hostId && <button type="button" onClick={() => void send(item.bot ? 'room:remove-bot' : 'room:remove-player', item.id)}>移除</button>}
         </li>)}</ul>
         {waiting ? <>
           <div className="actions">

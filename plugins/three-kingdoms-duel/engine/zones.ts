@@ -1,11 +1,17 @@
 import type { Player } from '../../../packages/protocol/index.ts';
-import type { Battle, Card, CardLoss, CardZone, Hero, Seat } from '../model.ts';
+import type { Battle, Card, CardLoss, CardZone, Hero, Registry, Seat } from '../model.ts';
 import { moveClashCard } from './clash-presentation.ts';
 
 export function seatOf(battle: Battle, id: string): Seat {
   const seat = battle.seats.find(seat => seat.id === id);
   if (!seat) throw new Error('目标无效');
   return seat;
+}
+
+/** 操作提示优先显示武将名；尚未选将时保留玩家昵称。 */
+export function heroName(battle: Battle, registry: Registry, id: string): string {
+  const seat = seatOf(battle, id);
+  return battle.heroSelection?.pendingIds.includes(id) ? seat.nickname : registry.heroes.get(seat.heroId)?.label ?? seat.nickname;
 }
 
 export function randomIndex(battle: Battle, length: number): number {

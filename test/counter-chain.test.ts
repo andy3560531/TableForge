@@ -41,7 +41,7 @@ test('counter chains negate by parity, retain independent card materials and sur
     applyAction(battle, mode, rules, actor.id, { turn: battle.turn, type: 'play-card', cardId: played.id, targetId: target.id });
     const current = waitingChoice(battle)!.choice;
     const observer = battle.seats.find(seat => seat.id !== current.playerId)!;
-    const context = `${actor.nickname} 使用的锦囊（目标：${target.nickname}）`;
+    const context = `${rules.heroes.get(actor.heroId)!.label} 使用的锦囊（目标：${rules.heroes.get(target.heroId)!.label}）`;
     assert.deepEqual(waitingView(current, observer.id, battle.seats), { title: `等待玩家响应（对 ${context}）`, own: false, kind: 'hidden-response' });
     assert.deepEqual(waitingView(current, current.playerId, battle.seats), { title: '请决定是否使用无懈可击', detail: `是否使用无懈可击，响应 ${context}？`, own: true, kind: 'hidden-response' });
     if (double) choose(battle); // actor passes first opportunity
@@ -57,7 +57,7 @@ test('counter chains negate by parity, retain independent card materials and sur
     battle = JSON.parse(JSON.stringify(battle));
     if (double) {
       const next = waitingChoice(battle)!.choice;
-      assert.match(next.text, new RegExp(`${target.nickname} 打出的无懈`));
+      assert.match(next.text, new RegExp(`${rules.heroes.get(target.heroId)!.label} 打出的无懈`));
       assert.ok(next.text.includes(context));
       choose(battle, second!.id);
       assert.deepEqual(battle.targetLines?.at(-1) && [battle.targetLines.at(-1)!.sourceId, battle.targetLines.at(-1)!.targetIds], [actor.id, [target.id]]);
@@ -97,7 +97,7 @@ test('countering a delayed judgment prevents the judgment and disposes or transf
     applyAction(battle, mode, localRules, current, { turn: battle.turn, type: 'end-turn' });
     const choice = waitingChoice(battle)!.choice;
     assert.equal(choice.playerId, current);
-    assert.ok(choice.text.includes(`${next.nickname} 判定区的锦囊`));
+    assert.ok(choice.text.includes(`${rules.heroes.get(next.heroId)!.label} 判定区的锦囊`));
     assert.ok(battle.log.includes(`${next.nickname} 正在进行锦囊判定。`));
     applyAction(battle, mode, localRules, current, { turn: battle.turn, type: 'choose', choiceId: choice.id, selection: 'card', cardId: answer.id });
     assert.ok(battle.log.includes(`${current} 使用无懈可击，跳过锦囊判定。`));

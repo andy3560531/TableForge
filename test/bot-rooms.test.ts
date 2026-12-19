@@ -42,6 +42,28 @@ test('bot members are host-managed, isolated, and act through game rules', async
   assert.equal(rooms.snapshot(host).room!.members.length, 1);
 });
 
+test('房主可以移除已准备或未准备的人类玩家，其他人不能移除成员', () => {
+  const { rooms, host } = fixture();
+  const player = { id: 'player', nickname: '玩家' };
+  const other = { id: 'other', nickname: '其他玩家' };
+  const roomId = rooms.snapshot(host).room!.id;
+  rooms.join(player, roomId, ''); rooms.join(other, roomId, '');
+  assert.throws(() => rooms.removePlayer(player.id, other.id), /只有房主/);
+  assert.throws(() => rooms.removePlayer(host.id, host.id), /不能移除房主/);
+  rooms.ready(player.id, true);
+  rooms.removePlayer(host.id, player.id);
+  const removed = rooms.snapshot(player);
+  assert.equal(removed.room, null);
+  assert.match(removed.notice!, /移出房间/);
+  assert.equal(rooms.snapshot(host).room!.members.some(member => member.id === player.id), false);
+  rooms.removePlayer(host.id, other.id);
+  assert.equal(rooms.snapshot(other).room, null);
+  rooms.join(player, roomId, '');
+  rooms.ready(host.id, true); rooms.ready(player.id, true); rooms.start(host.id);
+  assert.throws(() => rooms.removePlayer(host.id, player.id), /对局进行中/);
+  rooms.finishByHost(host.id);
+});
+
 test('bot scheduling pauses on disconnect, resumes on reconnect and stops on errors', async () => {
   const { rooms, host, seen } = fixture();
   rooms.fillBots(host.id); rooms.ready(host.id, true); rooms.start(host.id);

@@ -135,14 +135,25 @@ test('room lifecycle, authorized plugin installation and persistence across rest
   assert.equal((await reply(a.socket, 'match:action', action)).ok, false);
 
   resumed.socket.disconnect();
-  await a.until(s => s.room?.phase === 'waiting' && s.room.count === 1);
+  await a.until(s => s.room?.phase === 'paused');
+  const managedGuest = await a.until(s => s.room?.phase === 'playing' && s.room.members.some(m => m.id === b.auth.id && m.botTakeover));
+  assert.equal(managedGuest.room!.count, 2);
+  await a.until(s => (s.room?.view as { count?: number })?.count === 1);
   const rejoining = await guest({ kind: 'resume', token: b.auth.token });
-  await command(rejoining.socket, 'room:join', { id, password: 'room-secret' });
+  const guestBack = await rejoining.until(s => s.room?.phase === 'playing' && s.room.id === id);
+  assert.equal(guestBack.room!.members.find(m => m.id === b.auth.id)?.botTakeover, false);
+  assert.equal((guestBack.room!.view as { greeted: boolean }).greeted, true);
+  await command(a.socket, 'match:finish');
   await command(a.socket, 'room:ready', true);
   await command(rejoining.socket, 'room:ready', true);
   await command(a.socket, 'match:start');
   a.socket.disconnect();
   await rejoining.until(s => s.room?.phase === 'paused');
+  await rejoining.until(s => s.room?.phase === 'playing' && s.room.members.some(m => m.id === a.auth.id && m.botTakeover));
+  const returnedHost = await guest({ kind: 'resume', token: a.auth.token });
+  const hostBack = await returnedHost.until(s => s.room?.phase === 'playing' && s.room.hostId === a.auth.id);
+  assert.equal(hostBack.room!.members.find(m => m.id === a.auth.id)?.botTakeover, false);
+  await command(returnedHost.socket, 'room:leave');
   await rejoining.until(s => s.room === null && !s.rooms.length);
 
   const bundle = await fixtureSecondArchive();

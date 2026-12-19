@@ -8,7 +8,7 @@ import { cardOptions, playerDistance, responseCards, responseConversions, target
 import { effectiveCard } from './card-properties.ts';
 import { recordSkillResult } from './skill-results.ts';
 import { sameSkill, seatOrder, skillsInPlay } from './skills.ts';
-import { cardZoneOf, draw, ensureDeckCards, equipmentPileId, moveCard, moveCardWithLoss, publicPileKey, refillDeck, seatOf, shuffle, usableHandCards } from './zones.ts';
+import { cardZoneOf, draw, ensureDeckCards, equipmentPileId, heroName, moveCard, moveCardWithLoss, publicPileKey, refillDeck, seatOf, shuffle, usableHandCards } from './zones.ts';
 import type { CardLoss } from '../model.ts';
 import { skillVoice } from './skill-voice.ts';
 import { revealJudgmentPresentation } from './judgment-presentation.ts';
@@ -719,7 +719,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       const options = legal.map(playerId => {
         const optionId = 'option-' + battle.nextId++;
         players[optionId] = playerId;
-        return { id: optionId, label: seatOf(battle, playerId).nickname };
+        return { id: optionId, label: heroName(battle, registry, playerId) };
       });
       ask(battle, { eventId: id, playerId: source.id, kind: 'select-player', text: '选择被杀的角色',
         cardIds: options.map(option => option.id), options, canPass: false,
@@ -752,7 +752,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
         break;
       }
       ask(battle, { eventId: id, playerId: actor.id, kind: 'forced-attack',
-        text: `对 ${target!.nickname} 使用杀，或交出武器`, cardIds: cards, conversions, canPass: true,
+        text: `对 ${heroName(battle, registry, target!.id)} 使用杀，或交出武器`, cardIds: cards, conversions, canPass: true,
         wait: { action: '响应借刀杀人', showPlayer: true, ownTitle: '请响应借刀杀人' } },
       { kind: 'force-attack', sourceId: source.id, actorId: actor.id, targetId: target!.id });
       break;
@@ -770,7 +770,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       const assist = skillsInPlay(battle, registry).some(owner => owner.ownerId === actor.id &&
         registry.skills.get(owner.instance.id)?.responseAssist?.window === 'sha' && registry.skills.get(owner.instance.id)?.responseAssist?.canRequest(owner, battle));
       if (!cards.length && !conversions.length && !assist) break;
-      ask(battle, { eventId: id, playerId: actor.id, kind: 'forced-attack', text: `对 ${target!.nickname} 追击使用一张杀，或放弃追击`,
+      ask(battle, { eventId: id, playerId: actor.id, kind: 'forced-attack', text: `对 ${heroName(battle, registry, target!.id)} 追击使用一张杀，或放弃追击`,
         cardIds: cards, conversions, canPass: true, passLabel: '放弃追击',
         wait: { action: '决定是否追击', showPlayer: true, ownTitle: '请选择追击的杀' },
       }, { kind: 'followup-attack', actorId: actor.id, targetId: target!.id });
@@ -794,7 +794,7 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
       if (!target!.hand.length) {
         enqueueEvents(battle, [{ type: 'draw', targetId: source.id, amount: 1, label: '雌雄双股剑' }], id);
       } else {
-        ask(battle, { eventId: id, playerId: target!.id, kind: 'discard', text: `弃置一张手牌，或令 ${source.nickname} 摸一张牌`,
+        ask(battle, { eventId: id, playerId: target!.id, kind: 'discard', text: `弃置一张手牌，或令 ${heroName(battle, registry, source.id)} 摸一张牌`,
           count: 1, cardIds: target!.hand.map(card => card.id), canPass: true, passLabel: '令其摸牌',
           wait: { action: '选择弃牌或令其摸牌', showPlayer: true, ownTitle: '请选择弃牌或令其摸牌' },
         }, { kind: 'discard-or-draw', sourceId: source.id });

@@ -30,7 +30,7 @@ test('响应提示保留文字并按花色给点数着色', () => {
   } finally { globalThis.document = previous; dom.window.close(); }
 });
 
-test('等待自己响应时提示留在手牌按钮上方，响应后恢复普通提示', () => {
+test('等待自己响应时提示留在手牌按钮上方，响应后恢复普通提示', async () => {
   const mode = { ...duel, openingHand: 0, firstTurnDraw: 0, firstPlayer: () => 'a' };
   const options = validatePackOptions(mode, registry, { cardPackIds: ['standard'], heroPackIds: ['example'] });
   const battle = createBattle(mode, registry, ['a', 'b'].map(id => ({ id, nickname: id })), options, 1);
@@ -51,9 +51,10 @@ test('等待自己响应时提示留在手牌按钮上方，响应后恢复普�
   globalThis.requestAnimationFrame = (() => 0) as typeof requestAnimationFrame;
   globalThis.matchMedia = (() => ({ matches: true })) as unknown as typeof matchMedia;
   globalThis.getComputedStyle = win.getComputedStyle.bind(win) as typeof getComputedStyle;
+  const actions: Json[] = [];
   const props = { player: { id: 'b', nickname: 'b' }, connected: true, message: '', asset: () => '/asset.png',
     room: { phase: 'playing', matchId: 'one', modeId: 'duel', name: '测试', hostId: 'a' }, game: { modes: [{ id: 'duel', label: '测试' }] },
-    controls: { play: async () => true } } as unknown as GameRoomProps;
+    controls: { play: async (action: Json) => { actions.push(action); return true; } } } as unknown as GameRoomProps;
   try {
     const layer = win.document.querySelector<HTMLElement>('#layer')!;
     const table = createBattleTable({ get: () => ({ bgm: 50, effects: 50 }), set: () => {} }, layer);
@@ -65,6 +66,28 @@ test('等待自己响应时提示留在手牌按钮上方，响应后恢复普�
     assert.equal(hint.querySelector('.duel-response-face.red')?.textContent, '♥10');
     assert.equal(hint.querySelector('.duel-response-face.black')?.textContent, '♠A');
     assert.equal(layer.querySelector('.duel-response-flight'), null);
+    const members = [
+      { id: 'a', nickname: 'a', ready: true, online: false, reconnectBy: 30_000, bot: false, botTakeover: false },
+      { id: 'b', nickname: 'b', ready: true, online: true, reconnectBy: null, bot: false, botTakeover: false },
+    ];
+    const statusRenderer = createBattleTable({ get: () => ({ bgm: 50, effects: 50 }), set: () => {} }, layer);
+    const statusProps = { ...props, room: { ...props.room, members } } as GameRoomProps;
+    let statusTable = statusRenderer.render(statusProps, view);
+    assert.equal(statusTable.querySelector('.duel-seat[data-player-id="a"] .duel-connection-status')?.textContent, '断线');
+    members[0].botTakeover = true;
+    statusTable = statusRenderer.render(statusProps, view);
+    assert.equal(statusTable.querySelector('.duel-seat[data-player-id="a"] .duel-connection-status')?.textContent, '托管');
+    members[0].online = true;
+    members[0].botTakeover = false;
+    statusTable = statusRenderer.render(statusProps, view);
+    assert.equal(statusTable.querySelector('.duel-seat[data-player-id="a"] .duel-connection-status'), null);
+    statusRenderer.reset();
+    const shanButton = waiting.querySelector<HTMLButtonElement>(`.duel-hand [data-card-id="${shan.id}"]`)!;
+    shanButton.click();
+    const event = new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 });
+    assert.equal(shanButton.dispatchEvent(event), false);
+    await Promise.resolve();
+    assert.deepEqual(actions[0], { type: 'choose', turn: battle.turn, choiceId: choice.id, selection: 'card', cardId: shan.id });
 
     const observer = rules.view(battle as unknown as Json, 'a') as unknown as BattleView;
     const observerProps = { ...props, player: { id: 'a', nickname: 'a' } } as GameRoomProps;
@@ -114,13 +137,13 @@ test('公开出牌阶段与响应阶段显示实际行动者，并在阶段切�
   try {
     const layer = win.document.querySelector<HTMLElement>('#layer')!;
     const renderer = createBattleTable({ get: () => ({ bgm: 50, effects: 50 }), set: () => {} }, layer);
-    assert.deepEqual(view('b').waiting, { title: '等待 等待 出牌', own: false, playerId: 'a', kind: 'play' });
+    assert.deepEqual(view('b').waiting, { title: '等待 烽台校尉 出牌', own: false, playerId: 'a', kind: 'play' });
     assert.equal(view('a').waiting?.playerId, 'a');
     let table = renderer.render(props, view('b')); win.document.querySelector('main')!.append(table);
     const hint = table.querySelector<HTMLElement>('.duel-hand-area > .duel-hint')!;
     const icon = hint.querySelector<HTMLImageElement>('.duel-waiting-icon')!;
-    assert.equal(hint.textContent, '等待 等待 出牌');
-    assert.equal(icon.previousSibling?.textContent, '等待 等待');
+    assert.equal(hint.textContent, '等待 烽台校尉 出牌');
+    assert.equal(icon.previousSibling?.textContent, '等待 烽台校尉');
     assert.equal(icon.nextSibling?.textContent, ' 出牌');
     assert.match(icon.src, /waiting\.gif$/);
     assert.ok(table.querySelector('.duel-seat[data-player-id="a"]')?.classList.contains('targeted'));
