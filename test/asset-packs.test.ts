@@ -89,6 +89,7 @@ test('nested image and distinct male and female audio IDs survive import and res
       ['image/character/game.hero.standard-caocao.portrait.jpg', 'portrait'],
       ['audio/male/game.card.standard-sha.audio.male.mp3', 'male'],
       ['audio/female/game.card.standard-sha.audio.female.mp3', 'female'],
+      ['audio/die/game.hero.standard-huanggai.audio.death.mp3', 'death'],
     ]));
     await packs.select('game', 'test-pack');
     const recovered = new AssetPacks(root, () => ['game']); await recovered.load();
@@ -97,6 +98,7 @@ test('nested image and distinct male and female audio IDs survive import and res
       ['game.hero.standard-caocao.portrait.png', 'portrait'],
       ['game.card.standard-sha.audio.male.ogg', 'male'],
       ['game.card.standard-sha.audio.female.ogg', 'female'],
+      ['game.hero.standard-huanggai.audio.death.mp3', 'death'],
     ]) assert.equal(await readFile(recovered.resolve('game', id)!, 'utf8'), expected);
     assert.equal(recovered.resolve('game', '../game.card.standard-sha.audio.male.mp3'), undefined);
   } finally { await rm(root, { recursive: true, force: true }); }

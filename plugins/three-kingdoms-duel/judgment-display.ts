@@ -115,8 +115,8 @@ export function createJudgmentDisplay(layer: HTMLElement, renderCard: RenderCard
     const seats = visibleSeats ?? (props.room?.view as BattleView | null)?.seats ?? [];
     if (view.delayed && !delayed) delayed = tile(view.delayed, props);
     if (delayed) annotate(delayed, view, seats);
-    const width = delayed?.offsetWidth || parseFloat(styles.getPropertyValue('--hand-card-width')) || 130;
-    const height = delayed?.offsetHeight || parseFloat(styles.getPropertyValue('--hand-card-height')) || 180;
+    const width = delayed?.offsetWidth || draw.offsetWidth || parseFloat(styles.getPropertyValue('--hand-card-width')) || 130;
+    const height = delayed?.offsetHeight || draw.offsetHeight || parseFloat(styles.getPropertyValue('--hand-card-height')) || 180;
     const field = centerNode.getBoundingClientRect(), fieldCenter = center(field);
     // 判定始终预留两个槽位，与出牌的主、从槽位共用位置。
     const scale = matchMedia('(max-width: 360px)').matches ? .85 : 1;

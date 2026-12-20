@@ -46,6 +46,14 @@
 
 @media (max-width: 480px) { .duel-camp, .duel-nickname { font-size: .64rem; } }
 
+@media (orientation: landscape) and (max-height: 650px) {
+  .duel-hero { top: 25px; padding: 2px; font-size: .76rem; line-height: 1.1; }
+  .duel-camp, .duel-nickname { font-size: .64rem; }
+  .duel-nickname { top: -12px; max-width: 100%; line-height: 1; }
+  .duel-camp.duel-identity-image { width: 20px; height: 20px; }
+  .duel-turn-indicator { left: 24px; width: 26px; height: 30px; }
+}
+
 /* Bronze frame and corner ornaments use images supplied by the selected pack. */
 .duel-seat-frame { position: absolute; inset: 0; z-index: 0; pointer-events: none; background: var(--player-frame) center / 100% 100% no-repeat; }
 .duel-seat-frame::before, .duel-seat-frame::after { content: ''; position: absolute; pointer-events: none; background-size: 100% 100%; background-repeat: no-repeat; }

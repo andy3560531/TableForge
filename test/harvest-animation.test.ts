@@ -93,6 +93,33 @@ test('五谷弹框已展开时，其他牌飞行不会隐藏弹框，从槽位�
   } finally { Object.assign(globalThis, previous); win.close(); }
 });
 
+test('五谷待选牌超过三张时按两排排列', () => {
+  const dom = new JSDOM('<main></main><div id="layer"></div>', { url: 'http://localhost/' }); const win = dom.window;
+  const previous = { document: globalThis.document, window: globalThis.window, HTMLButtonElement: globalThis.HTMLButtonElement,
+    requestAnimationFrame: globalThis.requestAnimationFrame, matchMedia: globalThis.matchMedia, getComputedStyle: globalThis.getComputedStyle };
+  globalThis.document = win.document; globalThis.window = win as unknown as Window & typeof globalThis; globalThis.HTMLButtonElement = win.HTMLButtonElement;
+  globalThis.requestAnimationFrame = (() => 0) as typeof requestAnimationFrame;
+  globalThis.matchMedia = (() => ({ matches: true })) as unknown as typeof matchMedia;
+  globalThis.getComputedStyle = win.getComputedStyle.bind(win) as typeof getComputedStyle;
+  const battle = createBattle(duel, registry, [{ id: 'a', nickname: '甲' }, { id: 'b', nickname: '乙' }], { cardCounts: { strike: 8 } }, 0);
+  const view = rules.view(battle as unknown as Json, 'a') as unknown as BattleView;
+  const props = { player: { id: 'a', nickname: '甲' }, connected: true, message: '', asset: () => '/asset.png',
+    room: { phase: 'playing', matchId: 'one', modeId: 'duel', name: '测试', hostId: 'a' }, game: { modes: [{ id: 'duel', label: '测试' }] },
+    controls: { play: async () => true } } as unknown as GameRoomProps;
+  try {
+    const renderer = createBattleTable({ get: () => ({ bgm: 50, effects: 50 }), set: () => {} }, win.document.querySelector<HTMLElement>('#layer')!);
+    for (const count of [3, 4, 5, 8]) {
+      view.sharedCards = Array.from({ length: count }, (_, index) => ({ id: `card-${index}`, label: '杀', definitionId: 'standard-sha', description: '', category: 'attack' }));
+      const table = renderer.render(props, view); win.document.querySelector('main')!.replaceChildren(table);
+      const cards = table.querySelector<HTMLElement>('.duel-harvest-picker .duel-shared-cards')!;
+      assert.equal(cards.children.length, count);
+      assert.equal(cards.classList.contains('many'), count > 3);
+      assert.equal(cards.style.getPropertyValue('--card-columns'), count > 3 ? String(Math.ceil(count / 2)) : '');
+    }
+    renderer.reset();
+  } finally { Object.assign(globalThis, previous); win.close(); }
+});
+
 test('五谷每次选牌后立即飞向对应玩家，弹框保留已选牌', async () => {
   const dom = new JSDOM('<main></main><div id="layer"></div>', { url: 'http://localhost/' }); const win = dom.window;
   const previous = { document: globalThis.document, window: globalThis.window, HTMLButtonElement: globalThis.HTMLButtonElement,

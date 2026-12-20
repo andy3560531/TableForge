@@ -910,6 +910,9 @@ export function resolveEvent(battle: Battle, mode: ModeDefinition, registry: Reg
     case 'death': {
       if (target!.hp > 0 || target!.eliminated) break;
       target!.eliminated = true;
+      const voices = battle.deathVoices ??= [];
+      voices.push({ seq: battle.deathVoiceSeq = (battle.deathVoiceSeq ?? 0) + 1, playerId: target!.id, heroId: target!.heroId });
+      if (voices.length > 64) voices.splice(0, voices.length - 64);
       logPlayers(battle, [{ playerId: target!.id }, ' 退场。']);
       const discarded = [
         ...target!.hand, ...Object.values(target!.equipment).filter(card => card !== null),

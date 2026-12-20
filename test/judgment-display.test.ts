@@ -97,6 +97,31 @@ test('判定动画按入场、翻牌、同时离场的顺序展示', () => {
   }
 });
 
+test('没有延时锦囊时，判定动画使用牌堆的实际尺寸计算位置', () => {
+  const dom = new JSDOM('<div id="layer"></div><div id="table"><div class="duel-center"></div><div class="duel-pile draw"></div></div>');
+  const win = dom.window;
+  const previous = { document: globalThis.document, matchMedia: globalThis.matchMedia, getComputedStyle: globalThis.getComputedStyle };
+  globalThis.document = win.document;
+  globalThis.matchMedia = (() => ({ matches: false })) as unknown as typeof matchMedia;
+  globalThis.getComputedStyle = (() => ({ getPropertyValue: (name: string) => name === '--hand-card-width' ? 'clamp(54px, 15.9dvh, 100px)' : '' })) as unknown as typeof getComputedStyle;
+  const motions: Keyframe[][] = [];
+  win.HTMLElement.prototype.animate = function(frames) { motions.push(frames as Keyframe[]); return { onfinish: null } as unknown as Animation; };
+  win.HTMLElement.prototype.getBoundingClientRect = function() {
+    return { x: 300, y: 200, left: 300, top: 200, width: 300, height: 180, right: 600, bottom: 380, toJSON() {} } as DOMRect;
+  };
+  try {
+    const layer = win.document.querySelector<HTMLElement>('#layer')!;
+    const table = win.document.querySelector<HTMLElement>('#table')!;
+    const draw = table.querySelector<HTMLElement>('.duel-pile.draw')!;
+    Object.defineProperties(draw, { offsetWidth: { value: 62 }, offsetHeight: { value: 86 } });
+    const display = createJudgmentDisplay(layer, (node, card) => { node.textContent = card.label; }, () => {});
+    const card: PublicCard = { id: 'sha', label: '杀', definitionId: 'standard-sha', description: '', category: 'attack' };
+    display.update({ eventId: 'j', playerId: 'a', stage: 'reveal', revealed: card }, table, null, {} as GameRoomProps, true);
+    assert.match(String(motions[0][1].transform), /translate\(483px, 277px\)/);
+    display.reset();
+  } finally { Object.assign(globalThis, previous); win.close(); }
+});
+
 
 test('闪电传递时目标判定区提供占位图标，完成后可显示', () => {
   const dom = new JSDOM('');

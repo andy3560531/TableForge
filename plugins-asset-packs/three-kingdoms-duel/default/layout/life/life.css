@@ -9,3 +9,7 @@
 .duel-health-max { color: #e5d3ac; }
 
 @media (max-width: 480px) { .duel-health-pip { width: 13px; height: 13px; } }
+@media (orientation: landscape) and (max-height: 650px) {
+  .duel-health { gap: 1px; padding: 3px; }
+  .duel-health-pip { width: 12px; height: 12px; }
+}

@@ -512,6 +512,8 @@ export type Battle = {
   cardVoiceSeq?: number;
   skillVoices?: { seq: number; skillId: string; variants: number }[];
   skillVoiceSeq?: number;
+  deathVoices?: { seq: number; playerId: string; heroId: string }[];
+  deathVoiceSeq?: number;
   damageSounds?: { seq: number; amount: number; gender: 'male' | 'female' }[];
   damageSoundSeq?: number;
   recoverySounds?: { seq: number }[];
@@ -567,6 +569,7 @@ export type BattleView = {
   deckCount: number; discardCount: number; log: string[]; logTimes?: string[]; logEpochs?: (number | null)[]; logIdentities?: Record<string, string>; logPlayers?: { start: number; length: number; playerId: string }[][]; logGroups?: string[]; logCatalog?: { cards: string[]; skills: string[] };
   cardVoices?: { seq: number; definitionId: string; gender: 'male' | 'female' }[];
   skillVoices?: { seq: number; skillId: string; variants: number }[];
+  deathVoices?: { seq: number; playerId: string; heroId: string }[];
   damageSounds?: { seq: number; amount: number; gender: 'male' | 'female' }[];
   recoverySounds?: { seq: number }[];
   recoveryEffects?: { seq: number; targetId: string; label: string; amount: number }[];

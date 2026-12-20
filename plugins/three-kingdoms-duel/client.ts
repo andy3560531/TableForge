@@ -8,6 +8,7 @@ import { roomStyle } from './room-style.ts';
 import { waitingRoomStyle } from './waiting-room-style.ts';
 import { createBackgroundMusic } from './background-music.ts';
 import { createCardVoices, createVoiceTracker } from './card-voices.ts';
+import { heroDeathAudioAsset } from './hero-audio.ts';
 import { createAudioSettings } from './audio-settings.ts';
 import { createInitialLoadGate, createStylesheetLoader, waitForVisibleImages } from './room-readiness.ts';
 import { CARD_PRESENTATION_MS, MAX_CARD_PRESENTATION_MS, validCardPresentationMs } from './presentation-settings.ts';
@@ -407,6 +408,16 @@ export const mountRoom: GameRoom = target => {
     sound.onerror = cleanup;
     void sound.play().catch(cleanup);
   });
+  const deaths = createVoiceTracker<NonNullable<BattleView['deathVoices']>[number]>(voice => {
+    if (!voiceAsset || preparing) return;
+    const sound = new Audio(voiceAsset(heroDeathAudioAsset(voice.heroId)));
+    sound.volume = audioSettings.get().effects / 100;
+    voiceAudio.add(sound);
+    const cleanup = () => voiceAudio.delete(sound);
+    sound.onended = cleanup;
+    sound.onerror = cleanup;
+    void sound.play().catch(cleanup);
+  });
   const damageSounds = createVoiceTracker<NonNullable<BattleView['damageSounds']>[number]>(event => {
     if (!voiceAsset || preparing) return;
     for (const name of [event.amount > 1 ? 'damage-heavy' : 'damage', `damage-${event.gender}`]) {
@@ -476,22 +487,27 @@ export const mountRoom: GameRoom = target => {
       music.update(playing, props.asset('three-kingdoms-duel.audio.bg.default.mp3'));
       voiceAsset = props.asset;
       preparing = isPreparing;
+      // 断线期间可能由机器人继续游戏；恢复连接时以最新事件为基准，不补播历史阵亡语音。
+      if (!connected) deaths.reset();
       if (playing && room.matchId) {
         voiceMatch = room.matchId;
         voices.update(voiceMatch, (room.view as BattleView).cardVoices ?? []);
         skills.update(voiceMatch, (room.view as BattleView).skillVoices ?? []);
+        if (connected) deaths.update(voiceMatch, (room.view as BattleView).deathVoices ?? []);
         damageSounds.update(voiceMatch, (room.view as BattleView).damageSounds ?? []);
         recoverySounds.update(voiceMatch, (room.view as BattleView).recoverySounds ?? []);
       } else if (voiceMatch) {
         if (room.lastResult) {
           voices.update(voiceMatch, (room.lastResult as BattleView).cardVoices ?? []);
           skills.update(voiceMatch, (room.lastResult as BattleView).skillVoices ?? []);
+          if (connected) deaths.update(voiceMatch, (room.lastResult as BattleView).deathVoices ?? []);
           damageSounds.update(voiceMatch, (room.lastResult as BattleView).damageSounds ?? []);
           recoverySounds.update(voiceMatch, (room.lastResult as BattleView).recoverySounds ?? []);
         }
         voiceMatch = null;
         voices.reset();
         skills.reset();
+        deaths.reset();
         damageSounds.reset();
         recoverySounds.reset();
       }
@@ -538,6 +554,6 @@ export const mountRoom: GameRoom = target => {
   });
   return {
     update(props) { return gate.update(props); },
-    dispose() { gate.dispose(); stylesheets.dispose(); music.dispose(); for (const sound of voiceAudio) sound.pause(); voiceAudio.clear(); voices.reset(); skills.reset(); damageSounds.reset(); recoverySounds.reset(); if (cardFont) document.fonts.delete(cardFont); if (uiFont) document.fonts.delete(uiFont); drafts.clear(); table.reset(); root.replaceChildren(); },
+    dispose() { gate.dispose(); stylesheets.dispose(); music.dispose(); for (const sound of voiceAudio) sound.pause(); voiceAudio.clear(); voices.reset(); skills.reset(); deaths.reset(); damageSounds.reset(); recoverySounds.reset(); if (cardFont) document.fonts.delete(cardFont); if (uiFont) document.fonts.delete(uiFont); drafts.clear(); table.reset(); root.replaceChildren(); },
   };
 };

@@ -192,6 +192,7 @@ const rules: GameRules = {
           (flight.to.kind === 'hand' && flight.to.playerId === playerId)) ? { card: flight.to.kind === 'judgment' ? judgmentCard(flight.card, flight.to.definitionId) : publicCard(flight.card) } : {}),
       })),
       skillVoices: battle.skillVoices ?? [],
+      deathVoices: battle.deathVoices ?? [],
       damageSounds: battle.damageSounds ?? [],
       recoverySounds: battle.recoverySounds ?? [],
       recoveryEffects: battle.recoveryEffects ?? [],

@@ -69,6 +69,22 @@
   .duel-card[data-card-type="equipment"] .duel-card-description { font-size: .52rem; }
 }
 @media (max-width: 480px) { .duel-table { --hand-card-width: 84px; --hand-card-height: 122px; } .duel-card { --card-art-height: 44px; } }
+@media (max-width: 800px) and (orientation: portrait) {
+  .duel-table { --hand-card-width: clamp(60px, 9.7dvh, 84px); --hand-card-height: clamp(86px, 14dvh, 122px); }
+  .duel-card { --card-art-height: clamp(30px, 5.2dvh, 44px); }
+}
+/* 短横屏按可用高度缩放，交锋区、牌堆和飞行动画共用同一组尺寸。 */
+@media (orientation: landscape) and (max-height: 650px) {
+  .duel-table { --hand-card-width: clamp(54px, 15.9dvh, 100px); --hand-card-height: clamp(74px, 22dvh, 138px); }
+  .duel-card { --card-art-height: clamp(27px, 8.5dvh, 44px); padding: 3px; }
+  .duel-card[data-card-type="basic"] .duel-card-title { font-size: .88rem; }
+  .duel-card[data-card-type="trick"] .duel-card-title, .duel-card[data-card-type="equipment"] .duel-card-title { font-size: .75rem; padding: 0 2px; }
+  .duel-card[data-card-type="trick"] .duel-card-description, .duel-card[data-card-type="equipment"] .duel-card-description { font-size: .52rem; }
+  .duel-card-face { font-size: .75rem; }
+}
+@media (orientation: landscape) and (max-height: 350px) {
+  .duel-table { --hand-card-width: clamp(48px, 15.9dvh, 54px); --hand-card-height: clamp(68px, 22dvh, 74px); }
+}
 @media (prefers-reduced-motion: reduce) { .duel-card { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 
 .duel-zone-cards .duel-zone-card-back { background: #364f41 var(--card-back-background) center / 100% 100% no-repeat; }
@@ -78,3 +94,7 @@
 .duel-card .duel-card-description::-webkit-scrollbar { width: 3px; height: 3px; }
 .duel-card .duel-card-description::-webkit-scrollbar-track { background: transparent; }
 .duel-card .duel-card-description::-webkit-scrollbar-thumb { background: rgba(103, 76, 48, .28); border-radius: 3px; }
+@media (max-width: 800px), (orientation: landscape) and (max-height: 650px) {
+  .duel-card .duel-card-description { scrollbar-width: none; }
+  .duel-card .duel-card-description::-webkit-scrollbar { display: none; }
+}

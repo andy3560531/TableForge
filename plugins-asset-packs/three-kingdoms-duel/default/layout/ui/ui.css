@@ -28,6 +28,14 @@
   text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 3px #000; pointer-events: none; }
 @media (max-width: 620px) { .duel-toolbar button { font-size: .74rem; padding: 4px 10px; min-height: 38px; } }
 @media (max-width: 800px) { .duel-toolbar button { min-height: 42px; } }
+@media (orientation: landscape) and (max-height: 650px) {
+  .duel-toolbar button { min-height: 34px; padding: 4px 9px; font-size: .74rem; }
+  .duel-card-actor { padding: 1px 3px; font-size: .6rem; line-height: 1; }
+  .duel-seat .duel-hero-detail-trigger { top: 2px; right: 2px; z-index: 4; width: 21px; height: 21px; font-size: .85rem; }
+}
+@media (orientation: landscape) and (max-height: 350px) {
+  .duel-toolbar button { min-height: 32px; }
+}
 
 /* 装备区基础样式与牌桌中的定位。 */
 .duel-equipment {
@@ -58,6 +66,16 @@
 /* 裁去装备图片顶部和左侧的透明边缘；可按素材调整。 */
 .duel-own-equipment .duel-equipment-art { --equipment-art-crop-top:20px; --equipment-art-crop-left: 20px; width: 100%; height: 100%; min-width: 0; min-height: 0; max-height: 44px; object-fit: cover; object-position: center; object-view-box: inset(var(--equipment-art-crop-top) 0 0 var(--equipment-art-crop-left)); }
 @media (max-width: 480px) { .duel-own-equipment .duel-slot { padding-inline: 3px; gap: 2px; } .duel-own-equipment .duel-equipment-name { font-size: .75rem; } .duel-own-equipment .duel-equipment-face, .duel-own-equipment .duel-slot small { font-size: .62rem; } }
+@media (orientation: landscape) and (max-height: 650px) {
+  .duel-own-equipment { grid-column: 1; grid-row: 1; }
+  .duel-south .duel-hand-area { grid-column: 2; grid-row: 1; }
+  .duel-own-equipment .duel-slot { grid-template-columns: minmax(15px, auto) minmax(0, 1fr) minmax(15px, 30%); padding: 1px 2px; gap: 1px; }
+  .duel-own-equipment .duel-equipment-name { font-size: .7rem; }
+  .duel-own-equipment .duel-equipment-face, .duel-own-equipment .duel-slot small { font-size: .6rem; }
+  .duel-seat .duel-equipment .duel-slot { min-height: 13px; padding: 0 1px; }
+  .duel-seat .duel-equipment .duel-equipment-name { font-size: .65rem; }
+  .duel-seat .duel-equipment .duel-equipment-face { font-size: .6rem; }
+}
 
 /* 判定区：本方位于装备区上缘，其他玩家位于角色牌右缘。 */
 .duel-own-equipment.duel-own-equipment { position: relative; overflow: visible; }
@@ -143,6 +161,9 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .duel-table .duel-hand-area > .duel-hint.own { animation: none; color: #fff4c3; text-shadow: 0 1px 3px #000, 0 0 6px #d99b36; }
+}
+@media (orientation: landscape) and (max-height: 650px) {
+  .duel-table .duel-hand-area > .duel-hint.own { font-size: .85rem; }
 }
 
 /* 响应提示中的花色和点数使用扑克牌颜色。 */
