@@ -6,6 +6,7 @@ import { renderResponseHint } from './response-hint.ts';
 import { findJudgmentIcon, zoneFlightEndScale, ZONE_FLIGHT_EASING, ZONE_FLIGHT_MS } from './zone-flight.ts';
 import { createJudgmentDisplay } from './judgment-display.ts';
 import { createHeroDetail } from './hero-detail.ts';
+import { createIdentityMarkers } from './identity-markers.ts';
 import type { GameRoomProps, Json } from '../../packages/protocol/index.ts';
 import type { BattleView, Impact, JudgmentPresentationView } from './model.ts';
 import { arrangeOpponents } from './seat-layout.ts';
@@ -113,7 +114,7 @@ function renderCardFace(tile: HTMLElement, card: DisplayCard, props: GameRoomPro
   tile.setAttribute('aria-label', card.label);
 }
 
-function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: BattleView, openHero: (id: string) => void, showWaiting = false, pilePopup?: { current: string | null }) {
+function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: BattleView, openHero: (id: string) => void, showWaiting = false, pilePopup?: { current: string | null }, marker?: HTMLButtonElement) {
   const card = el('div', 'duel-seat');
   const pendingHero = seat.heroPending === true;
   if (pendingHero) card.classList.add('awaiting-hero');
@@ -170,9 +171,9 @@ function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: Ba
     card.append(status);
   }
   const identityAssets: Record<string, string> = { '主公': 'identity_zhu.jpg', '忠臣': 'identity_zhong.jpg', '内奸': 'identity_nei.jpg', '反贼': 'identity_fan.jpg', '未知': 'identity_hidden.png' };
-  const identity = el('span', 'duel-camp');
+  const identity = marker ?? el('span', 'duel-camp');
   const image = identityAssets[seat.identity];
-  if (image) {
+  if (!marker && image) {
     identity.classList.add('duel-identity-image');
     const badge = el('img');
     badge.alt = seat.identity;
@@ -180,7 +181,7 @@ function seatPanel(seat: Seat, isSelf: boolean, props: GameRoomProps, battle: Ba
     badge.onerror = () => { identity.classList.remove('duel-identity-image'); identity.textContent = seat.identity; };
     identity.title = seat.identity;
     identity.append(badge);
-  } else identity.textContent = seat.identity;
+  } else if (!marker) identity.textContent = seat.identity;
   if (seat.id === battle.activeId && !battle.winnerId && !seat.eliminated && !battle.heroSelection) {
     const turnIndicator = el('img', 'duel-turn-indicator');
     turnIndicator.src = props.asset('turn_indicator.gif');
@@ -355,6 +356,7 @@ function animateEffect(table: HTMLElement, impact: Pick<Impact, 'targetId' | 'la
 }
 
 export function createBattleTable(audio: { get(): AudioSettings; set(name: AudioSetting, value: number): void }, playLayer: HTMLElement) {
+  const markers = createIdentityMarkers();
   let menuOpen = false;
   let discardOpen = false;
   const pilePopup: { current: string | null } = { current: null };
@@ -521,6 +523,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
 
   return {
     reset() {
+      markers.reset();
       menuOpen = false;
       logOpen = false;
       pilePopup.current = null;
@@ -720,6 +723,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       shown = true;
 
       const table = el('section', 'duel-table');
+      markers.prepare(props.room.matchId, self.id, battle);
       table.classList.toggle('duel-harvest-active', !!battle.sharedCards?.length);
       table.setAttribute('aria-label', '边烽牌桌');
       const showHero = (id: string | null) => {
@@ -736,6 +740,14 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         : paused ? '对局暂停，等待玩家重连'
         : battle.heroSelection ? (battle.heroSelection.playerId === self.id ? '请选择武将' : '等待玩家选择武将')
         : judgmentBusy ? '正在展示判定' : cardBusy ? '正在展示卡牌' : ownChoice ? ownChoice.text : choice ? '等待玩家完成选择' : isMyTurn ? '你的回合' : (active.heroPending ? active.nickname : active.hero || active.nickname) + ' 的回合';
+      if (finished) {
+        const result = el('div', 'duel-result-banner');
+        result.setAttribute('role', 'status');
+        result.append(el('span', 'duel-result-caption', '对局结束'));
+        result.append(el('strong', 'duel-result-title', winners.length ? (winners.some(seat => seat.id === self.id) ? '胜利' : '本局结束') : '平局'));
+        if (winners.length) result.append(el('span', 'duel-result-winners', `获胜：${winners.map(seat => seat.nickname).join('、')}`));
+        table.append(result);
+      }
       const heroButtons: HTMLButtonElement[] = [];
       let syncDebugSelection = () => {};
       let deckPicker: ReturnType<typeof createDeckArrangementPicker> | null = null;
@@ -947,7 +959,8 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       for (const edge of ['west', 'north', 'east'] as const) {
         const rail = el('div', 'duel-rail ' + edge);
         for (const seat of placement[edge]) {
-          const panel = seatPanel(seat, false, props, battle, showHero, showWaitingFor(seat), pilePopup);
+          const marker = battle.heroSelection ? undefined : markers.badge(seat, table);
+          const panel = seatPanel(seat, false, props, battle, showHero, showWaitingFor(seat), pilePopup, marker);
           const target = control('', () => {
             toggleTarget(seat.id);
             syncControls();

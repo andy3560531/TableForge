@@ -94,6 +94,26 @@ test('阵亡语音在对局和最终结算中各播放一次，刷新与重连�
     assert.equal(deaths().find(sound => sound.src.includes('standard-zhangfei'))!.volume, .64);
     await first.instance.update(props);
     assert.equal(deaths().length, 4, '最终结果刷新不重复播放');
+    // 同一份终局快照在准备状态变化时会反复下发。
+    win.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    win.HTMLDialogElement.prototype.close = function () { this.open = false; };
+    battle.result = { winnerIds: ['b'], reason: 'elimination' };
+    props.room.lastResult = rules.view(battle as unknown as Json, 'a');
+    await first.instance.update(props);
+    const report = first.root.querySelector<HTMLDialogElement>('dialog.score-panel')!;
+    assert.equal(report.open, true);
+    assert.match(report.querySelector('.score-profile')!.textContent!, /甲/);
+    report.querySelector<HTMLButtonElement>('button.score-row')!.click();
+    assert.match(report.querySelector('.score-profile')!.textContent!, /乙/);
+    report.querySelector<HTMLButtonElement>('.score-actions button')!.click();
+    props.room.members[0].ready = true;
+    await first.instance.update(props);
+    assert.equal(report.open, false);
+    first.root.querySelector<HTMLButtonElement>('.score-reopen')!.click();
+    assert.equal(report.open, true);
+    props.room.lastResult = null;
+    await first.instance.update(props);
+    assert.equal(first.root.querySelector('.score-panel'), null);
   } finally {
     for (const instance of instances) instance.dispose();
     Object.assign(globalThis, previous); win.close();

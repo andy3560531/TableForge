@@ -226,7 +226,7 @@ export type SkillDefinition = {
 
 /** 逻辑牌及其使用者独立于实体材料与实际伤害来源。 */
 export type CardOrigin = { definitionId: string; playerId: string; useEventId?: string; nature?: DamageNature };
-export type Damage = { type: 'damage'; sourceId?: string; targetId: string; amount: number; label: string; nature?: DamageNature; originMaterialIds?: readonly string[]; originCard?: CardOrigin; originSuits?: readonly (string | null)[]; sourceDistanceAtDamage?: number; ignoreArmor?: boolean; chained?: boolean };
+export type Damage = { type: 'damage'; sourceId?: string; targetId: string; amount: number; label: string; nature?: DamageNature; originMaterialIds?: readonly string[]; originCard?: CardOrigin; originSuits?: readonly (string | null)[]; sourceDistanceAtDamage?: number; ignoreArmor?: boolean; chained?: boolean; redirectedFrom?: string };
 export type Effect =
   | Damage
   | (Omit<Damage, 'type'> & { type: 'attack'; directHit?: boolean; responseRequired?: number })
@@ -259,7 +259,7 @@ export type Effect =
   | (Omit<Damage, 'type'> & { type: 'respond-or-damage'; window: 'sha' | 'attack' })
   | { type: 'duel'; sourceId: string; targetId: string; originMaterialIds?: readonly string[]; originCard?: CardOrigin; responseRequirements?: Record<string, number> }
   | { type: 'use-virtual-card'; sourceId: string; targetIds: string[]; definitionId: string; uncounterable?: boolean; ignoreDistance?: boolean; ignoreUsage?: boolean }
-  | { type: 'heal' | 'draw' | 'lose-hp'; targetId: string; amount: number; label?: string; originMaterialIds?: readonly string[] }
+  | { type: 'heal' | 'draw' | 'lose-hp'; targetId: string; amount: number; label?: string; originMaterialIds?: readonly string[]; healerId?: string }
   | { type: 'add-public-pile'; targetId: string; pileId: string; label: string; skillId: string; count: number }
   | { type: 'remove-public-pile'; targetId: string; pileId: string; count: number; minRemaining: number }
   | { type: 'prevent-dying' | 'stabilize-rescue'; targetId: string; skillId: string }
@@ -295,7 +295,7 @@ export type RuleEvent = Effect
   /** 一次移动中同一角色失去的手牌和装备牌；每个实体牌只记录其原区域。 */
   | ({ type: 'cards-lost' } & CardLoss)
   | ({ type: 'use-card' } & Play)
-  | { type: 'card-target'; sourceId: string; targetId: string; card: VirtualCard; addedTargetId?: string; directHit?: boolean; uncounterable?: boolean }
+  | { type: 'card-target'; sourceId: string; targetId: string; card: VirtualCard; addedTargetId?: string; directHit?: boolean; uncounterable?: boolean; redirectedFrom?: string }
   | { type: 'phase'; playerId: string; phase: Phase; skipped?: boolean }
   | { type: 'turn-start' | 'turn-end'; playerId: string }
   | { type: 'discard-excess'; targetId: string }
@@ -393,6 +393,7 @@ export type HookRef = SkillRef & { hookIndex: number };
 /** Serializable provenance shared by effects produced by any skill. */
 export type SkillCause = { ownerId: string; skillId: string; source: SkillSource };
 export type EventFrame = {
+  resisted?: number;
   kind: 'event';
   id: string;
   parentId: string | null;
@@ -471,6 +472,8 @@ export type HistoryEntry = {
   skillAdjustment?: { eventType: RuleEvent['type']; targetId?: string; amountBefore?: number; amountAfter?: number; cancelled?: boolean; armorIgnored?: boolean };
 };
 export type Battle = {
+  identityEvidence?: import('./identity-evidence.ts').PublicEvidence;
+  journal?: import('./settlement/model.ts').Journal;
   modeId: string;
   cardPackIds?: string[];
   /** 对局启用的实体牌名及属性，用于声明牌选择。 */
@@ -493,7 +496,7 @@ export type Battle = {
   usage: Record<string, number>;
   /** 限定技状态跨回合保留。 */
   limitedSkills?: Record<string, boolean>;
-  skipPhases: { playerId: string; phase: Phase }[];
+  skipPhases: { playerId: string; phase: Phase; control?: { actor: string; card: string } }[];
   responseWindows: ResponseWindow[];
   impact: Impact | null;
   impactSeq: number | null;
@@ -555,6 +558,7 @@ export type ReadonlySeat = ReadonlyData<Seat>;
 export type ReadonlyEvent = ReadonlyData<RuleEvent>;
 
 export type BattleView = {
+  settlement?: import('./settlement/model.ts').Settlement;
   discardPresentation?: { id: string; playerId: string; stage: 'enter' | 'hold' | 'depart'; cards: PublicCard[] } | null;
   modeId?: string;
   heroSelection?: { playerId: string; options: { id: string; label: string; releaseYear?: number }[] } | null;
@@ -601,6 +605,7 @@ export type BattleView = {
   orderedCardTargets?: { primaryId: string; secondaryId: string; labels: [string, string] };
   seats: {
     id: string; nickname: string; hero: string; heroId?: string; heroReleaseYear?: number; heroPending?: boolean; identity: string;
+    identityTendency?: number;
     hp: number; maxHp: number; eliminated: boolean; dying?: boolean; linked?: boolean; faceDown?: boolean; handCount: number; treasureCount?: number; marks?: { id: string; label: string; description?: string }[]; publicPiles?: { id: string; label: string; cards: PublicCard[] }[]; hand: {
       id: string; label: string; definitionId?: string; description: string; source: CardSource;
       suit?: string; rank?: number; nature?: DamageNature; displayType?: 'basic' | 'trick'; canRecast?: boolean; stored?: boolean;

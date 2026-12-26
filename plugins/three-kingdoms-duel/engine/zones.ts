@@ -78,6 +78,10 @@ export function moveCard(battle: Battle, id: string, to: CardZone): Card {
   if (to.kind === 'private' && battle.privatePiles?.[to.pileId]?.ownerId !== to.playerId) throw new Error('私密牌区不存在');
   if (to.kind === 'public' && !battle.publicPiles?.[publicPileKey(to.playerId, to.pileId)]) throw new Error('公开牌区不存在');
   const from = cardZoneOf(battle, id);
+  // Preserve a gift through its use (hand → processing → equipment), never through redistribution or recycling.
+  if (battle.journal?.gifts[id] && !(from?.kind === 'hand' && to.kind === 'processing') &&
+      !(from?.kind === 'processing' && to.kind === 'equipment')) delete battle.journal.gifts[id];
+  if (battle.journal?.delayed[id] && to.kind !== 'processing') delete battle.journal.delayed[id];
   if (from?.kind === 'equipment') {
     delete battle.usage[`turn-mark:${from.playerId}:attached:${id}`];
     const pileId = equipmentPileId(id);

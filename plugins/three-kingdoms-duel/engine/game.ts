@@ -76,6 +76,13 @@ export function createBattle(
 }
 
 function finishSetup(battle: Battle, mode: ModeDefinition, registry: Registry) {
+  if (battle.modeId === 'identity') {
+    const lord = battle.seats.find(seat => seat.identity === '主公');
+    if (lord) battle.identityEvidence = {
+      lord: lord.id, revealed: {},
+      players: Object.fromEntries(battle.seats.map(seat => [seat.id, { direct: 0, gifts: 0, relations: {} }])),
+    };
+  }
   for (const seat of battle.seats) {
     const cardIds = draw(battle, seat.id, mode.openingHand);
     record(battle, { type: 'opening-hand', eventId: 'setup', ids: [seat.id], cardIds, visibleTo: seat.id });

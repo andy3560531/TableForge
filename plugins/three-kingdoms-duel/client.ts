@@ -5,6 +5,8 @@ import { registry } from './registry.ts';
 import { getMode } from './modes/index.ts';
 import { createBattleTable } from './battle-table.ts';
 import { roomStyle } from './room-style.ts';
+import { settlementPanel } from './settlement/panel.ts';
+import { settlementStyle } from './settlement/style.ts';
 import { waitingRoomStyle } from './waiting-room-style.ts';
 import { createBackgroundMusic } from './background-music.ts';
 import { createCardVoices, createVoiceTracker } from './card-voices.ts';
@@ -386,6 +388,7 @@ export const mountRoom: GameRoom = target => {
   });
   musicAudio.volume = audioSettings.get().bgm / 100;
   const table = createBattleTable(audioSettings, playLayer);
+  let report: HTMLDialogElement | null = null;
   const music = createBackgroundMusic(musicAudio, document);
   const voices = createCardVoices(voice => {
     if (!voiceAsset || preparing) return;
@@ -461,7 +464,8 @@ export const mountRoom: GameRoom = target => {
         uiFontReady = font.load().catch(() => { document.fonts.delete(font); if (uiFont === font) uiFont = null; });
       }
       const nextStyle = roomStyle + waitingRoomStyle + `\n.duel-table { --table-background: url(${asset('main_bg.jpg')}); --hero-detail-background: url(${asset('hero_detail_bg.png')}); --hero-heading-background: url(${asset('hero_heading.png')}); --hero-button-background: url(${asset('hero_button.png')}); --hero-close-background: url(${asset('hero_close.png')}); --hero-story-button: url(${asset('story_button.png')}); --ui-button-background: url(${asset('button_bg.png')}); --equipment-background: url(${asset('eq_bg.png')}); --player-frame: url(${asset('bronze1.png')}); --hand-count-background: url(${asset('card_count.png')}); --player-decoration-top: url(${asset('bronze_d1.png')}); --player-decoration-bottom: url(${asset('bronze_d2.png')}); --card-background: url(${asset('three-kingdoms-duel.layout.card.card_bg.png')}); --card-back-background: url(${asset('card_back_bg.png')}); --card-base-title: url(${asset('three-kingdoms-duel.layout.card.base_type.png')}); --card-trick-title: url(${asset('three-kingdoms-duel.layout.card.trick_type.png')}); --card-equipment-title: url(${asset('three-kingdoms-duel.layout.card.equipment_type.png')}); }`;
-      if (style.textContent !== nextStyle) style.textContent = nextStyle;
+      const css = nextStyle + settlementStyle;
+      if (style.textContent !== css) style.textContent = css;
       const pending = [
         stylesheets.load(customStyle, props.asset('three-kingdoms-duel.layout.card.card.css')),
         stylesheets.load(playerStyle, props.asset('players.css')),
@@ -513,6 +517,10 @@ export const mountRoom: GameRoom = target => {
       }
       preparing = false;
       body.classList.toggle('at-table', playing);
+      if (playing || !room.lastResult) {
+        report?.remove();
+        report = null;
+      }
       if (playing) {
         body.replaceChildren(table.render(props, room.view as BattleView, isPreparing));
         last = key;
@@ -537,8 +545,21 @@ export const mountRoom: GameRoom = target => {
         content.append(notice);
       }
       waitingRoom(content, props, drafts, heroViews);
-      const current = room.lastResult;
-      if (current) content.prepend(table.render(props, current as BattleView, isPreparing));
+      const current = room.lastResult as BattleView | null;
+      if (current) {
+        content.prepend(table.render(props, current, isPreparing));
+        if (current.result && current.settlement) {
+          const mine = current.settlement.rows.find(row => row.id === player.id);
+          const reopen = button(`查看本局结算${mine ? '　我的评分 ' + mine.total : ''}`, () => report?.showModal());
+          reopen.className = 'score-reopen';
+          content.prepend(reopen);
+          if (!report) {
+            report = settlementPanel(props, current);
+            root.append(report);
+            report.showModal();
+          }
+        }
+      }
       else table.reset();
       body.replaceChildren(header, content);
       const settings = content.querySelector<HTMLDialogElement>('dialog.waiting-options-dialog');

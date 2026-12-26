@@ -6,6 +6,7 @@ import { moveCard } from '../plugins/three-kingdoms-duel/engine/zones.ts';
 import { registry } from '../plugins/three-kingdoms-duel/registry.ts';
 import { duel } from '../plugins/three-kingdoms-duel/modes/duel.ts';
 import { standardPool } from '../plugins/three-kingdoms-duel/cards/standard-pool.ts';
+import { scoreBattle } from '../plugins/three-kingdoms-duel/settlement/scoring.ts';
 
 const entries = [
   { id: 'standard-sha', defaultCount: 3 }, { id: 'standard-shan', defaultCount: 2 },
@@ -48,6 +49,8 @@ test('青龙偃月刀在杀被闪抵消后追击，奸雄只获取造成伤害�
   assert.equal(waitingChoice(battle)?.choice.kind, 'trigger');
   choose('b', 'accept');
   assert.deepEqual(battle.seats[1].hand.map(card => card.id), [second.id]);
+  const defense = scoreBattle(battle, { winnerIds: [], reason: 'draw' }).rows.find(r => r.id === 'b')!.stats;
+  assert.deepEqual([defense.dodged, defense.tanked], [1, 1]);
   assert.ok(battle.discard.some(card => card.id === first.id));
   assert.equal(battle.usage.attack, 1); assert.equal(battle.shaUseCount, 1);
   assert.equal(battle.processing.length, 0);
@@ -74,6 +77,8 @@ test('贯石斧弃置手牌及装备后，奸雄只能获取原杀', () => {
   assert.equal(battle.seats[1].hp, 3); assert.equal(waitingChoice(battle)?.choice.kind, 'trigger');
   choose('b', 'accept');
   assert.deepEqual(battle.seats[1].hand.map(card => card.id), [sha.id]);
+  const defense = scoreBattle(battle, { winnerIds: [], reason: 'draw' }).rows.find(r => r.id === 'b')!.stats;
+  assert.deepEqual([defense.dodged, defense.tanked], [0, 1]);
   assert.ok([cost.id, armor.id, shan.id].every(id => battle.discard.some(card => card.id === id)));
   assert.equal(battle.seats[0].equipment.weapon?.id, weapon.id); assert.equal(battle.processing.length, 0);
 });

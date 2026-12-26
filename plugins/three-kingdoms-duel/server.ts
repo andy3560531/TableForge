@@ -1,4 +1,6 @@
 import { getCard } from './cards/index.ts';
+import { scoreBattle } from './settlement/scoring.ts';
+import { tendency } from './identity-evidence.ts';
 import { effectiveCard } from './engine/card-properties.ts';
 import { cardDisplayLabel, publicCardFace } from './cards/display.ts';
 import type { GameRules, Json } from '../../packages/protocol/index.ts';
@@ -157,6 +159,7 @@ const rules: GameRules = {
         playerId: battle.activeId, definitionId: strike.id, category: strike.category,
       }, strike.usage),
       winnerId: visibleResult?.winnerIds[0] ?? null, result: visibleResult,
+      ...(visibleResult ? { settlement: scoreBattle(battle, visibleResult) } : {}),
       impact: battle.impact, impactSeq: battle.impactSeq, optionalDiscard: mode.discard.kind === 'optional-one',
       deckCount: battle.deck.length, discardCount: battle.discard.length, discardCards: battle.discard.map(publicCard), discardTop: battle.discard.length ? publicCard(battle.discard[battle.discard.length - 1]) : null, log: logs, logTimes: battle.logTimes ?? [], logEpochs: battle.logEpochs ?? [], logIdentities: battle.logIdentities ?? {}, logPlayers, logGroups,
       judgmentPresentation: battle.judgmentPresentation ? {
@@ -279,7 +282,8 @@ const rules: GameRules = {
         ...(battle.heroSelection?.pendingIds.includes(seat.id) ? { hero: '待选武将', heroPending: true }
           : { hero: registry.heroes.get(seat.heroId)!.label, heroId: seat.heroId,
             ...(registry.heroes.get(seat.heroId)!.releaseYear !== undefined ? { heroReleaseYear: registry.heroes.get(seat.heroId)!.releaseYear } : {}) }),
-        identity: (mode.identityVisible?.(seat, playerId, battle) ?? true) ? seat.identity : '未知',
+        ...((mode.identityVisible?.(seat, playerId, battle) ?? true) ? { identity: seat.identity }
+          : { identity: '未知', ...(battle.identityEvidence ? { identityTendency: tendency(battle.identityEvidence, seat.id) } : {}) }),
         hp: seat.hp, maxHp: seat.maxHp, eliminated: seat.eliminated,
         dying: battle.frames.some(frame => frame.kind === 'rescue' && frame.targetId === seat.id && !frame.stabilized),
         publicPiles: Object.values(battle.publicPiles ?? {}).filter(pile => pile.ownerId === seat.id && pile.cards.length).map(pile => ({ id: pile.pileId, label: pile.label, cards: pile.cards.map(publicCard) })),

@@ -175,6 +175,14 @@ test('公开出牌阶段与响应阶段显示实际行动者，并在阶段切�
     const finished = renderer.render(props, view('b'));
     assert.equal(finished.querySelector('.duel-seat.targeted'), null);
     assert.equal(finished.querySelector('.duel-waiting-icon'), null);
+    assert.equal(finished.querySelector('.duel-result-title')?.textContent, '本局结束');
+    assert.equal(finished.querySelector('.duel-result-winners')?.textContent, '获胜：等待');
+    const winner = renderer.render({ ...props, player: players[0] } as GameRoomProps, view('a'));
+    assert.equal(winner.querySelector('.duel-result-title')?.textContent, '胜利');
+    battle.result = { winnerIds: [], reason: '平局' };
+    const draw = renderer.render(props, view('b'));
+    assert.equal(draw.querySelector('.duel-result-title')?.textContent, '平局');
+    assert.equal(draw.querySelector('.duel-result-winners'), null);
   } finally {
     globalThis.document = previous.document; globalThis.window = previous.window; globalThis.HTMLButtonElement = previous.HTMLButtonElement;
     globalThis.requestAnimationFrame = previous.requestAnimationFrame; globalThis.matchMedia = previous.matchMedia; globalThis.getComputedStyle = previous.getComputedStyle;
