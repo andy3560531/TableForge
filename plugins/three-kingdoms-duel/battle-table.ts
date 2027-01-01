@@ -774,10 +774,21 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
           });
         table.append(distributionPicker.element);
       } else distributionDraft = null;
+      if (battle.openingChoice) {
+        const box=el('div','duel-hero-picker');
+        const mine = battle.openingChoice === 'choose';
+        box.append(el('strong','',mine?'是否使用换手气卡？保留手牌不消耗道具':'等待玩家确认手牌'));
+        if (mine) for (const redraw of [false,true]) box.append(control(redraw?'整手重摸':'保留手牌',
+          ()=>{ if (!pending) void submit({type:'opening-choice',turn:battle.turn,redraw}); },paused||pending,''));
+        table.append(box);
+      }
       if (battle.heroSelection) {
         const picker = el('div', 'duel-hero-picker duel-hero-selection');
         const chooser = battle.seats.find(seat => seat.id === battle.heroSelection!.playerId);
         picker.append(el('strong', '', chooser?.id === self.id ? '选择武将' : `等待 ${chooser?.nickname ?? '玩家'} 选择武将`));
+        if (battle.heroSelection.canRefresh) picker.append(control('使用换将卡',()=>{
+          if (!pending) void submit({type:'refresh-heroes',turn:battle.turn});
+        },paused||pending,''));
         for (const hero of battle.heroSelection.options) {
           const button = control('', () => { if (!pending) void submit({ type: 'choose-hero', turn: battle.turn, heroId: hero.id }); }, paused || pending, 'duel-seat duel-hero-option');
           button.setAttribute('aria-label', '选择武将' + hero.label);

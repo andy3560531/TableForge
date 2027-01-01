@@ -8,6 +8,7 @@ import { choosePlay } from './play.ts';
 export function activeAction(view: Json, playerId: string): Json | null {
   const battle = view as unknown as BattleView;
   if (battle.result || battle.cardPresentation || (battle.judgmentPresentation && ['enter', 'reveal', 'depart'].includes(battle.judgmentPresentation.stage))) return null;
+  if (battle.openingChoice) return battle.openingChoice === 'choose' ? { type:'opening-choice', turn:battle.turn, redraw:false } : null;
   if (battle.heroSelection) {
     if (battle.heroSelection.playerId !== playerId) return null;
     const score = (id: string) => {

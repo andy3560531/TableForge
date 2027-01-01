@@ -1,3 +1,4 @@
+import { Progression } from './Progression.tsx';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -222,7 +223,7 @@ function App() {
   function login(kind: 'register' | 'recover', event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    void authenticate.current({ kind, nickname: form.get('nickname'), id: form.get('id'), password: form.get('password') });
+    void authenticate.current({ kind, login:form.get('login') ?? '', nickname: form.get('nickname'), id: form.get('id'), password: form.get('password') });
   }
   const room = snapshot?.room;
   const game = snapshot?.games.find(item => item.id === gameId) ?? snapshot?.games.find(item => item.id === 'three-kingdoms-duel') ?? snapshot?.games[0];
@@ -237,7 +238,7 @@ function App() {
   const maintenanceLogin = (password: string) => request<string>('maintenance:auth', password);
   const maintenanceLogout = () => { if (socket.connected) void request('maintenance:logout', null).catch(() => {}); };
   if (room && roomGame?.roomUi === 'plugin' && snapshot) {
-    return <main className={room.phase === 'waiting' ? 'plugin-waiting-shell' : 'plugin-table-shell'}>{room.phase === 'waiting' && session && <LobbyHeader session={session} connected={connected} games={snapshot.games} maintenanceLogin={maintenanceLogin} maintenanceLogout={maintenanceLogout}/>}<PluginRoom key={`${room.id}:${recovery.generation}`} room={room} game={roomGame} player={snapshot.me}
+    return <main className={room.phase === 'waiting' ? 'plugin-waiting-shell' : 'plugin-table-shell'}>{room.phase === 'waiting' && session && <LobbyHeader session={session} profile={snapshot.profile} connected={connected} games={snapshot.games} maintenanceLogin={maintenanceLogin} maintenanceLogout={maintenanceLogout}/>}{waiting && session && <Progression key={room.id} snapshot={snapshot} session={session} send={send} message={message}/>}<PluginRoom key={`${room.id}:${recovery.generation}`} room={room} game={roomGame} player={snapshot.me}
       connected={signedIn} message={message}
       asset={filename => assetUrl(roomGame, filename)} controls={{
         configure: settings => { void send('room:configure', settings); },
@@ -266,13 +267,14 @@ function App() {
       <h1>进入大厅</h1>
       <form className="stack" onSubmit={event => login('register', event)}>
         <label>昵称<input name="nickname" required maxLength={30}/></label>
-        <label>游客密码（选填，用于找回身份）<input name="password" type="password" maxLength={128} autoComplete="new-password"/></label>
-        <button disabled={!connected || busy}>以游客身份进入</button>
+        <label>登录名（选填）<input name="login" autoComplete="username" minLength={3} maxLength={24} placeholder="留空可先以游客身份体验"/></label>
+        <label>密码（设置登录名时至少 8 位）<input name="password" type="password" maxLength={128} autoComplete="new-password"/></label>
+        <button disabled={!connected || busy}>创建账号并进入</button>
       </form>
-      <details><summary>找回已有游客身份</summary><form className="stack" onSubmit={event => login('recover', event)}>
-        <label>游客 ID<input name="id" required maxLength={36}/></label>
-        <label>游客密码<input name="password" required maxLength={128} type="password" autoComplete="current-password"/></label>
-        <button disabled={!connected || busy}>找回身份</button>
+      <details><summary>登录已有账号 / 找回游客</summary><form className="stack" onSubmit={event => login('recover', event)}>
+        <label>登录名或游客 ID<input autoComplete="username" name="id" required maxLength={36}/></label>
+        <label>密码<input name="password" required maxLength={128} type="password" autoComplete="current-password"/></label>
+        <button disabled={!connected || busy}>登录</button>
       </form></details>
     </section> : !snapshot ? <p>正在获取大厅状态…</p> : <fieldset disabled={!signedIn}>
       {room ? <section className="panel stack">

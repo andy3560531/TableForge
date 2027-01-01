@@ -1,3 +1,4 @@
+import { catalog } from '../../packages/protocol/progression.ts';
 import { getCard } from './cards/index.ts';
 import { scoreBattle } from './settlement/scoring.ts';
 import { tendency } from './identity-evidence.ts';
@@ -5,7 +6,7 @@ import { effectiveCard } from './engine/card-properties.ts';
 import { cardDisplayLabel, publicCardFace } from './cards/display.ts';
 import type { GameRules, Json } from '../../packages/protocol/index.ts';
 import { describeEntry } from './cards/pool.ts';
-import { cardPoolForPacks, validatePackOptions } from './content-packs.ts';
+import { cardPoolForPacks, heroIdsForPacks, validatePackOptions } from './content-packs.ts';
 import { strike } from './cards/frontier-standard.ts';
 import { playWindow } from './engine/frames.ts';
 import { applyAction, createBattle, heroOptions } from './engine/game.ts';
@@ -55,6 +56,7 @@ const rules: GameRules = {
   botTiming(state, playerId) {
     const battle = state as unknown as Battle;
     if (battle.result || pendingCardPresentation(battle) || pendingJudgmentStage(battle) || pendingDiscardPresentation(battle)) return null;
+    if (battle.supplies?.waiting.length) return battle.supplies.waiting[0]===playerId ? { key:'opening:'+playerId, delayMs:100 } : null;
     if (battle.heroSelection) return battle.heroSelection.pendingIds[0] === playerId ? { key: 'hero:' + playerId, delayMs: 100 } : null;
     const choice = waitingChoice(battle)?.choice;
     const delayMs = battle.cardPresentationMs ?? CARD_PRESENTATION_MS;
@@ -63,9 +65,18 @@ const rules: GameRules = {
   },
   botProgressKey: state => String((state as unknown as Battle).turn),
   configureRoom: (modeId, options) => validatePackOptions(getMode(modeId), registry, options),
-  create(players, modeId, options) {
+  consumedItems: state => (state as unknown as Battle).supplies?.used ?? {},
+  unavailableItems(modeId,options) {
+    const mode=getMode(modeId);
+    const pool=validatePackOptions(mode,registry,options);
+    const entries=pool.cardPackIds ? cardPoolForPacks(mode,pool.cardPackIds).entries : mode.pool.entries;
+    const cards=new Set(entries.filter(e=>pool.cardCounts[e.id]>0).map(e=>e.definitionId??e.id));
+    const random=(pool.heroPackIds ? heroIdsForPacks(pool.heroPackIds,registry,pool.heroPackYears) : [...registry.heroes.keys()]).length>4;
+    return catalog.filter(i=>i.group==='选将' ? !random : i.id!=='redraw' && !cards.has(i.id)).map(i=>i.id);
+  },
+  create(players, modeId, options, supplies) {
     const mode = getMode(modeId);
-    const battle = createBattle(mode, registry, players, validatePackOptions(mode, registry, options), undefined, true, false, true);
+    const battle = createBattle(mode, registry, players, validatePackOptions(mode, registry, options), undefined, true, false, true, supplies);
     timestampLogs(battle);
     return battle as unknown as Json;
   },
@@ -150,7 +161,9 @@ const rules: GameRules = {
     }
     const result: BattleView = {
       discardPresentation: battle.discardPresentation ? { ...battle.discardPresentation, cards: battle.discardPresentation.cards.map(publicCard) } : null,
+      ...(battle.supplies?.waiting.length ? { openingChoice: battle.supplies.waiting[0] === playerId ? 'choose' : 'waiting' } : {}),
       heroSelection: battle.heroSelection ? {
+        ...(battle.heroSelection.pendingIds[0]===playerId && battle.supplies?.canRefresh ? {canRefresh:true} : {}),
         playerId: battle.heroSelection.pendingIds[0],
         options: battle.heroSelection.pendingIds[0] === playerId ? heroOptions(battle, registry).map(hero => ({ id: hero.id, label: hero.label, ...(hero.releaseYear !== undefined ? { releaseYear: hero.releaseYear } : {}) })) : [],
       } : null,

@@ -1,3 +1,5 @@
+import type { Supplies } from '../../../packages/protocol/index.ts';
+import { grantCards, offerHeroes, openingChoice } from './supplies.ts';
 import { getCard } from '../cards/index.ts';
 import { logPlayers } from '../model.ts';
 import type { Json, Player } from '../../../packages/protocol/index.ts';
@@ -23,6 +25,7 @@ export function createBattle(
   presentJudgments = false,
   presentCards = false,
   presentDiscard = false,
+  supplies?: Supplies,
 ): Battle {
   const heroPoolIds = options.heroPackIds ? heroIdsForPacks(options.heroPackIds, registry, options.heroPackYears) : undefined;
   const initialHero = heroPoolIds ? registry.heroes.get(heroPoolIds[0]) : undefined;
@@ -66,9 +69,20 @@ export function createBattle(
       (battle.logIdentities ??= {})[index] = seat.identity;
     }
   }
+  if (supplies) {
+    battle.supplies = { ...supplies, used:{}, waiting:[], templates:{} };
+    for (const ids of Object.values(supplies.items)) for (const sku of ids) {
+      if (['redraw','pick','expand','refresh'].includes(sku)) continue;
+      const candidates = deck.filter(card => card.definition === sku);
+      const template = candidates.find(card => !card.nature || card.nature === 'normal') ?? candidates[0];
+      if (!template) throw new Error('携带的卡牌不在当前牌池中');
+      battle.supplies.templates[sku] = { ...template };
+    }
+  }
   shuffle(battle, battle.deck);
   if (mode.chooseHeroes || (heroPoolIds && heroPoolIds.length > 1)) {
     battle.heroSelection = { pendingIds: seatOrder(battle).map(seat => seat.id), chosenIds: [] };
+    if (supplies?.draft) offerHeroes(battle,availableHeroes(battle,registry).map(h=>h.id));
     return battle;
   }
   finishSetup(battle, mode, registry);
@@ -87,10 +101,22 @@ function finishSetup(battle: Battle, mode: ModeDefinition, registry: Registry) {
     const cardIds = draw(battle, seat.id, mode.openingHand);
     record(battle, { type: 'opening-hand', eventId: 'setup', ids: [seat.id], cardIds, visibleTo: seat.id });
   }
+  if (battle.supplies) {
+    battle.supplies.waiting = battle.seats.filter(seat=>battle.deck.length>=seat.hand.length &&
+      battle.supplies!.items[seat.id]?.includes('redraw')).map(seat=>seat.id);
+    if (battle.supplies.waiting.length) return;
+    grantCards(battle);
+  }
   drain(battle, mode, registry);
 }
 
 export function heroOptions(battle: Battle, registry: Registry) {
+  const offer=battle.supplies?.offer;
+  const all=availableHeroes(battle,registry);
+  return offer ? all.filter(h=>offer.includes(h.id)) : all;
+}
+
+function availableHeroes(battle: Battle, registry: Registry) {
   const selection = battle.heroSelection;
   if (!selection) return [];
   const heroes = battle.heroPoolIds ? battle.heroPoolIds.flatMap(id => { const hero = registry.heroes.get(id); return hero ? [hero] : []; }) : [...registry.heroes.values()];
@@ -234,8 +260,18 @@ export function applyAction(
   }
   const actor = battle.seats.find(seat => seat.id === playerId);
   if (!actor) throw new Error('你不在本局中');
+  if (battle.supplies?.waiting.length) {
+    if (action.type!=='opening-choice' || typeof action.redraw!=='boolean') throw new Error('请先决定是否换手气');
+    openingChoice(battle,actor,action.redraw);
+    if (!battle.supplies.waiting.length) { grantCards(battle); drain(battle,mode,registry); }
+    return;
+  }
   if (battle.heroSelection) {
     if (battle.heroSelection.pendingIds[0] !== playerId) throw new Error('等待其他玩家选择武将');
+    if (action.type==='refresh-heroes' && battle.supplies?.canRefresh) {
+      offerHeroes(battle,availableHeroes(battle,registry).map(h=>h.id),true);
+      return;
+    }
     if (action.type !== 'choose-hero' || typeof action.heroId !== 'string') throw new Error('请选择武将');
     const hero = heroOptions(battle, registry).find(candidate => candidate.id === action.heroId);
     if (!hero || (hero.defaultSkillIds ?? []).some(id => !registry.skills.has(id))) throw new Error('武将不可选择');
@@ -248,7 +284,7 @@ export function applyAction(
     if (!battle.heroSelection.pendingIds.length) {
       battle.heroSelection = null;
       finishSetup(battle, mode, registry);
-    }
+    } else if (battle.supplies?.draft) offerHeroes(battle,availableHeroes(battle,registry).map(h=>h.id));
     return;
   }
   const waiting = waitingChoice(battle);

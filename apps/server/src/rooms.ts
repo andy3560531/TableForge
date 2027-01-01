@@ -1,3 +1,7 @@
+import { checkLoadout, fair, progress, honors } from '@tableforge/protocol';
+import type { Policy, Receipt } from '@tableforge/protocol';
+import { botItems, policy } from './progression.ts';
+import type { Progression, Round } from './progression.ts';
 import { randomUUID } from 'node:crypto';
 import type { Json, Mode, Player, RoomSummary, Snapshot } from '@tableforge/protocol';
 import type { Plugin } from './plugins.ts';
@@ -6,6 +10,7 @@ type Member = Player & { ready: boolean; reconnectBy: number | null; bot: boolea
 type Room = {
   id: string; name: string; plugin: Plugin; mode: Mode; password: string; hostId: string;
   gameOptions: Json | undefined;
+  policy?: Policy; loadouts: Record<string,string[]>; receipts: Map<string,Receipt>; round?: Round;
   members: Map<string, Member>; lastResults: Map<string, Json>; match: { id: string; state: Json } | null;
 };
 
@@ -32,11 +37,13 @@ export class Rooms {
   private readonly plugins: Map<string, Plugin>;
   private readonly graceMs: number;
   private readonly publish: () => void;
+  progression?: Progression;
   assetRevision: () => string = () => '';
 
   private summary(room: Room): RoomSummary {
     return {
       id: room.id, name: room.name, gameId: room.plugin.info.id, modeId: room.mode.id,
+      ...(room.policy ? { itemTier:room.policy.tier } : {}),
       hostNickname: room.members.get(room.hostId)?.nickname,
       count: room.members.size, capacity: room.mode.maxPlayers, locked: !!room.password,
       phase: !room.match ? 'waiting' : this.paused(room) ? 'paused' : 'playing',
@@ -57,6 +64,15 @@ export class Rooms {
         ...this.summary(room), hostId: room.hostId, matchId: room.match?.id ?? null,
         members: [...room.members.values()].map(member => ({ ...member, online: member.reconnectBy === null })),
         gameOptions: room.gameOptions,
+        ...(room.policy ? {
+          policy:room.policy, loadout:room.loadouts[me.id] ?? [],
+          carried:Object.fromEntries(Object.entries(room.loadouts).map(([id,ids])=>[id,ids.length])),
+          receipt:room.receipts.get(me.id),
+          ...(!room.match && this.progression ? { badges:Object.fromEntries([...room.members.values()].filter(m=>!m.bot).map(m=>{
+            const p=this.progression!.profile(m.id);
+            return [m.id,{ avatar:p.avatar,level:progress(p.xp).level,medals:p.medals.map(id=>honors.find(h=>h[0]===id)?.[1]??'') }];
+          })) } : {}),
+        } : {}),
         lastResult: room.lastResults.get(me.id) ?? null,
         view: room.match ? room.plugin.rules.view(structuredClone(room.match.state), me.id) : null,
       } : null,
@@ -124,8 +140,14 @@ export class Rooms {
     const room: Room = {
       id: randomUUID(), name, plugin, mode, password, hostId: player.id,
       gameOptions: plugin.rules.configureRoom?.(mode.id),
+      loadouts:{}, receipts:new Map(),
       members: new Map(), lastResults: new Map(), match: null,
     };
+    if (this.progression && plugin.info.id === 'three-kingdoms-duel' && plugin.rules.consumedItems) {
+      room.policy = { ...fair };
+      room.gameOptions = plugin.rules.configureRoom?.(mode.id,{ debugMode:false });
+      room.policy.unavailable=plugin.rules.unavailableItems?.(mode.id,room.gameOptions);
+    }
     this.add(room, player);
     this.rooms.set(room.id, room);
   }
@@ -144,13 +166,34 @@ export class Rooms {
     const rules = room.plugin.rules;
     if (!rules.configureRoom && gameOptions !== undefined) throw new Error('此游戏没有可配置的选项');
     const options = gameOptions !== undefined || mode.id !== room.mode.id
-      ? rules.configureRoom?.(mode.id, gameOptions)
+      ? rules.configureRoom?.(mode.id, gameOptions ?? (room.policy ? { debugMode:false } : undefined))
       : room.gameOptions;
+    if (room.policy) room.policy.unavailable=rules.unavailableItems?.(mode.id,options);
+    room.loadouts = {};
     room.mode = mode;
     room.gameOptions = options;
     room.name = name;
     if (password !== undefined) room.password = password;
     this.resetReady(room);
+  }
+  shop(id:string) {
+    if (this.memberships.get(id)?.match) throw new Error('对局中不能购买道具');
+  }
+  setPolicy(id:string, value:unknown) {
+    const room = this.requireHost(id);
+    if (room.match || !room.policy) throw new Error('当前无法配置道具');
+    room.policy = policy(value);
+    room.policy.unavailable=room.plugin.rules.unavailableItems?.(room.mode.id,room.gameOptions);
+    room.loadouts = {};
+    this.resetReady(room);
+  }
+  equip(id:string, value:unknown) {
+    const room = this.requireRoom(id);
+    if (room.match || !room.policy || room.members.get(id)?.ready) throw new Error('请先取消准备');
+    if (!Array.isArray(value) || value.length>15 || value.some(v=>typeof v!=='string')) throw new Error('携带配置无效');
+    checkLoadout(room.policy,value);
+    this.progression!.stock(id,value);
+    room.loadouts[id] = [...value];
   }
   ready(id: string, ready: boolean) {
     const room = this.requireRoom(id);
@@ -162,7 +205,28 @@ export class Rooms {
     if (room.match || room.members.size < room.mode.minPlayers || this.paused(room) ||
       [...room.members.values()].some(member => !member.ready)) throw new Error('人数不足或有玩家尚未就绪');
     const players = [...room.members.values()].map(({ id, nickname }) => ({ id, nickname }));
-    room.match = { id: randomUUID(), state: room.plugin.rules.create(players, room.mode.id, structuredClone(room.gameOptions)) };
+    const matchId = randomUUID();
+    const items = { ...room.loadouts };
+    const humans = players.filter(p=>!room.members.get(p.id)!.bot);
+    const rule = room.policy;
+    if (rule) {
+      let points = 0;
+      for (const p of humans) {
+        points += checkLoadout(rule,items[p.id] ?? []);
+        this.progression!.stock(p.id,items[p.id] ?? []);
+      }
+      for (const p of players) if (room.members.get(p.id)!.bot) items[p.id]=botItems(rule,Math.floor(points/humans.length));
+    }
+    const supplies = rule && rule.tier !== 'fair' ? { draft:rule.draft, items } : undefined;
+    const state = room.plugin.rules.create(players,room.mode.id,structuredClone(room.gameOptions),supplies);
+    if (rule) {
+      room.round={ id:matchId, start:Date.now(), active:new Set(), tier:rule.tier, players:humans.map(p=>p.id),
+        consumed:{}, debug:!!(room.gameOptions as {debugMode?:boolean})?.debugMode };
+      this.syncItems(room,state);
+    }
+    room.loadouts = items;
+    room.receipts.clear();
+    room.match = { id:matchId,state };
     room.lastResults.clear();
     this.botSteps.set(room.id, 0);
     this.botProgressKeys.delete(room.id);
@@ -174,22 +238,45 @@ export class Rooms {
     const member = room.members.get(id)!;
     if (member.bot) throw new Error('机器人不能由玩家控制');
     if (member.reconnectBy !== null) throw new Error('玩家尚未恢复连接');
-    this.applyAction(room, id, matchId, action);
+    this.applyAction(room, id, matchId, action, true);
     this.botSteps.set(room.id, 0);
     this.scheduleAutomatic(room);
     this.scheduleBot(room);
   }
-  private applyAction(room: Room, id: string, matchId: string, action: Json) {
+  private applyAction(room: Room, id: string, matchId: string, action: Json, manual = false) {
     if (!room.match || room.match.id !== matchId) throw new Error('对局已变化，请重试');
     if (this.paused(room)) throw new Error('对局暂停，等待玩家重连');
     const result = room.plugin.rules.apply(structuredClone(room.match.state), id, action);
+    const form = action as {type?:string;selection?:string};
+    if (manual && room.round && form && ['play-card','use-skill','recast-card','respond-card','choose'].includes(form.type ?? '') &&
+        form.selection !== 'pass') room.round.active.add(id);
     this.applyResult(room, result);
   }
+  private syncItems(room:Room,state:Json) {
+    const round=room.round;
+    if (!round || round.tier==='fair') return;
+    const consumed = room.plugin.rules.consumedItems!(state);
+    const batch: Record<string,string[]> = {};
+    for (const id of round.players) {
+      const added=(consumed[id]??[]).filter(sku=>!round.consumed[id]?.includes(sku));
+      if (!added.length) continue;
+      if (added.some(sku=>!room.loadouts[id]?.includes(sku))) throw new Error('未携带此道具');
+      batch[id] = added;
+    }
+    if (!Object.keys(batch).length) return;
+    this.progression!.deliver(round.id,batch);
+    round.consumed=structuredClone(consumed);
+  }
   private applyResult(room: Room, result: { state: Json; finished?: boolean }) {
+    this.syncItems(room,result.state);
     if (result.finished) {
       const views = [...room.members.keys()].map(playerId => [
         playerId, room.plugin.rules.view(structuredClone(result.state), playerId),
       ] as const);
+      if (room.round) {
+        room.receipts = this.progression!.settle(room.round,views[0][1]);
+        room.round=undefined;
+      }
       room.lastResults = new Map(views);
       this.finish(room);
     } else {
@@ -204,6 +291,9 @@ export class Rooms {
     this.cancelAutomatic(room);
     this.automaticSteps.delete(room.id);
     this.cancelBot(room);
+    if (room.round) this.progression!.stop(room.round.id);
+    room.round=undefined;
+    room.loadouts={};
     room.match = null;
     for (const member of room.members.values()) member.botTakeover = false;
     this.resetReady(room);
@@ -217,7 +307,8 @@ export class Rooms {
     clearTimeout(this.timers.get(id));
     this.timers.delete(id);
   }
-  private close(room: Room, message: string) {
+  private close(room: Room, message: string, refund=false) {
+    if (room.round) this.progression!.stop(room.round.id,refund);
     this.cancelAutomatic(room);
     this.automaticSteps.delete(room.id);
     this.cancelBot(room);
@@ -230,7 +321,7 @@ export class Rooms {
   }
   closeGame(gameId: string, message: string) {
     for (const room of this.rooms.values()) {
-      if (room.plugin.info.id === gameId) this.close(room, message);
+      if (room.plugin.info.id === gameId) this.close(room, message,true);
     }
   }
   leave(id: string) {
@@ -241,6 +332,7 @@ export class Rooms {
     }
     this.cancelTimer(id);
     room.members.delete(id);
+    delete room.loadouts[id];
     room.lastResults.delete(id);
     this.memberships.delete(id);
     if (room.match) {

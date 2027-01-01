@@ -1,19 +1,21 @@
+import { Progression } from './Progression.tsx';
+import { tiers } from '@tableforge/protocol';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { GameInfo, Json, Reply, Session, Snapshot } from '@tableforge/protocol';
 import { Maintenance } from './Maintenance.tsx';
 
 type Send = (event: string, payload?: unknown) => Promise<boolean>;
-type HeaderProps = { session: Session; connected: boolean; games: GameInfo[];
+type HeaderProps = { profile?:Snapshot['profile']; session: Session; connected: boolean; games: GameInfo[];
   maintenanceLogin(password: string): Promise<Reply<string>>; maintenanceLogout(): void };
 
-export function LobbyHeader({ session, connected, games, maintenanceLogin, maintenanceLogout }: HeaderProps) {
+export function LobbyHeader({ session, profile, connected, games, maintenanceLogin, maintenanceLogout }: HeaderProps) {
   return <header className="lobby-top"><div className="lobby-logo"><span aria-hidden="true"/>TableForge</div>
     <nav aria-label="主导航"><span className="lobby-nav-current">游戏大厅</span><span className="lobby-nav-tagline">一起玩，刚刚好</span></nav>
     <div className="lobby-top-right"><span className={connected ? 'lobby-online' : 'lobby-offline'}>{connected ? '已连接' : '连接中'}</span>
       <Maintenance connected={connected} games={games} login={maintenanceLogin} logout={maintenanceLogout}/>
       <details className="lobby-identity"><summary aria-label={`${session.nickname}，查看玩家资料`}><span className="lobby-avatar" aria-hidden="true">{Array.from(session.nickname)[0]}</span><span className="lobby-username"><strong>{session.nickname}</strong><small>查看玩家资料 ›</small></span></summary>
-        <div className="lobby-identity-panel"><strong>玩家资料</strong><p>游客：{session.nickname}</p><p>游客 ID：<code>{session.id}</code></p><p>{session.recoveryEnabled ? '请保存游客 ID，可配合密码在其他设备找回。' : '此游客依靠当前浏览器的会话凭证恢复。'}</p></div>
+        <div className="lobby-identity-panel"><strong>玩家资料</strong><p>{session.nickname} · {profile?.login ?? '游客'}</p><p>玩家 ID　<code>{session.id}</code></p><p>{profile?.login ? '请使用登录名和密码跨设备登录。' : session.recoveryEnabled ? '请保存游客 ID，可配合密码在其他设备找回。' : '此游客依靠当前浏览器的会话凭证恢复。'}</p></div>
       </details>
     </div></header>;
 }
@@ -56,7 +58,8 @@ export function Lobby({ snapshot, session, connected, signedIn, message, game, s
   const rooms = snapshot.rooms.filter(item => item.gameId === game?.id && (item.name + ' ' + (item.hostNickname ?? '')).toLocaleLowerCase().includes(query) &&
     (modeFilter === 'all' || item.modeId === modeFilter) && (status === 'all' || item.phase === status));
   return <main className="lobby-page">
-    <LobbyHeader session={session} connected={connected} games={snapshot.games} maintenanceLogin={maintenanceLogin} maintenanceLogout={maintenanceLogout}/>
+    <LobbyHeader session={session} profile={snapshot.profile} connected={connected} games={snapshot.games} maintenanceLogin={maintenanceLogin} maintenanceLogout={maintenanceLogout}/>
+    <Progression snapshot={snapshot} session={session} send={send} message={message}/>
     <div className="lobby-shell"><div className="lobby-breadcrumb">TableForge <span>·</span> <b>游戏大厅</b></div>
       {message && <p className="lobby-notice" role="status">{message}</p>}
       <fieldset disabled={!signedIn} className="lobby-content"><aside className="game-rail"><div className="rail-heading"><h2>我的游戏架</h2><span>选择游戏</span></div>
@@ -73,7 +76,7 @@ export function Lobby({ snapshot, session, connected, signedIn, message, game, s
         <ul className="lobby-rooms">{rooms.length === 0 ? <li className="lobby-empty"><strong>没有找到房间</strong><span>试试其他关键词，或者创建一张新桌。</span></li> : rooms.map(item => {
           const mode = game?.modes.find(entry => entry.id === item.modeId);
           const canJoin = item.phase === 'waiting' && item.count < item.capacity;
-          return <li className="lobby-room" key={item.id}><div className="room-card-top"><span className={'room-badge' + (item.phase === 'waiting' ? '' : ' playing')}>● {item.phase === 'waiting' ? '等待中' : item.phase === 'paused' ? '已暂停' : '游戏中'}</span><span>{mode?.label ?? item.modeId}</span></div>
+          return <li className="lobby-room" key={item.id}><div className="room-card-top"><span className={'room-badge' + (item.phase === 'waiting' ? '' : ' playing')}>● {item.phase === 'waiting' ? '等待中' : item.phase === 'paused' ? '已暂停' : '游戏中'}</span><span>{mode?.label ?? item.modeId}{item.itemTier && ' · '+tiers[item.itemTier][0]}</span></div>
             <h3>{item.name}</h3><p className="room-card-sub">{mode ? `${mode.minPlayers === mode.maxPlayers ? mode.maxPlayers : `${mode.minPlayers}–${mode.maxPlayers}`} 人对局` : `${item.capacity} 人房间`} · {item.locked ? '密码房间' : '公开房间'}</p>
             <div className="room-card-host"><span>{Array.from(item.hostNickname ?? '房')[0]}</span>房主 {item.hostNickname ?? '未知'}</div>
             <div className="room-card-bottom"><div className="seat-indicator" aria-label={`${item.count} / ${item.capacity} 人`}>{Array.from({ length: Math.min(item.capacity, 16) }, (_, i) => <i key={i} className={i >= item.count ? 'empty' : ''}/>)}<span>{item.count} / {item.capacity}</span></div>

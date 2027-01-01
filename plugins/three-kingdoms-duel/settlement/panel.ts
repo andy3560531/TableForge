@@ -1,3 +1,4 @@
+import { item } from '../../../packages/protocol/progression.ts';
 import type { GameRoomProps } from '../../../packages/protocol/index.ts';
 import type { BattleView } from '../model.ts';
 import { labels, type Points, type Score } from './model.ts';
@@ -52,6 +53,14 @@ export function settlementPanel(props: GameRoomProps, battle: BattleView) {
   head.autofocus = true;
   head.append(node('div', 'score-kicker', `${mode} · 第 ${battle.turn} 回合${debug ? ' · 调试对局' : ''}`), node('h2', '', title));
   if (result.winnerIds.length) head.append(node('div', 'score-victors', '获胜玩家　' + result.winnerIds.map(id => seats.get(id)!.nickname).join('、')));
+  const receipt=props.room.receipt;
+  if (receipt) {
+    const rewards=receipt.reason ? receipt.reason+' · 无成长奖励' :
+      '金币 +'+receipt.coins+'　经验 +'+receipt.xp+'　Lv.'+receipt.level+(receipt.bonus?'（含升级奖励 '+receipt.bonus+' 金币）':'');
+    head.append(node('div','score-victors',rewards));
+    if (receipt.titles.length) head.append(node('div','score-kicker','累计荣誉　'+receipt.titles.join(' · ')));
+    if (receipt.items.length) head.append(node('div','score-kicker','已消耗　'+receipt.items.map(id=>item(id).label).join(' · ')));
+  }
   const body = node('div', 'score-body');
   const board = node('div', 'score-board');
   const info = node('div', 'score-info');

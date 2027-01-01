@@ -1,6 +1,7 @@
 import type { Json, Player } from '../../packages/protocol/index.ts';
 
 export type Card = {
+  extra?: boolean;
   id: string;
   definition: string;
   packId: string;
@@ -472,6 +473,8 @@ export type HistoryEntry = {
   skillAdjustment?: { eventType: RuleEvent['type']; targetId?: string; amountBefore?: number; amountAfter?: number; cancelled?: boolean; armorIgnored?: boolean };
 };
 export type Battle = {
+  supplies?: { items: Record<string,string[]>; used: Record<string,string[]>; draft:boolean;
+    templates: Record<string,Card>; waiting:string[]; offer?:string[]; canRefresh?:boolean };
   identityEvidence?: import('./identity-evidence.ts').PublicEvidence;
   journal?: import('./settlement/model.ts').Journal;
   modeId: string;
@@ -561,7 +564,8 @@ export type BattleView = {
   settlement?: import('./settlement/model.ts').Settlement;
   discardPresentation?: { id: string; playerId: string; stage: 'enter' | 'hold' | 'depart'; cards: PublicCard[] } | null;
   modeId?: string;
-  heroSelection?: { playerId: string; options: { id: string; label: string; releaseYear?: number }[] } | null;
+  openingChoice?: 'choose' | 'waiting';
+  heroSelection?: { canRefresh?:boolean; playerId: string; options: { id: string; label: string; releaseYear?: number }[] } | null;
   activeId: string; turn: number; phase: Phase; canAttack: boolean; winnerId: string | null; result: Result | null;
   impact: Impact | null; impactSeq: number | null; optionalDiscard: boolean;
   pendingAttack: { sourceId: string | null; targetId: string; label: string; damage: number } | null;

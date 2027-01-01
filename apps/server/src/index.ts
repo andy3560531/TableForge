@@ -132,7 +132,9 @@ const io = new Server(http, {
 const active = new Map<string, { player: Player; socket: Socket }>();
 let snapshotRevision = 0;
 function currentSnapshot(player: Player) {
-  return { ...rooms.snapshot(player), revision: ++snapshotRevision };
+  const snapshot = rooms.snapshot(player);
+  if (!snapshot.room?.matchId) snapshot.profile=guests.progression.profile(player.id);
+  return { ...snapshot, revision: ++snapshotRevision };
 }
 function publish() {
   for (const { player, socket } of active.values()) {
@@ -149,6 +151,7 @@ if (!Number.isInteger(graceSeconds) || graceSeconds < 1 || graceSeconds > 3600) 
   throw new Error('RECONNECT_SECONDS 必须为 1–3600 之间的整数');
 }
 const rooms = new Rooms(plugins, graceSeconds * 1000, publish);
+rooms.progression = guests.progression;
 rooms.assetRevision = () => assetPacks.revision;
 
 function str(value: unknown, label: string, max: number, optional = false): string {
@@ -240,14 +243,20 @@ io.on('connection', socket => {
         const passwordHash = password ? salt + ':' + (await derive(password, salt, 64) as Buffer).toString('hex') : null;
         if (!socket.connected) throw new Error('连接已关闭');
         const guest = { id: randomUUID(), nickname, passwordHash };
-        guests.create(guest, digest(credential));
+        const login=str(form.login,'登录名',24,true).trim();
+        const createGuest=()=>guests.create(guest,digest(credential));
+        if (login) {
+          if (!passwordHash || password.length<8) throw new Error('设置登录名时，密码至少 8 位');
+          guests.progression.bind(guest.id,login,passwordHash,createGuest);
+        } else createGuest();
         return activate(guest, credential);
       }
-      const guest = guests.find(str(form.id, '游客 ID', 36));
-      if (!guest?.passwordHash) throw new Error('游客 ID 或密码不正确');
+      const login = str(form.id, '登录名或游客 ID', 36).trim();
+      const guest = guests.find(guests.progression.loginId(login) ?? login);
+      if (!guest?.passwordHash) throw new Error('登录名、游客 ID 或密码不正确');
       const [salt, expected] = guest.passwordHash.split(':');
       if (!timingSafeEqual(await derive(password, salt, 64) as Buffer, Buffer.from(expected, 'hex'))) {
-        throw new Error('游客 ID 或密码不正确');
+        throw new Error('登录名、游客 ID 或密码不正确');
       }
       if (!socket.connected) throw new Error('连接已关闭');
       guests.replaceToken(guest.id, digest(credential));
@@ -257,6 +266,48 @@ io.on('connection', socket => {
     }
   });
 
+  const economy = guests.progression;
+  let binding = false;
+  let bindAttempts = 0;
+  register(socket,'account:bind', async value => {
+    const id=identity().id;
+    const form=object(value);
+    const name=str(form.login,'登录名',24).trim();
+    const password=str(form.password,'密码',128);
+    const existing=guests.find(id)?.passwordHash;
+    if (!existing && password.length<8) throw new Error('密码至少 8 位');
+    if (binding) throw new Error('正在绑定');
+    if (++bindAttempts>10) throw new Error('尝试次数过多，请重新连接');
+    binding=true;
+    try {
+      const salt=existing?.split(':')[0] ?? randomBytes(16).toString('hex');
+      const key=await derive(password,salt,64) as Buffer;
+      if (existing && !timingSafeEqual(key,Buffer.from(existing.split(':')[1],'hex'))) throw new Error('请使用原游客密码');
+      identity();
+      economy.bind(id,name,salt+':'+key.toString('hex'));
+    } finally { binding=false; }
+  });
+  register(socket,'account:logout', () => {
+    const id=identity().id;
+    if (rooms.snapshot(identity()).room) throw new Error('请先离开房间');
+    if (!guests.find(id)?.passwordHash) throw new Error('请先绑定登录名和密码');
+    guests.replaceToken(id,digest(token()));
+    active.delete(id);
+    player=undefined;
+  }, false);
+  register(socket,'account:decorate', value => {
+    const form=object(value);
+    economy.decorate(identity().id,str(form.avatar,'头像',2),form.medals);
+  });
+  register(socket,'honor:claim', value => economy.claim(identity().id,str(value,'荣誉阶段',50)));
+  register(socket,'shop:buy', value => {
+    const id=identity().id;
+    rooms.shop(id);
+    const form=object(value);
+    economy.buy(id,str(form.sku,'道具',48),str(form.request,'订单号',64));
+  });
+  register(socket,'room:policy', value => rooms.setPolicy(identity().id,value));
+  register(socket,'room:equip', value => rooms.equip(identity().id,value));
   register(socket, 'room:create', value => {
     const form = object(value);
     rooms.create(identity(), str(form.name, '房间名', 50).trim(), str(form.gameId, '游戏', 64),

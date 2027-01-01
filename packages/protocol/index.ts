@@ -1,3 +1,5 @@
+import type { Policy, Profile, Receipt, Supplies } from './progression.ts';
+export * from './progression.ts';
 export const PLUGIN_API = 5;
 
 export type Mode = { id: string; label: string; minPlayers: number; maxPlayers: number };
@@ -15,7 +17,9 @@ export type Json = null | boolean | number | string | Json[] | { [key: string]: 
 export type Player = { id: string; nickname: string };
 export interface GameRules {
   configureRoom?(modeId: string, options?: Json): Json;
-  create(players: Player[], modeId: string, options?: Json): Json;
+  create(players: Player[], modeId: string, options?: Json, supplies?: Supplies): Json;
+  unavailableItems?(modeId:string, options?:Json): string[];
+  consumedItems?(state: Json): Record<string,string[]>;
   apply(state: Json, playerId: string, action: Json): { state: Json; finished?: boolean };
   view(state: Json, playerId: string): Json;
   botAction?(view: Json, playerId: string): Json | null;
@@ -39,6 +43,7 @@ export type GameClient = (element: HTMLElement, props: GameClientProps) => void 
 export type Session = Player & { token: string; recoveryEnabled: boolean };
 export type RoomSummary = {
   id: string; name: string; gameId: string; modeId: string;
+  itemTier?: Policy['tier'];
   hostNickname?: string;
   count: number; capacity: number; locked: boolean; phase: 'waiting' | 'playing' | 'paused';
 };
@@ -47,12 +52,15 @@ export type RoomView = RoomSummary & {
   members: (Player & { ready: boolean; online: boolean; reconnectBy: number | null; bot: boolean; botTakeover?: boolean })[];
   matchId: string | null;
   view: Json;
+  badges?: Record<string,{avatar:string; level:number; medals:string[]}>;
+  policy?: Policy; loadout?: string[]; carried?: Record<string,number>; receipt?: Receipt;
   lastResult?: Json;
   gameOptions?: Json;
 };
 export type Snapshot = {
   /** 同一服务进程中快照的递增序号，用于丢弃过期推送。 */
   revision?: number;
+  profile?: Profile;
   me: Player;
   games: GameInfo[];
   rooms: RoomSummary[];

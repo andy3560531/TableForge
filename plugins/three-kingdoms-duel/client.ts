@@ -88,12 +88,14 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
   const players = element('ul');
   players.className = 'lobby-room-players';
   for (const [index, seat] of room.members.entries()) {
+    const gear = room.policy && room.policy.limit ? ' · 携带 '+(room.carried?.[seat.id]??0)+' 件':'';
     const status = !seat.online ? '等待重连' : seat.ready ? '已准备' : '待准备';
     const row = element('li'); row.className = `waiting-seat seat-${index}`;
-    const avatar = element('span', Array.from(seat.nickname)[0] ?? '玩');
+    const badge=room.badges?.[seat.id];
+    const avatar = element('span', badge?.avatar ?? Array.from(seat.nickname)[0] ?? '玩');
     avatar.className = 'lobby-room-avatar'; avatar.setAttribute('aria-hidden', 'true');
     const info = element('span'); info.className = 'lobby-room-player-info';
-    info.append(element('strong', seat.nickname), element('small', seat.id === room.hostId ? '房主' : seat.bot ? '机器人' : '玩家'));
+    info.append(element('strong', seat.nickname), element('small', (seat.id === room.hostId ? '房主' : seat.bot ? '机器人' : '玩家')+gear));
     const state = element('span', status); state.className = 'lobby-room-player-status';
     if (seat.ready && seat.online) state.classList.add('ready');
     const view = button('', () => {
@@ -103,7 +105,9 @@ function waitingRoom(body: HTMLElement, props: GameRoomProps, drafts: Map<string
       const detail = element('p', `${seat.id === room.hostId ? '房主' : seat.bot ? '机器人' : '玩家'} · ${seat.online ? '在线' : '等待重连'} · ${status}`);
       const close = button('关闭', () => { dialog.close(); dialog.remove(); });
       dialog.addEventListener('close', () => dialog.remove(), { once: true });
-      dialog.append(heading, name, detail, close); body.append(dialog); dialog.showModal();
+      dialog.append(heading, name, detail);
+      if (badge) dialog.append(element('p','Lv.'+badge.level+'　'+badge.medals.join(' · ')));
+      dialog.append(close); body.append(dialog); dialog.showModal();
     });
     view.className = 'waiting-seat-view'; view.setAttribute('aria-label', `查看${seat.nickname}的资料`); view.append(avatar, info, state);
     row.append(view);

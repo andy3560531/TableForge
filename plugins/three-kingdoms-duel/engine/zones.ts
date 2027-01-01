@@ -169,7 +169,7 @@ export function moveCardWithLoss(battle: Battle, id: string, to: CardZone, losse
 
 export function refillDeck(battle: Battle) {
   if (battle.deck.length === 0 && battle.discard.length) {
-    battle.deck.push(...battle.discard.splice(0));
+    battle.deck.push(...battle.discard.splice(0).filter(card=>!card.extra));
     shuffle(battle, battle.deck);
   }
 }
@@ -177,7 +177,7 @@ export function refillDeck(battle: Battle) {
 /** 查看牌堆顶时，剩余牌不足则将弃牌洗入牌堆底。 */
 export function ensureDeckCards(battle: Battle, count: number) {
   if (battle.deck.length < count && battle.discard.length) {
-    const recycled = battle.discard.splice(0);
+    const recycled = battle.discard.splice(0).filter(card=>!card.extra);
     shuffle(battle, recycled);
     battle.deck.push(...recycled);
   }
