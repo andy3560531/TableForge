@@ -1,7 +1,7 @@
 import type { Json } from '../../../packages/protocol/index.ts';
 import type { BattleView } from '../model.ts';
 import { registry } from '../registry.ts';
-import { attitude, threat } from './relations.ts';
+import { attitude, removalHelps, threat } from './relations.ts';
 import { cardValue, cheapest, ownCard, type HandCard } from './values.ts';
 
 type Candidate = { score: number; action: Json };
@@ -11,22 +11,25 @@ function targetValue(view: BattleView, playerId: string, targetId: string, defin
   const target = view.seats.find(seat => seat.id === targetId);
   if (!target) return -10;
   const relation = attitude(view, playerId, targetId);
-  const armor = target.equipmentCards?.armor?.definitionId;
+  const slash = definitionId === 'standard-sha' || definitionId === 'strike';
+  const weapon = slash ? view.seats.find(s => s.id === playerId)?.equipmentCards?.weapon?.definitionId : undefined;
+  const armor = weapon === 'standard-qinggang' ? undefined : target.equipmentCards?.armor?.definitionId;
   if (definitionId === 'standard-taoyuan') return target.hp < target.maxHp ? relation * (target.hp <= 1 ? 3 : 1.8) : 0;
   if (definitionId === 'standard-wugu') return relation * (targetId === playerId ? 1.6 : 0.7);
   if (definitionId === 'extra-tiesuo') return (target.linked ? relation : -relation) * 0.85;
   if (['standard-sha', 'strike', 'standard-nanman', 'standard-wanjian', 'standard-juedou', 'extra-huogong', 'standard-fanjian'].includes(definitionId)) {
     if (targetId === playerId) return -8;
     if ((definitionId === 'standard-nanman' || definitionId === 'standard-wanjian') && armor === 'extra-tengjia') return 0;
-    if ((definitionId === 'standard-sha' || definitionId === 'strike') && armor === 'extra-tengjia' && !card?.nature) return 0;
-    if (definitionId === 'standard-sha' && armor === 'standard-renwang' && (card?.suit === 'spade' || card?.suit === 'club')) return 0;
+    const normal = !card?.nature || card.nature === 'normal';
+    const fan = definitionId === 'standard-sha' && normal && weapon === 'extra-zhuque' && relation < -0.2;
+    if (definitionId === 'standard-sha' && armor === 'extra-tengjia' && normal && !fan) return 0;
+    if (slash && armor === 'standard-renwang' && (card?.suit === 'spade' || card?.suit === 'club')) return 0;
     const damage = definitionId === 'extra-huogong' ? 1.25 : definitionId === 'standard-fanjian' ? 1.3 : 2.2;
-    const fireBonus = card?.nature === 'fire' && armor === 'extra-tengjia' ? 1.5 : 1;
+    const fireBonus = (card?.nature === 'fire' || fan) && armor === 'extra-tengjia' ? 1.5 : 1;
     return -relation * damage * threat(target) * fireBonus;
   }
   if (['standard-guohe', 'standard-shunshou'].includes(definitionId)) {
-    const hasBadJudgment = target.judgmentCards?.some(item => ['standard-lebu', 'extra-bingliang'].includes(item.definitionId));
-    if (relation > 0 && hasBadJudgment) return relation * 1.6;
+    if (removalHelps(target, relation > 0.25)) return relation > 0.25 ? relation * 1.6 : -10;
     return -relation * (definitionId === 'standard-shunshou' ? 2.2 : 1.7);
   }
   if (['standard-lebu', 'extra-bingliang'].includes(definitionId)) return -relation * 2.2 * (target.handCount > 1 ? 1 : 0.8);
@@ -70,7 +73,8 @@ function cardCandidate(view: BattleView, playerId: string, card: HandCard): Cand
   } else if (id === 'standard-wuzhong' || id === 'scouting') score = 9;
   else if (id === 'standard-tao' || id === 'field-dressing') score = me.hp < me.maxHp ? (me.hp <= 2 ? 8 : 5) : 0;
   else if (id === 'extra-jiu') {
-    const attack = me.hand.some(item => item.id !== card.id && item.category === 'attack' && item.canUse && item.targets?.ids.some(target => attitude(view, playerId, target) < -0.2));
+    const attack = me.hand.some(item => item.category === 'attack' && item.canUse && item.targets?.ids.some(target =>
+      targetValue(view, playerId, target, item.definitionId!, item) > 0.5));
     score = attack ? 6.8 : 0;
   } else if (id === 'standard-shandian') score = 0;
   else if (id === 'extra-huogong' && me.hand.filter(item => item.id !== card.id && !item.stored).length === 0) score = 0;
@@ -161,10 +165,21 @@ function skillCandidate(view: BattleView, playerId: string, skill: BattleView['s
 /** 每次只提交一个评分最高的合法候选，结算后由规则引擎重新生成选项。 */
 export function choosePlay(view: BattleView, playerId: string): Json {
   const me = view.seats.find(seat => seat.id === playerId)!;
-  const candidates = [
-    ...me.hand.flatMap(card => { const result = cardCandidate(view, playerId, card); return result ? [result] : []; }),
-    ...view.skills.flatMap(skill => { const result = skillCandidate(view, playerId, skill); return result ? [result] : []; }),
-  ];
+  const candidates: Candidate[] = [];
+  let attackReady = false;
+  for (const card of me.hand) {
+    const candidate = cardCandidate(view, playerId, card);
+    if (!candidate) continue;
+    candidates.push(candidate);
+    if (card.category === 'attack') attackReady = true;
+  }
+  for (const skill of view.skills) {
+    // Resolve worthwhile attacks before recycling duplicates. Recheck after each use
+    // so a crossbow can keep firing, but blocked or out-of-range cards can be traded.
+    if (skill.id === 'standard-zhiheng' && attackReady) continue;
+    const candidate = skillCandidate(view, playerId, skill);
+    if (candidate) candidates.push(candidate);
+  }
   // 不能划算地连环时重铸，且不能重铸装备附属牌。
   for (const card of me.hand) if (view.deckCount > 0 && card.canRecast && !card.stored) candidates.push({ score: 1.2, action: { type: 'recast-card', turn: view.turn, cardId: card.id } });
   candidates.sort((a, b) => b.score - a.score);

@@ -76,12 +76,15 @@ test('阵亡语音在对局和最终结算中各播放一次，刷新与重连�
     assert.equal(deaths().length, 1, '断线期间不播放');
     props.connected = true; await first.instance.update(props);
     assert.equal(deaths().length, 1, '恢复连接时不补播断线期间的语音');
+    const fullscreen = first.root.querySelector<HTMLButtonElement>('.duel-table-tools .duel-fullscreen')!;
+    assert.equal(fullscreen.title, '进入全屏');
     const slider = first.root.querySelector<HTMLInputElement>('input[aria-label="游戏音效音量"]')!;
     slider.value = '64'; slider.dispatchEvent(new win.Event('input'));
     assert.equal(deaths()[0].volume, .64);
     view.deathVoices = [...view.deathVoices, { seq: 3, playerId: 'a', heroId: 'standard-guanyu' }];
     await first.instance.update(props);
     assert.equal(deaths().length, 2);
+    assert.equal(first.root.querySelector('.duel-fullscreen'), fullscreen);
     assert.equal(deaths()[1].volume, .64);
 
     const reconnect = await open('#reconnect');
@@ -90,6 +93,7 @@ test('阵亡语音在对局和最终结算中各播放一次，刷新与重连�
     props.room.phase = 'waiting'; props.room.matchId = null; props.room.view = null; props.room.lastResult = view as unknown as Json;
     await first.instance.update(props);
     await reconnect.instance.update(props);
+    assert.equal(first.root.querySelector('.duel-fullscreen'), null);
     assert.equal(deaths().filter(sound => sound.src.includes('standard-zhangfei')).length, 2, '两名玩家均收到最后阵亡事件');
     assert.equal(deaths().find(sound => sound.src.includes('standard-zhangfei'))!.volume, .64);
     await first.instance.update(props);
@@ -102,9 +106,11 @@ test('阵亡语音在对局和最终结算中各播放一次，刷新与重连�
     await first.instance.update(props);
     const report = first.root.querySelector<HTMLDialogElement>('dialog.score-panel')!;
     assert.equal(report.open, true);
+    assert.match(report.querySelector('.score-rules')!.textContent!, /满分 1000 分。个人贡献最高 950 分，获胜加 50 分/);
     assert.match(report.querySelector('.score-profile')!.textContent!, /甲/);
     report.querySelector<HTMLButtonElement>('button.score-row')!.click();
     assert.match(report.querySelector('.score-profile')!.textContent!, /乙/);
+    assert.equal(report.querySelector('.score-profile b')!.textContent, '50 / 1000');
     report.querySelector<HTMLButtonElement>('.score-actions button')!.click();
     props.room.members[0].ready = true;
     await first.instance.update(props);

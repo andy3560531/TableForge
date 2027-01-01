@@ -1,4 +1,4 @@
-import type { Battle, Play } from './model.ts';
+import type { Battle, EventFrame, Play } from './model.ts';
 
 // Store at most one aggregate per ordered pair, including actions before either player had a lean.
 export type PublicEvidence = {
@@ -23,6 +23,39 @@ const cards = new Map<string, Action>([
   ['extra-huogong', 'fire'], ['standard-lebu', 'playSkip'], ['extra-bingliang', 'drawSkip'],
 ]);
 const clamp = (value: number, limit: number) => Math.max(-limit, Math.min(limit, value));
+
+// The table and bots share these thresholds. Private manual marks never enter the view.
+export function identityLean(score: number) {
+  const role = score >= 25 ? '忠臣' : score <= -25 ? '反贼' : '未知';
+  return { role, weak: role !== '未知' && Math.abs(score) < 60 } as const;
+}
+
+// Signed impact on the recipient after the counter chain. Zero means no benefit was at stake.
+export function benefitCounterScore(id: string, target: { hp: number; maxHp: number }, negated: boolean) {
+  switch (id) {
+    case 'standard-wugu': return negated ? -15 : 15;
+    case 'standard-wuzhong': return negated ? -25 : 25;
+    case 'standard-taoyuan':
+      if (target.hp >= target.maxHp) return 0;
+      if (!negated) return 25;
+      return target.hp <= 1 ? -40 : -25;
+  }
+}
+
+export function observeBenefitCounter(battle: Battle, frame: EventFrame, actor: string, negated: boolean) {
+  const state = battle.identityEvidence;
+  const event = frame.event;
+  if (!state || event.type !== 'card-target' || event.targetId !== state.lord || actor === state.lord) return;
+  if (event.card.definitionId === 'standard-wugu') {
+    const use = battle.frames.find(f => f.kind === 'event' && f.id === frame.parentId);
+    if (use?.kind !== 'event' || !battle.processing.some(card => use.sharedCardIds?.includes(card.id))) return;
+  }
+  const lord = battle.seats.find(seat => seat.id === state.lord);
+  const score = state.players[actor];
+  if (!lord || lord.eliminated || !score) return;
+  const delta = benefitCounterScore(event.card.definitionId, lord, negated);
+  if (delta) score.direct = clamp(score.direct + delta, 100);
+}
 
 export function observe(state: PublicEvidence | undefined, actor: string | undefined, target: string, action: Action, count = 1) {
   if (!state || !actor || actor === target || actor === state.lord || count <= 0) return;

@@ -1,4 +1,5 @@
 import type { BattleView } from './model.ts';
+import { identityLean } from './identity-evidence.ts';
 
 type Seat = BattleView['seats'][number];
 const roles = { 忠臣: '忠', 反贼: '反', 内奸: '内', 未知: '？' };
@@ -6,8 +7,7 @@ type Role = keyof typeof roles;
 const storageKey = 'three-kingdoms-duel.identity-marks';
 
 function prediction(score: number) {
-  const role: Role = score >= 25 ? '忠臣' : score <= -25 ? '反贼' : '未知';
-  const weak = role !== '未知' && Math.abs(score) < 60;
+  const { role, weak } = identityLean(score);
   return { role, weak, label: weak ? '偏' + roles[role] : role };
 }
 

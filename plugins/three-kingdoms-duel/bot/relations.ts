@@ -1,4 +1,5 @@
 import type { BattleView } from '../model.ts';
+import { identityLean } from '../identity-evidence.ts';
 
 type Seat = BattleView['seats'][number];
 
@@ -10,13 +11,19 @@ export function attitude(view: BattleView, playerId: string, targetId: string): 
   if (!me || !target || target.eliminated) return 0;
   if (view.modeId !== 'identity') return -1;
 
+  const alive = view.seats.filter(seat => !seat.eliminated);
+  // An unfinished two-player endgame always pits the lord against an opponent.
+  if (alive.length === 2) return -1.4;
+  const score = target.identityTendency;
+  const lean = identityLean(score ?? 0);
   if (me.identity === '内奸') {
-    const alive = view.seats.filter(seat => !seat.eliminated);
     if (target.identity === '主公') {
-      if (alive.length <= 2) return -1.4;
       return target.hp <= 2 ? 1.1 : 0.3;
     }
-    return -0.8;
+    if (lean.role === '未知') return -0.8;
+    const lord = alive.find(seat => seat.identity === '主公');
+    const priority = lord && lord.hp <= 2 ? '反贼' : '忠臣';
+    return -0.8 + (lean.role === priority ? -1 : 1) * (lean.weak ? 0.15 : 0.35);
   }
 
   const team = (seat: Seat) => seat.identity === '主公' || seat.identity === '忠臣' ? 1
@@ -26,7 +33,17 @@ export function attitude(view: BattleView, playerId: string, targetId: string): 
   if (knownTeam && ownTeam) return knownTeam === ownTeam ? 1 : -1.2;
   if (target.identity === '内奸') return -0.9;
 
-  // 使用结算记录中公开的指向性行动推断倾向；不读取底层真实身份。
+  const baseline = me.identity === '反贼' ? -0.08 : -0.4;
+  if (score !== undefined) {
+    // Re-read the current public score after every action, including death reveals.
+    // Zero is meaningful: a revealed spy may have cancelled the previous inference.
+    const alignment = ownTeam * score;
+    if (lean.role === '未知') return baseline * (1 - Math.max(0, alignment) / 25) + Math.min(0, alignment) / 100;
+    const confidence = (lean.weak ? 0.45 : 0.7) + Math.abs(score) / 200;
+    return alignment > 0 ? confidence : -confidence - 0.1;
+  }
+
+  // Older snapshots lack structured evidence. Never count their logs on top of a score.
   let evidence = 0;
   for (let i = 0; i < view.log.length; i++) {
     const line = view.log[i];
@@ -40,10 +57,22 @@ export function attitude(view: BattleView, playerId: string, targetId: string): 
       else if (team(victim) && ownTeam) evidence += team(victim) === ownTeam ? -0.65 : 0.65;
     }
   }
-  const baseline = me.identity === '反贼' ? -0.08 : -0.4;
   return Math.max(-1.3, Math.min(1.1, baseline + evidence));
 }
 
 export function threat(seat: Seat): number {
-  return 1 + Math.min(0.35, seat.handCount * 0.05) + (seat.hp <= 1 ? 0.65 : seat.hp === 2 ? 0.3 : 0);
+  return 1 + (seat.handCount === 0 ? 0.35 : seat.handCount === 1 ? 0.15 : 0) +
+    (seat.hp <= 1 ? 0.8 : seat.hp === 2 ? 0.3 : 0);
+}
+
+export function isHarmfulJudgment(id?: string) {
+  return id === 'standard-lebu' || id === 'extra-bingliang';
+}
+
+/** A friendly remover can clear a skip. If that's the only option, even an opponent must clear it. */
+export function removalHelps(target: Seat, friendlySource: boolean) {
+  const judgments = target.judgmentCards ?? [];
+  if (!judgments.some(card => isHarmfulJudgment(card.definitionId))) return false;
+  return friendlySource || (target.handCount === 0 && !Object.values(target.equipmentCards ?? target.equipment).some(Boolean) &&
+    judgments.every(card => isHarmfulJudgment(card.definitionId)));
 }

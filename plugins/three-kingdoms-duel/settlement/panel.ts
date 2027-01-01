@@ -43,6 +43,7 @@ export function settlementPanel(props: GameRoomProps, battle: BattleView) {
   dialog.setAttribute('aria-label', '本局结算');
   const seats = new Map(battle.seats.map(seat => [seat.id, seat]));
   const result = battle.result!;
+  const maximum = Object.values(rows[0].limits).reduce((a, b) => a + b, 0);
   const mode = props.game.modes.find(m => m.id === battle.modeId)?.label ?? battle.modeId;
   const title = ({ lord: '主公阵营获胜', rebels: '反贼阵营获胜', traitor: '内奸获胜' } as Record<string, string>)[result.reason]
     ?? (result.winnerIds.length ? result.winnerIds.includes(props.player.id) ? '胜利' : '战败' : '平局');
@@ -72,7 +73,7 @@ export function settlementPanel(props: GameRoomProps, battle: BattleView) {
       portrait.src = props.asset(`three-kingdoms-duel.hero.${seat.heroId}.portrait.jpg`);
       profile.append(portrait);
     }
-    profile.append(name, node('b', '', row.total + '分'));
+    profile.append(name, node('b', '', row.total + ' / ' + maximum));
     const honors = node('div', 'score-honors');
     for (const award of row.awards) honors.append(node('span', '', award === '盖世无双' ? 'MVP · ' + award : award));
     info.replaceChildren(profile, honors, breakdown(row, battle));
@@ -105,8 +106,9 @@ export function settlementPanel(props: GameRoomProps, battle: BattleView) {
   const foot = node('div', 'score-footer');
   const rules = node('details', 'score-rules');
   rules.append(node('summary', '', '计分说明'),
+    node('div', '', `满分 ${maximum} 分。个人贡献最高 ${maximum - initial.limits.outcome} 分，获胜加 ${initial.limits.outcome} 分，战败或平局不加分。败方也能获得 MVP。`),
     node('div', '', '点击玩家查看明细。只计算首次压低的正体力，重复伤害和溢出不加分。治疗仅奖励补回敌方首次打掉的体力，救援每人限一次。'),
-    node('div', '', '击败奖励按有效伤害分配 4 分，最后一击另加 1 分。防御、控制按轮限分，赠牌和拆牌按实体牌去重。友伤会扣分。各项分别封顶，总分四舍五入，同分并列。'));
+    node('div', '', '每次击败的奖励中，80% 按有效伤害分配，20% 归最后一击。防御、控制按轮限分，赠牌和拆牌按实体牌去重。各项按权重折算并四舍五入，合计后扣除友伤等罚分，同分并列。'));
   const actions = node('div', 'score-actions');
   for (const [label, selector] of [['查看牌桌', '.duel-table'], ['返回房间', '.lobby-room-players']]) {
     const button = node('button', '', label);

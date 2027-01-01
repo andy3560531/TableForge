@@ -18,6 +18,7 @@ import { effectiveCard } from './card-properties.ts';
 import { beginBluff } from './bluff.ts';
 import { cardDisplayLabel } from '../cards/display.ts';
 import { countered, credit, nextSeat, useGift } from '../settlement/collector.ts';
+import { observeBenefitCounter } from '../identity-evidence.ts';
 
 export function waitingChoice(battle: Battle) {
   const frame = battle.frames.at(-1);
@@ -568,6 +569,12 @@ function continueResponse(battle: Battle, resume: OrdinaryResponseContinuation, 
       counter.negated = !counter.negated;
       counter.passes = 0;
       counter.lastResponseId = eventId;
+      if (responder && counter.targetId === battle.identityEvidence?.lord) {
+        // Undoing one's own counter cannot earn loyalty or displace a prior responder.
+        const actors = counter.evidenceActors ??= [];
+        if (actors.at(-1) === responder) actors.pop();
+        else actors.push(responder);
+      }
     }
   } else if (amount > 0) {
     enqueueEvents(battle, [{ type: 'heal', targetId: resume.targetId, amount, healerId: responder, ...(responseCardId ? { originMaterialIds: [responseCardId] } : {}) }], eventId);
@@ -1096,6 +1103,8 @@ export function drain(battle: Battle, mode: ModeDefinition, registry: Registry) 
           battle.frames.pop();
           releaseClashResponse(battle, frame.lastResponseId);
           const targetEvent = parentEvent(battle, frame.eventId);
+          const actor = frame.evidenceActors?.at(-1);
+          if (targetEvent && actor) observeBenefitCounter(battle, targetEvent, actor, frame.negated);
           if (targetEvent && frame.negated) {
             targetEvent.cancelled = true;
             const event = targetEvent.event;

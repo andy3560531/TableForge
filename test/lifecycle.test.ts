@@ -306,7 +306,8 @@ test('room lifecycle, authorized plugin installation and persistence across rest
     const final = reset.room!.lastResult as View;
     assert.equal(final.winnerId, first.auth.id);
     assert.equal(final.settlement?.rows[0].id, first.auth.id);
-    assert.equal(final.settlement?.rows[0].points.damage, 30);
+    assert.equal(final.settlement?.rows[0].points.damage, 435);
+    assert.equal(final.settlement?.rows[0].points.outcome, 50);
     assert.ok(!('journal' in final));
     assert.ok(reset.room!.members.every(member => !member.ready));
     assert.equal((await acted(client, { type: 'end-turn', turn: 7 })).ok, false);

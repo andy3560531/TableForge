@@ -33,9 +33,19 @@ function fixture() {
   return { battle, mode, view, give, act, bot, run };
 }
 
+test('敌友和血量相同，出杀优先空手目标，有斩杀机会时优先残血', () => {
+  const s = fixture();
+  s.give('a', 'standard-sha');
+  s.give('b', 'standard-shan');
+  assert.deepEqual(s.bot('a').targetIds, ['d']);
+  s.battle.seats[1].hp = 1;
+  assert.deepEqual(s.bot('a').targetIds, ['b']);
+});
+
 test('乱斗机器人主动出杀，目标有闪时会正常响应', () => {
   const s = fixture();
   const sha = s.give('a', 'standard-sha'); const shan = s.give('b', 'standard-shan');
+  s.give('d', 'standard-sha');
   const play = s.bot('a');
   assert.equal(play.type, 'play-card'); assert.equal(play.cardId, sha.id);
   assert.deepEqual(play.targetIds, ['b']);

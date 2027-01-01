@@ -420,7 +420,7 @@ export type Frame =
   | { kind: 'hooks'; eventId: string; remaining: HookRef[] }
   | { kind: 'assist'; eventId: string; playerIds: string[]; skillId: string; skillCause?: SkillCause; original: AssistContinuation }
   | { kind: 'assist-judgment'; eventId: string; helperId: string; skill: SkillRef; success: boolean }
-  | { kind: 'counter'; eventId: string; targetId: string; order: string[]; cursor: number; passes: number; negated: boolean; lastResponseId: string | null }
+  | { kind: 'counter'; eventId: string; targetId: string; order: string[]; cursor: number; passes: number; negated: boolean; lastResponseId: string | null; evidenceActors?: string[] }
   | { kind: 'duel'; eventId: string; currentId: string; opponentId: string; remaining?: number; responseRequirements?: Record<string, number>; originMaterialIds?: readonly string[]; originCard?: CardOrigin }
   | { kind: 'bluff'; eventId: string; parentId: string | null; owner: SkillRef; materialId: string; pileId: string;
       definitionId: string; nature?: DamageNature; targetIds: string[]; responders: string[]; challengerId?: string;

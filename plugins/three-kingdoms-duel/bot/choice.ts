@@ -1,6 +1,8 @@
 import type { Json } from '../../../packages/protocol/index.ts';
 import type { BattleView, PublicCard } from '../model.ts';
-import { attitude } from './relations.ts';
+import { attitude, isHarmfulJudgment, removalHelps } from './relations.ts';
+import { benefitCounterScore } from '../identity-evidence.ts';
+import { registry } from '../registry.ts';
 import { cardValue, cheapest, ownCard } from './values.ts';
 
 type OwnChoice = NonNullable<NonNullable<BattleView['choice']>['own']>;
@@ -47,11 +49,25 @@ function counterUseful(view: BattleView, playerId: string, choice: OwnChoice): b
   if (!context?.counter || !context.targetId) return false;
   const { definitionId, negated } = context.counter;
   const target = view.seats.find(seat => seat.id === context.targetId);
+  if (!target) return false;
+  const definition = registry.cards.get(definitionId);
+  // Preserve our own chosen targets. A counter-counter restores the intended effect.
+  // Global tactics are evaluated separately for every recipient.
+  const ownTrick = context.sourceId === playerId;
+  if (ownTrick && definition?.category === 'tactic' && !definition.targets.all) return negated;
   let relation = attitude(view, playerId, context.targetId);
-  if (!target || Math.abs(relation) < 0.3) return false;
-  if (definitionId === 'standard-taoyuan' && target.hp >= target.maxHp) return false;
+  if (Math.abs(relation) < 0.3) return false;
+  const massDamage = definitionId === 'standard-nanman' || definitionId === 'standard-wanjian';
+  if (massDamage && target.equipmentCards?.armor?.definitionId === 'extra-tengjia') return false;
+  if (ownTrick && !negated && !(massDamage && (target.hp <= 1 || (target.identity === '主公' && target.hp <= 2)))) return false;
+  // Playing now flips the current chain. Help friends and deny benefits to enemies.
+  if (definitionId === 'standard-wugu' && view.revealedCards?.length === 0) return false;
+  const benefit = benefitCounterScore(definitionId, target, !negated);
+  if (benefit !== undefined) return benefit > 0 ? relation > 0.35 : benefit < 0 && relation < -0.35;
   if (definitionId === 'standard-shandian' && target.hp > 3) return false;
-  const beneficial = ['standard-wuzhong', 'standard-wugu', 'standard-taoyuan'].includes(definitionId);
+  const removal = definitionId === 'standard-guohe' || definitionId === 'standard-shunshou';
+  const beneficial = (definitionId === 'extra-tiesuo' && target.linked) ||
+    (removal && removalHelps(target, !!context.sourceId && attitude(view, playerId, context.sourceId) > 0.25));
   if (beneficial) relation = -relation;
   // 原效果有害且目标是队友时抵消；如果已被无懈则按相反方向恢复。
   return negated ? relation < -0.35 : relation > 0.35;
@@ -159,7 +175,7 @@ export function chooseChoice(view: BattleView, playerId: string, choice: OwnChoi
     }
     const friendly = relation > 0.25;
     cards.sort((a, b) => {
-      const value = (item: typeof a) => item.zone === 'judgment' ? (friendly ? 10 : -5)
+      const value = (item: typeof a) => item.zone === 'judgment' ? (friendly && isHarmfulJudgment(item.card?.definitionId) ? 10 : -5)
         : item.zone === 'equipment' ? (friendly ? -2 : 4 + cardValue(item.card, view, playerId) * 0.2) : 3;
       return value(b) - value(a);
     });

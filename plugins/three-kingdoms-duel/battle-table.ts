@@ -578,7 +578,7 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
       discarding = false;
       clearSelection();
     },
-    render(props: GameRoomProps, battle: BattleView, preparing = false) {
+    render(props: GameRoomProps, battle: BattleView, preparing = false, fullscreen?: HTMLButtonElement) {
       const self = battle.seats.find(seat => seat.id === props.player.id)!;
       const placement = arrangeOpponents(battle.seats, self.id);
       const active = battle.seats.find(seat => seat.id === battle.activeId)!;
@@ -1691,7 +1691,10 @@ export function createBattleTable(audio: { get(): AudioSettings; set(name: Audio
         menu.open = false; menuOpen = false;
       }, false, 'duel-log-button');
       menuPanel.insertBefore(logButton, audioSettings);
-      table.append(menu);
+      const tools = el('div', 'duel-table-tools');
+      if (fullscreen) tools.append(fullscreen);
+      tools.append(menu);
+      table.append(tools);
       table.addEventListener('pointerdown', event => {
         if (menu.open && !menu.contains(event.target as Node)) { menu.open = false; menuOpen = false; }
       });

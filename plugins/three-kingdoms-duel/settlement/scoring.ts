@@ -1,17 +1,27 @@
 import type { Battle, Seat, Result } from '../model.ts';
 import type { Points, Score, Settlement } from './model.ts';
 
-const limits: Record<string, Points> = {
-  identity: { outcome: 30, damage: 25, defense: 10, healing: 10, support: 10, control: 10, defeat: 5, survival: 0 },
-  duel:     { outcome: 35, damage: 30, defense: 15, healing: 5, support: 0, control: 10, defeat: 5, survival: 0 },
-  brawl:    { outcome: 30, damage: 30, defense: 10, healing: 5, support: 0, control: 10, defeat: 10, survival: 5 },
+const victoryBonus = 50;
+const contributionBudget = 1000 - victoryBonus;
+type Category = Exclude<keyof Points, 'outcome'>;
+// Keep action quotas in their original units. Only the final conversion changes their point value.
+const weights: Record<string, Record<Category, number>> = {
+  identity: { damage: 25, defense: 10, healing: 10, support: 10, control: 10, defeat: 5, survival: 0 },
+  traitor:  { damage: 30, defense: 10, healing: 10, support: 0, control: 15, defeat: 5, survival: 0 },
+  duel:     { damage: 30, defense: 15, healing: 5, support: 0, control: 10, defeat: 5, survival: 0 },
+  brawl:    { damage: 30, defense: 10, healing: 5, support: 0, control: 10, defeat: 10, survival: 5 },
 };
 
-function makeRow(mode: string, seat: Seat): Score {
-  const cap = { ...(limits[mode] ?? limits.duel) };
-  if (mode === 'identity' && seat.identity === '内奸') Object.assign(cap, { support: 0, damage: 30, control: 15 });
+const categories = Object.keys(weights.identity) as Category[];
+
+function makeRow(id: string, units: Record<Category, number>): Score {
+  const sum = Object.values(units).reduce((a, b) => a + b, 0);
+  const cap = { outcome: victoryBonus, ...units };
+  // Round caps to multiples of five and assign the rounding difference to the largest category.
+  for (const k of categories) cap[k] = Math.round(units[k] * contributionBudget / sum / 5) * 5;
+  cap.damage += contributionBudget - categories.reduce((total, k) => total + cap[k], 0);
   return {
-    id: seat.id, rank: 0, total: 0, awards: [], limits: cap, deduction: 0,
+    id, rank: 0, total: 0, awards: [], limits: cap, deduction: 0,
     points: { outcome: 0, damage: 0, defense: 0, healing: 0, support: 0, control: 0, defeat: 0, survival: 0 },
     stats: { damage: 0, effective: 0, kills: 0, assists: 0, healing: 0, selfHeal: 0, teamHeal: 0, rescues: 0,
       dodged: 0, blocked: 0, tanked: 0, covered: 0, gifts: 0, help: 0, stripped: 0, disarmed: 0,
@@ -36,21 +46,24 @@ function honors(rows: Score[], result: Result) {
   }
   award(rows.filter(r => r.rank === 1 && r.total > r.points.outcome), '盖世无双', r => r.total, 1);
   award(rows, '万夫莫敌', r => r.stats.effective, 2);
-  award(rows, '固若金汤', r => r.points.defense, 3);
-  award(rows, '妙手回春', r => r.points.healing, 2);
-  award(rows, '仁义无双', r => r.points.support, 2);
-  award(rows, '运筹帷幄', r => r.points.control, 3);
-  award(rows, '斩将夺旗', r => r.points.defeat, 2);
-  if (result.winnerIds.length) award(rows.filter(r => !result.winnerIds.includes(r.id)), '虽败犹荣', r => r.total, 50);
+  award(rows, '固若金汤', r => r.points.defense, 30);
+  award(rows, '妙手回春', r => r.points.healing, 20);
+  award(rows, '仁义无双', r => r.points.support, 20);
+  award(rows, '运筹帷幄', r => r.points.control, 30);
+  award(rows, '斩将夺旗', r => r.points.defeat, 20);
+  if (result.winnerIds.length) award(rows.filter(r => !result.winnerIds.includes(r.id)), '虽败犹荣', r => r.total, 500);
 }
 
 // Replay resolved facts only. Rebuilding a view after reconnect cannot add credit.
 export function scoreBattle(battle: Battle, result: Result): Settlement {
   const { modeId, seats } = battle;
-  const players = new Map(seats.map(seat => [seat.id, {
-    row: makeRow(modeId, seat), seat, low: seat.maxHp, wounds: new Set<number>(),
-    attackers: new Map<string, number>(), rescued: false, place: 1,
-  }]));
+  const players = new Map(seats.map(seat => {
+    const units = modeId === 'identity' && seat.identity === '内奸' ? weights.traitor : weights[modeId] ?? weights.duel;
+    return [seat.id, {
+      row: makeRow(seat.id, units), units, seat, low: seat.maxHp, wounds: new Set<number>(),
+      attackers: new Map<string, number>(), rescued: false, place: 1,
+    }];
+  }));
   function allies(a: Seat, b: Seat) {
     if (modeId !== 'identity' || a.id === b.id) return false;
     const side = (s: Seat) => s.identity === '忠臣' ? '主公' : s.identity;
@@ -79,7 +92,7 @@ export function scoreBattle(battle: Battle, result: Result): Settlement {
       if (friend) {
         if (!e.forced) {
           stats.friendlyDamage += e.before - e.after;
-          actor.row.deduction += (e.before - e.after) * 3 * penalty;
+          actor.row.deduction += (e.before - e.after) * 30 * penalty;
         }
         continue;
       }
@@ -121,7 +134,7 @@ export function scoreBattle(battle: Battle, result: Result): Settlement {
         actor.row.stats.kills++;
       } else if (actor && friend && !e.forced) {
         actor.row.stats.friendlyKills++;
-        actor.row.deduction += 8 * penalty;
+        actor.row.deduction += 80 * penalty;
       }
     } else if (e.kind === 'dodge' || e.kind === 'block') {
       if (e.attack && hits.has(e.attack + ':' + e.target)) continue;
@@ -135,7 +148,7 @@ export function scoreBattle(battle: Battle, result: Result): Settlement {
       actor.row.points.support += help(pair, e.kind === 'gift' ? 1 : 2, 5);
     } else if (actor && friend && e.kind === 'skip') {
       actor.row.stats.friendlySkips++;
-      actor.row.deduction += (e.phase === 'play' ? 3 : 2) * penalty;
+      actor.row.deduction += (e.phase === 'play' ? 30 : 20) * penalty;
     } else if (actor && enemy) {
       if (e.kind === 'strip' || e.kind === 'disarm' || e.kind === 'skip') {
         if (disabled.has(e.card)) continue;
@@ -149,16 +162,18 @@ export function scoreBattle(battle: Battle, result: Result): Settlement {
     }
   }
 
-  const rows = [...players.values()].map(({ row, place }) => {
+  const rows = [...players.values()].map(({ row, place, units }) => {
     const { stats: s, points: p, limits: cap } = row;
-    p.outcome = !result.winnerIds.length ? 10 : result.winnerIds.includes(row.id) ? cap.outcome : 0;
-    p.damage = modeId === 'duel' ? cap.damage * s.effective / seats.find(seat => seat.id !== row.id)!.maxHp : 4 * s.effective;
+    p.outcome = result.winnerIds.includes(row.id) ? cap.outcome : 0;
+    p.damage = modeId === 'duel' ? units.damage * s.effective / seats.find(seat => seat.id !== row.id)!.maxHp : 4 * s.effective;
     const baseDefense = Math.min(4, s.dodged) + Math.min(4, s.blocked) + Math.min(4, s.tanked) + Math.min(6, 2 * s.covered);
-    p.defense = baseDefense * cap.defense / 10;
+    p.defense = baseDefense * units.defense / 10;
     p.healing = s.selfHeal + 2 * s.teamHeal + 3 * s.rescues;
-    if (cap.survival && (s.effective || p.control)) p.survival = cap.survival * (seats.length - place) / (seats.length - 1);
-    for (const k of Object.keys(p) as (keyof Points)[]) p[k] = Math.round(Math.min(cap[k], p[k]) * 10) / 10;
-    row.total = Math.max(0, Math.round(Object.values(p).reduce((a, b) => a + b, 0) - row.deduction));
+    if (units.survival && (s.effective || p.control)) p.survival = units.survival * (seats.length - place) / (seats.length - 1);
+    for (const k of categories) {
+      p[k] = units[k] ? Math.round(Math.min(units[k], p[k]) * cap[k] / units[k]) : 0;
+    }
+    row.total = Math.max(0, Object.values(p).reduce((a, b) => a + b, 0) - row.deduction);
     return row;
   }).sort((a, b) => b.total - a.total);
   rows.forEach((row, i) => { row.rank = i && row.total === rows[i - 1].total ? rows[i - 1].rank : i + 1; });

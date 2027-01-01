@@ -16,7 +16,7 @@ export const settlementStyle = `
 .score-victors { overflow-wrap:anywhere; color:#ffecca; }
 .score-body { display:grid; grid-template-columns:1.35fr 1fr; gap:18px; padding:18px; }
 .score-board,.score-info { min-width:0; }
-.score-row { width:100%; display:grid; align-items:center; grid-template-columns:34px minmax(0,1fr) 62px 46px 46px 46px; padding:8px; text-align:center; }
+.score-row { width:100%; display:grid; align-items:center; grid-template-columns:34px minmax(0,1fr) 62px 46px 46px 54px; padding:8px; text-align:center; }
 .score-columns { color:#c5baa4; font-size:12px; }
 button.score-row { background:transparent; border:1px solid transparent; color:#e3dac8; font:inherit; border-bottom-color:#ffffff12; }
 button.score-row:hover { background:#ffffff09; }
@@ -30,7 +30,7 @@ button.score-row[aria-pressed=true] { background:linear-gradient(90deg,#7850205e
 .score-profile { display:flex; align-items:center; gap:12px; color:#cfc4a9; font-size:13px; overflow-wrap:anywhere; }
 .score-profile img { width:48px; height:56px; border-radius:6px; border:1px solid #c69f65; object-fit:cover; object-position:50% 16%; }
 .score-profile strong { color:#fff1d7; font-size:18px; }
-.score-profile b { margin-left:auto; font-size:24px; color:#ffda87; white-space:nowrap; }
+.score-profile b { margin-left:auto; font-size:clamp(16px,4.8vw,21px); color:#ffda87; white-space:nowrap; }
 .score-honors { display:flex; gap:5px; flex-wrap:wrap; margin:10px 0; }
 .score-honors span { padding:2px 6px; font-size:12px; border:1px solid #c8995759; border-radius:4px; color:#f7d28f; background:#9b65252b; }
 .score-line { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:6px 10px; padding-top:10px; }
@@ -50,7 +50,9 @@ button.score-row[aria-pressed=true] { background:linear-gradient(90deg,#7850205e
 @media(max-width:760px) {
   .score-body { grid-template-columns:100%; gap:12px; padding:10px; }
   .score-head { padding:12px; }
-  .score-row { grid-template-columns:28px minmax(0,1fr) 52px 33px 33px 35px; padding:5px 2px; }
+  .score-row { grid-template-columns:28px minmax(0,1fr) 52px 33px 33px 46px; padding:5px 2px; }
+  .score-row>b { font-size:17px; }
+  .score-profile { gap:8px; }
   .score-columns { font-size:11px; }
   .score-board { max-height:max(172px,31dvh); overflow:auto; }
   .score-columns { position:sticky; top:0; background:#191d1c; }

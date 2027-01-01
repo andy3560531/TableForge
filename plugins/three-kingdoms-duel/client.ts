@@ -4,6 +4,7 @@ import { cardPacks, heroPacks, heroPackYearGroups, defaultPackOptions } from './
 import { registry } from './registry.ts';
 import { getMode } from './modes/index.ts';
 import { createBattleTable } from './battle-table.ts';
+import { createTableFullscreen } from './fullscreen.ts';
 import { roomStyle } from './room-style.ts';
 import { settlementPanel } from './settlement/panel.ts';
 import { settlementStyle } from './settlement/style.ts';
@@ -388,6 +389,7 @@ export const mountRoom: GameRoom = target => {
   });
   musicAudio.volume = audioSettings.get().bgm / 100;
   const table = createBattleTable(audioSettings, playLayer);
+  const fullscreen = createTableFullscreen(target, root);
   let report: HTMLDialogElement | null = null;
   const music = createBackgroundMusic(musicAudio, document);
   const voices = createCardVoices(voice => {
@@ -522,10 +524,11 @@ export const mountRoom: GameRoom = target => {
         report = null;
       }
       if (playing) {
-        body.replaceChildren(table.render(props, room.view as BattleView, isPreparing));
+        body.replaceChildren(table.render(props, room.view as BattleView, isPreparing, fullscreen.button));
         last = key;
         return;
       }
+      fullscreen.reset();
       const header = element('header');
       header.className = 'lobby-room-header';
       const selected = game.modes.find(mode => mode.id === room.modeId);
@@ -575,6 +578,6 @@ export const mountRoom: GameRoom = target => {
   });
   return {
     update(props) { return gate.update(props); },
-    dispose() { gate.dispose(); stylesheets.dispose(); music.dispose(); for (const sound of voiceAudio) sound.pause(); voiceAudio.clear(); voices.reset(); skills.reset(); deaths.reset(); damageSounds.reset(); recoverySounds.reset(); if (cardFont) document.fonts.delete(cardFont); if (uiFont) document.fonts.delete(uiFont); drafts.clear(); table.reset(); root.replaceChildren(); },
+    dispose() { fullscreen.dispose(); gate.dispose(); stylesheets.dispose(); music.dispose(); for (const sound of voiceAudio) sound.pause(); voiceAudio.clear(); voices.reset(); skills.reset(); deaths.reset(); damageSounds.reset(); recoverySounds.reset(); if (cardFont) document.fonts.delete(cardFont); if (uiFont) document.fonts.delete(uiFont); drafts.clear(); table.reset(); root.replaceChildren(); },
   };
 };
