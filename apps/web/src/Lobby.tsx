@@ -6,14 +6,15 @@ import type { GameInfo, Json, Reply, Session, Snapshot } from '@tableforge/proto
 import { Maintenance } from './Maintenance.tsx';
 
 type Send = (event: string, payload?: unknown) => Promise<boolean>;
-type HeaderProps = { profile?:Snapshot['profile']; session: Session; connected: boolean; games: GameInfo[];
+type HeaderProps = { profile?:Snapshot['profile']; session: Session; connected: boolean; games: GameInfo[]; onLogout?(): void;
   maintenanceLogin(password: string): Promise<Reply<string>>; maintenanceLogout(): void };
 
-export function LobbyHeader({ session, profile, connected, games, maintenanceLogin, maintenanceLogout }: HeaderProps) {
+export function LobbyHeader({ session, profile, connected, games, onLogout, maintenanceLogin, maintenanceLogout }: HeaderProps) {
   return <header className="lobby-top"><div className="lobby-logo"><span aria-hidden="true"/>TableForge</div>
     <nav aria-label="主导航"><span className="lobby-nav-current">游戏大厅</span><span className="lobby-nav-tagline">一起玩，刚刚好</span></nav>
     <div className="lobby-top-right"><span className={connected ? 'lobby-online' : 'lobby-offline'}>{connected ? '已连接' : '连接中'}</span>
       <Maintenance connected={connected} games={games} login={maintenanceLogin} logout={maintenanceLogout}/>
+      {onLogout && <button type="button" className="lobby-logout" disabled={!connected} onClick={onLogout}>退出登录</button>}
       <details className="lobby-identity"><summary aria-label={`${session.nickname}，查看玩家资料`}><span className="lobby-avatar" aria-hidden="true">{Array.from(session.nickname)[0]}</span><span className="lobby-username"><strong>{session.nickname}</strong><small>查看玩家资料 ›</small></span></summary>
         <div className="lobby-identity-panel"><strong>玩家资料</strong><p>{session.nickname} · {profile?.login ?? '游客'}</p><p>玩家 ID　<code>{session.id}</code></p><p>{profile?.login ? '请使用登录名和密码跨设备登录。' : session.recoveryEnabled ? '请保存游客 ID，可配合密码在其他设备找回。' : '此游客依靠当前浏览器的会话凭证恢复。'}</p></div>
       </details>
@@ -39,9 +40,10 @@ function CreateRoom({ game, games, setGameId, onSave }: { game: GameInfo; games:
   </form>;
 }
 
-export function Lobby({ snapshot, session, connected, signedIn, message, game, setGameId, send, maintenanceLogin, maintenanceLogout }: {
+export function Lobby({ snapshot, session, connected, signedIn, message, game, setGameId, send, logout, maintenanceLogin, maintenanceLogout }: {
   snapshot: Snapshot; session: Session; connected: boolean; signedIn: boolean; message: string; game: GameInfo | undefined;
-  setGameId(id: string): void; send: Send; maintenanceLogin(password: string): Promise<Reply<string>>; maintenanceLogout(): void;
+  setGameId(id: string): void; send: Send; logout(confirmGuestLoss: boolean): Promise<boolean>;
+  maintenanceLogin(password: string): Promise<Reply<string>>; maintenanceLogout(): void;
 }) {
   const [search, setSearch] = useState('');
   const [modeFilter, setModeFilter] = useState('all');
@@ -49,6 +51,27 @@ export function Lobby({ snapshot, session, connected, signedIn, message, game, s
   const [creating, setCreating] = useState(false);
   const [creatingBusy, setCreatingBusy] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  const logoutDialog = useRef<HTMLDialogElement>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutFailed, setLogoutFailed] = useState(false);
+  const login = snapshot.profile?.login;
+  const guestAtRisk = !login && !session.recoveryEnabled;
+  function askLogout() {
+    setLogoutFailed(false);
+    logoutDialog.current?.showModal();
+  }
+  async function confirmLogout(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (loggingOut) return;
+    const confirmed = new FormData(event.currentTarget).has('confirmGuestLoss');
+    setLoggingOut(true);
+    setLogoutFailed(false);
+    try {
+      if (!await logout(confirmed)) setLogoutFailed(true);
+    } finally {
+      setLoggingOut(false);
+    }
+  }
   useEffect(() => {
     if (!creating || !dialog.current) return;
     dialog.current.showModal();
@@ -58,8 +81,28 @@ export function Lobby({ snapshot, session, connected, signedIn, message, game, s
   const rooms = snapshot.rooms.filter(item => item.gameId === game?.id && (item.name + ' ' + (item.hostNickname ?? '')).toLocaleLowerCase().includes(query) &&
     (modeFilter === 'all' || item.modeId === modeFilter) && (status === 'all' || item.phase === status));
   return <main className="lobby-page">
-    <LobbyHeader session={session} profile={snapshot.profile} connected={connected} games={snapshot.games} maintenanceLogin={maintenanceLogin} maintenanceLogout={maintenanceLogout}/>
-    <Progression snapshot={snapshot} session={session} send={send} message={message}/>
+    <LobbyHeader session={session} profile={snapshot.profile} connected={connected} games={snapshot.games} onLogout={askLogout} maintenanceLogin={maintenanceLogin} maintenanceLogout={maintenanceLogout}/>
+    <Progression snapshot={snapshot} session={session} send={send} message={message} onLogout={askLogout}/>
+    <dialog ref={logoutDialog} className="lobby-dialog" aria-labelledby="logout-title" aria-describedby="logout-help"
+      onCancel={event => { if (loggingOut) event.preventDefault(); }}
+      onClose={event => event.currentTarget.querySelector('form')?.reset()}>
+      <form onSubmit={confirmLogout}>
+        <div className="lobby-dialog-head"><h2 id="logout-title">退出登录？</h2></div>
+        <div className="lobby-dialog-body logout-body">
+          <p id="logout-help">{guestAtRisk
+            ? <>游客「{session.nickname}」未设置密码。退出后将无法找回这个身份及其金币、经验和道具。想保留进度，请先到个人中心绑定登录名和密码。</>
+            : login
+              ? <>退出后可使用登录名「{login}」和密码重新登录，游戏进度和资产会保留。</>
+              : <>请先保存游客 ID <code>{session.id}</code>，退出后需要用它和密码找回「{session.nickname}」。</>}</p>
+          {guestAtRisk && <label className="check"><input type="checkbox" name="confirmGuestLoss" required/>我知道退出后无法找回此游客</label>}
+        </div>
+        {logoutFailed && <p role="alert" className="lobby-dialog-notice">{message || '退出失败，请稍后重试'}</p>}
+        <div className="lobby-dialog-footer">
+          <button type="button" className="lobby-secondary" disabled={loggingOut} onClick={() => logoutDialog.current?.close()}>取消</button>
+          <button type="submit" className="lobby-primary" disabled={!signedIn || loggingOut}>{loggingOut ? '正在退出…' : '确认退出'}</button>
+        </div>
+      </form>
+    </dialog>
     <div className="lobby-shell"><div className="lobby-breadcrumb">TableForge <span>·</span> <b>游戏大厅</b></div>
       {message && <p className="lobby-notice" role="status">{message}</p>}
       <fieldset disabled={!signedIn} className="lobby-content"><aside className="game-rail"><div className="rail-heading"><h2>我的游戏架</h2><span>选择游戏</span></div>

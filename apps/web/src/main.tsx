@@ -91,6 +91,7 @@ function App() {
   const [message, setMessage] = useState('');
   const [gameId, setGameId] = useState('');
   const [busy, setBusy] = useState(false);
+  const [showLogin, setShowLogin] = useState(false);
   const [restoring, setRestoring] = useState(() => !!localStorage.getItem(sessionKey));
   const [recovery, setRecovery] = useState<RecoveryState>(() => ({ status: document.hidden ? 'hidden' : 'syncing', generation: 0 }));
   const recoveryController = useRef<ReturnType<typeof createSessionRecovery<Snapshot>> | null>(null);
@@ -123,7 +124,7 @@ function App() {
       if (!result.ok) {
         if (payload.kind === 'resume') {
           currentToken.current = null;
-          localStorage.removeItem(sessionKey);
+          if (localStorage.getItem(sessionKey) === payload.token) localStorage.removeItem(sessionKey);
           setSession(null);
           setSnapshot(null);
         }
@@ -220,6 +221,20 @@ function App() {
       return false;
     }
   };
+  async function logout(confirmGuestLoss: boolean) {
+    if (!session || !(await send('account:logout', { confirmGuestLoss }))) return false;
+    if (localStorage.getItem(sessionKey) === session.token) localStorage.removeItem(sessionKey);
+    currentToken.current = null;
+    recoveryController.current!.disconnected();
+    setSignedIn(false);
+    setRestoring(false);
+    setSession(null);
+    setSnapshot(null);
+    setGameId('');
+    setShowLogin(true);
+    setMessage('已退出登录');
+    return true;
+  }
   function login(kind: 'register' | 'recover', event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -253,7 +268,7 @@ function App() {
         play: action => send('match:action', { matchId: room.matchId, action }),
       }}/></main>;
   }
-  if (snapshot && session && !room) return <Lobby snapshot={snapshot} session={session} connected={connected} signedIn={signedIn} message={message} game={game} setGameId={setGameId} send={send} maintenanceLogin={maintenanceLogin} maintenanceLogout={maintenanceLogout} />;
+  if (snapshot && session && !room) return <Lobby snapshot={snapshot} session={session} connected={connected} signedIn={signedIn} message={message} game={game} setGameId={setGameId} send={send} logout={logout} maintenanceLogin={maintenanceLogin} maintenanceLogout={maintenanceLogout} />;
   return <main>
     <header><div className="brand">TableForge</div><div className="header-actions">
       <span className={connected ? 'online' : 'offline'}>{connected ? '已连接' : '连接中'}</span>
@@ -271,7 +286,7 @@ function App() {
         <label>密码（设置登录名时至少 8 位）<input name="password" type="password" maxLength={128} autoComplete="new-password"/></label>
         <button disabled={!connected || busy}>创建账号并进入</button>
       </form>
-      <details><summary>登录已有账号 / 找回游客</summary><form className="stack" onSubmit={event => login('recover', event)}>
+      <details open={showLogin} onToggle={event => setShowLogin(event.currentTarget.open)}><summary>登录已有账号 / 找回游客</summary><form className="stack" onSubmit={event => login('recover', event)}>
         <label>登录名或游客 ID<input autoComplete="username" name="id" required maxLength={36}/></label>
         <label>密码<input name="password" required maxLength={128} type="password" autoComplete="current-password"/></label>
         <button disabled={!connected || busy}>登录</button>

@@ -287,13 +287,18 @@ io.on('connection', socket => {
       economy.bind(id,name,salt+':'+key.toString('hex'));
     } finally { binding=false; }
   });
-  register(socket,'account:logout', () => {
-    const id=identity().id;
-    if (rooms.snapshot(identity()).room) throw new Error('请先离开房间');
-    if (!guests.find(id)?.passwordHash) throw new Error('请先绑定登录名和密码');
-    guests.replaceToken(id,digest(token()));
+  register(socket, 'account:logout', value => {
+    const current = identity();
+    const { id } = current;
+    if (rooms.snapshot(current).room) throw new Error('请先离开房间');
+    if (binding) throw new Error('正在绑定账号，请稍后再试');
+    if (!guests.find(id)?.passwordHash && (!value || object(value).confirmGuestLoss !== true)) {
+      throw new Error('此游客未设置密码，请先绑定账号或确认放弃找回');
+    }
+    guests.replaceToken(id, digest(token()));
+    maintenance.revoke(socket.id);
     active.delete(id);
-    player=undefined;
+    player = undefined;
   }, false);
   register(socket,'account:decorate', value => {
     const form=object(value);

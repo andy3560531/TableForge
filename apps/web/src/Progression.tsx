@@ -19,11 +19,13 @@ export function Progression({
   session,
   send,
   message,
+  onLogout,
 }: {
   snapshot: Snapshot;
   session: Session;
   send: Send;
   message: string;
+  onLogout?(): void;
 }) {
   const p = snapshot.profile,
     room = snapshot.room;
@@ -224,19 +226,7 @@ export function Progression({
                     <button disabled={busy}>绑定登录名</button>
                   </form>
                 )}
-                {!room && (p.login || session.recoveryEnabled) && (
-                  <button
-                    disabled={busy}
-                    onClick={async () => {
-                      if (await act('account:logout', null, '')) {
-                        localStorage.removeItem('tableforge.session');
-                        location.reload();
-                      }
-                    }}
-                  >
-                    退出登录
-                  </button>
-                )}
+                {!room && onLogout && <button type="button" disabled={busy} onClick={onLogout}>退出登录</button>}
                 <h3>近期收支</h3>
                 {!p.logs.length && <p>完成有效对局即可获得金币和经验。</p>}
                 {p.logs.map((l, i) => (
